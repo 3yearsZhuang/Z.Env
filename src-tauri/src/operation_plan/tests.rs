@@ -3,6 +3,10 @@ use super::*;
 mod preparation;
 #[cfg(unix)]
 mod recipe_cache;
+// context 切换不依赖 inventory 快照，因此不受 unix-only fixture 限制；
+// 但它的文件操作依赖 unix 权限语义，测试仍在 unix 下运行。
+#[cfg(unix)]
+mod runtime_context;
 #[cfg(unix)]
 use std::sync::atomic::AtomicUsize;
 
@@ -87,6 +91,8 @@ impl Fixture {
                     binding: None,
                 },
                 Action::Unbind => unreachable!(),
+                // context 切换不走 tool intent；fixture 只服务 Node/Python。
+                Action::SwitchContext => unreachable!(),
                 Action::Install => PlanIntent::Install {
                     provider_id: ProviderId::Mise,
                     package_id: "node".into(),

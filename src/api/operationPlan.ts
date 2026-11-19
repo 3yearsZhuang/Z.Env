@@ -2,7 +2,14 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ProviderId, ProviderPackage } from "./inventory";
 import { operationPlanV2 } from "./operationPlanV2";
 
-export type PlanAction = "verify" | "install" | "uninstall" | "bind" | "unbind";
+export type PlanAction =
+  | "verify"
+  | "install"
+  | "uninstall"
+  | "bind"
+  | "unbind"
+  /** 切换 Docker context：只改写 currentContext，不创建或删除实体 */
+  | "switchContext";
 export type BindingStrategy = "direct" | "managed" | "projectPath";
 export type BindingScope = "registration" | "global" | "project";
 export interface BindingOptions {
@@ -92,6 +99,7 @@ export interface ExecutionRecord {
     | "uninstalled"
     | "bound"
     | "unbound"
+    | "contextSwitched"
     | "compensationConflict"
     | "scanIncomplete"
     | "preconditionChanged"
@@ -118,4 +126,13 @@ export async function operationPlan(
 /** 执行只提交后端签发的身份，不回传可改写的步骤、argv 或配置。 */
 export function operationExecute(planId: string): Promise<ExecutionRecord> {
   return invoke("operation_execute", { planId });
+}
+
+/** 预览 Docker context 切换：只签发计划，不写任何文件。 */
+export function runtimeContextPlan(target: string): Promise<OperationPlan> {
+  return invoke("runtime_context_plan", { target });
+}
+/** 执行已签发的 context 计划；只提交 planId。 */
+export function runtimeContextExecute(planId: string): Promise<ExecutionRecord> {
+  return invoke("runtime_context_execute", { planId });
 }

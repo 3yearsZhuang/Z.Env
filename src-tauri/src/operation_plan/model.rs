@@ -47,12 +47,17 @@ pub enum Action {
     Uninstall,
     Bind,
     Unbind,
+    /// 切换 Docker context：改写 currentContext，不创建或删除任何实体。
+    SwitchContext,
 }
 impl Action {
     pub fn label(self) -> &'static str {
         self.label_for(InventoryTool::Node)
     }
     pub fn label_for(self, tool: InventoryTool) -> &'static str {
+        if self == Self::SwitchContext {
+            return "切换 Docker context";
+        }
         if tool == InventoryTool::Python {
             return match self {
                 Self::Verify => "Python 实例重新验证",
@@ -60,6 +65,8 @@ impl Action {
                 Self::Uninstall => "Python 卸载",
                 Self::Bind => "Python 绑定",
                 Self::Unbind => "Python 解除绑定",
+                // 上面的提前返回已处理，这里保持穷尽性以便编译器检查新增变体。
+                Self::SwitchContext => "切换 Docker context",
             };
         }
         match self {
@@ -68,6 +75,7 @@ impl Action {
             Self::Uninstall => "Node.js 卸载",
             Self::Bind => "Node.js 绑定",
             Self::Unbind => "Node.js 解除绑定",
+            Self::SwitchContext => "切换 Docker context",
         }
     }
 }
@@ -234,6 +242,7 @@ pub enum Outcome {
     Uninstalled,
     Bound,
     Unbound,
+    ContextSwitched,
     CompensationConflict,
     ScanIncomplete,
     PreconditionChanged,

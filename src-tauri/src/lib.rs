@@ -22,6 +22,7 @@ mod project;
 pub mod project_environment;
 pub mod providers;
 mod recipe;
+mod runtime_context;
 mod runtimes;
 mod services;
 mod snapshot;
@@ -527,6 +528,31 @@ fn service_action(manager: String, name: String, act: String) -> Result<String, 
     r
 }
 
+/// 预览 Docker context 切换计划：校验目标存在、记录配置指纹，不写任何文件。
+#[tauri::command(async)]
+fn runtime_context_plan(
+    state: tauri::State<'_, operation_plan::OperationPlanService>,
+    target: String,
+) -> Result<operation_plan::OperationPlan, String> {
+    state
+        .preview_context_switch(operation_plan::SwitchContextIntent { target })
+        .map_err(|e| e.to_string())
+}
+
+/// 执行已签发的 context 切换计划；只接收 planId，不接受任何命令参数。
+#[tauri::command]
+async fn runtime_context_execute(
+    state: tauri::State<'_, operation_plan::OperationPlanService>,
+    plan_id: String,
+) -> Result<operation_plan::ExecutionRecord, String> {
+    let service = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        service.execute_context(plan_id).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|_| "context 切换线程中断，请查看任务记录".to_string())?
+}
+
 /// 容器运行时只读总览：引擎存在/运行状态、Linux 机器、Docker context 与数据占用。
 /// 不提供启停能力——写操作必须另行走 operation_plan 签发。
 #[tauri::command(async)]
@@ -958,6 +984,8 @@ pub fn run() {
             cache_list,
             cache_clean,
             runtime_overview,
+            runtime_context_plan,
+            runtime_context_execute,
             history_list,
             snapshot_export,
             snapshot_restore,

@@ -15,6 +15,7 @@ mod python_pyenv;
 mod python_uv;
 mod recipe_contract;
 mod recipe_record;
+mod runtime_context;
 mod stages;
 mod v2;
 mod writes;
@@ -33,6 +34,7 @@ pub use model::*;
 use preparation::{PlanDraft, PreparedTool};
 pub use recipe_contract::*;
 pub use recipe_record::*;
+pub use runtime_context::SwitchContextIntent;
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
@@ -107,6 +109,8 @@ struct StoredPlan {
 }
 struct State {
     plans: VecDeque<StoredPlan>,
+    /// context 切换计划独立存放：它不依赖 inventory 快照，不与工具计划混排。
+    context_plans: VecDeque<runtime_context::StoredContextPlan>,
     sequence: u64,
     journal: Journal,
     journal_failed: bool,
@@ -169,6 +173,7 @@ impl OperationPlanService {
         Self {
             state: Arc::new(Mutex::new(State {
                 plans: VecDeque::new(),
+                context_plans: VecDeque::new(),
                 sequence: 0,
                 journal: Journal::new(journal_path),
                 journal_failed: false,

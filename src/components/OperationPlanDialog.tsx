@@ -116,12 +116,13 @@ const ACTIONS: { value: PlanAction; label: string }[] = [
   { value: "bind", label: "绑定此实例" },
   { value: "unbind", label: "解除已有绑定" },
 ];
-const EXECUTE_LABELS = {
+const EXECUTE_LABELS: Record<PlanAction, string> = {
   verify: "执行重新验证",
   install: "执行安装",
   uninstall: "执行卸载",
   bind: "执行绑定",
   unbind: "执行解除绑定",
+  switchContext: "执行切换 context",
 };
 export default function OperationPlanDialog({
   toolId = "node",
@@ -231,6 +232,8 @@ export default function OperationPlanDialog({
 
   async function preview() {
     if (inFlight.current || previewing.current) return;
+    // context 切换走独立的签发入口（`runtimeContextPlan`），本弹窗只服务工具动作。
+    if (action === "switchContext") return;
     previewing.current = true;
     const intent: PlanIntent =
       action === "unbind"

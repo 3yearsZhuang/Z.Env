@@ -723,3 +723,13 @@ export interface ProviderPackage {
 export function packageCatalog(): Promise<ProviderPackage[]> {
   return invoke("package_catalog");
 }
+
+// ---------- Docker context 切换（操作计划） ----------
+
+export {
+  runtimeContextPlan,
+  runtimeContextExecute,
+  type OperationPlan,
+  type ExecutionRecord,
+  type PlanAction,
+} from "./api/operationPlan";

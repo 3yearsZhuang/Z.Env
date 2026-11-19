@@ -1,5 +1,13 @@
-import { AlertCircle, Boxes, Container, Info, RefreshCw } from "lucide-react";
-import { runtimeOverview, type RuntimeEngine, type RuntimeMachine } from "../api";
+import { useState } from "react";
+import { AlertCircle, Boxes, Container, Info, LoaderCircle, RefreshCw } from "lucide-react";
+import {
+  errorMessage,
+  runtimeContextExecute,
+  runtimeContextPlan,
+  runtimeOverview,
+  type RuntimeEngine,
+  type RuntimeMachine,
+} from "../api";
 import { StateBlock } from "./ui/state-block";
 
 /** 引擎状态到徽章文案与色调的映射。unknown 不冒充 stopped。 */
@@ -62,11 +70,60 @@ interface RuntimeSectionProps {
   loading: boolean;
   error: string;
   onRetry: () => void;
+  /** 切换成功后重新读取：context 变了，引擎/机器视图要跟着更新。 */
+  onSwitched?: () => void;
 }
 
 /** 容器运行时只读区块：引擎、Linux 机器、Docker context 与数据占用。
  *  有意不提供任何启停/创建/删除按钮——写操作必须另行走操作计划签发。 */
-export function RuntimeSection({ data, loading, error, onRetry }: RuntimeSectionProps) {
+export function RuntimeSection({ data, loading, error, onRetry, onSwitched }: RuntimeSectionProps) {
+  // 切换 context 是本页唯一的写操作：走操作计划，先预览再执行。
+  const [switching, setSwitching] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState("");
+  const [switchNotice, setSwitchNotice] = useState("");
+
+  async function handleSwitch(target: string) {
+    if (switching) return;
+    setSwitching(target);
+    setSwitchError("");
+    setSwitchNotice("");
+    try {
+      // 先签发计划：后端会校验目标存在、记录配置指纹；此处不写任何文件。
+      const plan = await runtimeContextPlan(target);
+      if (!plan.capability.canExecute) {
+        throw new Error(plan.capability.reason ?? "该切换当前不可执行");
+      }
+      const confirmed = window.confirm(
+        [
+          `将切换 Docker context：${plan.configurationChange}`,
+          `影响：${plan.impact.join("；")}`,
+          `回滚：${plan.rollback}`,
+          "继续？",
+        ].join("\n"),
+      );
+      if (!confirmed) {
+        setSwitchNotice("已取消，未做任何修改。");
+        return;
+      }
+      const record = await runtimeContextExecute(plan.planId);
+      if (record.status === "completed") {
+        setSwitchNotice(`已切换到 ${target}。`);
+        onSwitched?.();
+      } else {
+        setSwitchError(
+          `切换未完成（${record.status}）${
+            record.compensation ? `，已回滚：${record.compensation}` : ""
+          }`,
+        );
+        onSwitched?.();
+      }
+    } catch (e) {
+      setSwitchError(errorMessage(e));
+    } finally {
+      setSwitching(null);
+    }
+  }
+
   const engines = data?.engines ?? [];
   const presentEngines = engines.filter((engine) => engine.present);
   const machines = data?.machines ?? [];
@@ -80,7 +137,7 @@ export function RuntimeSection({ data, loading, error, onRetry }: RuntimeSection
           <Container size={19} aria-hidden="true" />
           <div>
             <h2 id="ops-runtimes-title">容器运行时</h2>
-            <p>查看引擎、Linux 机器与 Docker 上下文；本页只读，不启停引擎。</p>
+            <p>查看引擎、Linux 机器与 Docker 上下文；仅 context 切换可写，其余只读。</p>
           </div>
         </div>
         <button
@@ -106,6 +163,18 @@ export function RuntimeSection({ data, loading, error, onRetry }: RuntimeSection
             <RefreshCw size={14} aria-hidden="true" />
             重试
           </button>
+        </div>
+      )}
+
+      {switchError && (
+        <div className="ops-feedback ops-feedback-error" role="alert">
+          <AlertCircle size={17} aria-hidden="true" />
+          <p>切换失败：{switchError}</p>
+        </div>
+      )}
+      {switchNotice && (
+        <div className="ops-feedback ops-feedback-success" role="status">
+          <p>{switchNotice}</p>
         </div>
       )}
 
@@ -220,6 +289,28 @@ export function RuntimeSection({ data, loading, error, onRetry }: RuntimeSection
                     </p>
                     {context.error && <p className="ops-item-meta">{context.error}</p>}
                   </div>
+                  {!context.current && (
+                    <div className="ops-actions">
+                      {switching === context.name ? (
+                        <span className="ops-operation" role="status">
+                          <LoaderCircle size={15} className="state-spinning" aria-hidden="true" />
+                          切换中…
+                        </span>
+                      ) : (
+                        <button
+                          className="btn ops-button"
+                          disabled={switching !== null || context.error !== null}
+                          onClick={() => void handleSwitch(context.name)}
+                          aria-label={`切换到这个 context：${context.name}`}
+                          title={
+                            context.error ? "该 context 当前不可用，请先启动对应引擎" : undefined
+                          }
+                        >
+                          切换
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

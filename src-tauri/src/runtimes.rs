@@ -272,8 +272,8 @@ fn orb_machines() -> Vec<MachineInfo> {
         .unwrap_or_default()
 }
 
-/// Docker context 单独成函数，供 overview 与快照采集共用。
-fn docker_contexts() -> Vec<ContextInfo> {
+/// Docker context 单独成函数，供 overview、快照采集与 context 切换计划共用。
+pub(crate) fn docker_contexts() -> Vec<ContextInfo> {
     probe_stdout("docker", &["context", "ls", "--format", "{{json .}}"])
         .map(|text| parse_docker_contexts(&text))
         .unwrap_or_default()

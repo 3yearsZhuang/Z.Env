@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { RuntimeOverview } from "../api";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runtimeContextExecute, runtimeContextPlan, type RuntimeOverview } from "../api";
 import {
   RuntimeSection,
   engineStateView,
@@ -9,6 +9,71 @@ import {
   machineMeta,
   machineStateView,
 } from "./RuntimeSection";
+
+vi.mock("../api", async () => {
+  const actual = await vi.importActual<typeof import("../api")>("../api");
+  return {
+    ...actual,
+    runtimeContextPlan: vi.fn(),
+    runtimeContextExecute: vi.fn(),
+  };
+});
+
+beforeEach(() => {
+  vi.mocked(runtimeContextPlan).mockReset();
+  vi.mocked(runtimeContextExecute).mockReset();
+  // 默认返回一份可执行的计划，具体用例再按需覆盖。
+  vi.mocked(runtimeContextPlan).mockResolvedValue(defaultContextPlan());
+  vi.mocked(runtimeContextExecute).mockResolvedValue({
+    schemaVersion: 1,
+    id: "ctx-1",
+    action: "switchContext",
+    status: "completed",
+    createdAt: 1,
+    updatedAt: 2,
+    steps: [],
+    outcome: "contextSwitched",
+    compensation: null,
+  });
+});
+
+/** 默认的 context 切换计划：可执行、目标 remote-dev。 */
+function defaultContextPlan() {
+  return {
+    schemaVersion: 1 as const,
+    toolId: "node" as const,
+    planId: "ctx-1",
+    createdAt: 1,
+    expiresAt: 2,
+    snapshotGeneration: "",
+    snapshotRequestId: "",
+    action: "switchContext" as const,
+    target: {
+      providerPackage: {
+        providerId: "path" as const,
+        packageId: "docker-context:remote-dev",
+        kind: "executable" as const,
+        platform: "macos" as const,
+      },
+      installationId: null,
+      locator: "ssh://dev@example.com",
+    },
+    capability: { canPreview: true, canExecute: true, reason: null },
+    versionPromise: "orbstack",
+    configuration: {
+      path: "/Users/dev/.docker/config.json",
+      canonicalPath: null,
+      exists: true,
+      sha256: "abc",
+    },
+    configurationChange: "orbstack → remote-dev",
+    permission: "改写当前用户的 Docker 配置",
+    rollback: "失败时把 currentContext 恢复为 orbstack",
+    steps: [],
+    impact: ["只改写 ~/.docker/config.json 的 currentContext"],
+    configurationDiff: [],
+  };
+}
 
 afterEach(cleanup);
 
@@ -78,6 +143,12 @@ const overview: RuntimeOverview = {
       endpoint: "unix:///nope.sock",
       current: false,
       error: "Cannot connect to the Docker daemon",
+    },
+    {
+      name: "remote-dev",
+      endpoint: "ssh://dev@example.com",
+      current: false,
+      error: null,
     },
   ],
   storage: [
@@ -149,13 +220,24 @@ describe("RuntimeSection 渲染", () => {
 
     expect(screen.getByText("3.00 GB")).toBeTruthy();
 
-    // 只读承诺：除了「刷新」，不得出现启停/创建/删除入口。
-    const buttons = screen.getAllByRole("button");
-    expect(buttons).toHaveLength(1);
-    expect(buttons[0]).toHaveProperty("textContent", "刷新");
-    for (const forbidden of ["启动", "停止", "创建", "删除", "切换"]) {
+    // 写能力收敛：本页唯一的写操作是「切换 context」，且只出现在非当前、
+    // 且自报可用的 context 行上。启停/创建/删除一律不得出现。
+    for (const forbidden of ["启动", "停止", "创建", "删除", "重启"]) {
       expect(screen.queryByRole("button", { name: new RegExp(forbidden) })).toBeNull();
     }
+    // 当前 context 不提供切换按钮（切到自己没有意义）；broken 虽渲染按钮但禁用。
+    const switchButtons = screen.getAllByRole("button", { name: /切换到这个 context/ });
+    expect(switchButtons).toHaveLength(2);
+    const enabled = switchButtons.filter((b) => !(b as HTMLButtonElement).disabled);
+    expect(enabled).toHaveLength(1);
+    expect(enabled[0].getAttribute("aria-label")).toContain("remote-dev");
+  });
+
+  it("异常 context 的切换按钮禁用并说明原因", () => {
+    render(<RuntimeSection data={overview} loading={false} error="" onRetry={vi.fn()} />);
+    const button = screen.getByRole("button", { name: /切换到这个 context：broken/ });
+    expect(button).toHaveProperty("disabled", true);
+    expect(button.getAttribute("title")).toContain("先启动对应引擎");
   });
 
   it("注意项原样展示，不折叠成正常状态", () => {
@@ -194,5 +276,94 @@ describe("RuntimeSection 渲染", () => {
     expect(screen.getByText("当前展示上次读取的结果，请重试以获取最新状态。")).toBeTruthy();
     screen.getAllByRole("button")[0].click();
     expect(onRetry).toHaveBeenCalled();
+  });
+});
+
+describe("context 切换（唯一的写操作）", () => {
+  it("先预览再确认，确认后执行并刷新", async () => {
+    const onSwitched = vi.fn();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(
+      <RuntimeSection
+        data={overview}
+        loading={false}
+        error=""
+        onRetry={vi.fn()}
+        onSwitched={onSwitched}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /切换到这个 context：remote-dev/ }));
+
+    await waitFor(() => expect(runtimeContextPlan).toHaveBeenCalledWith("remote-dev"));
+    expect(confirm).toHaveBeenCalled();
+    // 确认框必须交代影响与回滚方式。
+    expect(confirm.mock.calls[0][0]).toContain("orbstack → remote-dev");
+    expect(confirm.mock.calls[0][0]).toContain("只改写");
+    await waitFor(() => expect(runtimeContextExecute).toHaveBeenCalledWith("ctx-1"));
+    expect(await screen.findByText("已切换到 remote-dev。")).toBeTruthy();
+    expect(onSwitched).toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
+  it("用户取消确认时既不执行也不提示成功", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<RuntimeSection data={overview} loading={false} error="" onRetry={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /切换到这个 context：remote-dev/ }));
+
+    await waitFor(() => expect(runtimeContextPlan).toHaveBeenCalled());
+    expect(await screen.findByText("已取消，未做任何修改。")).toBeTruthy();
+    expect(runtimeContextExecute).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
+  it("计划不可执行时给出原因且不弹确认", async () => {
+    vi.mocked(runtimeContextPlan).mockResolvedValueOnce({
+      ...defaultContextPlan(),
+      capability: { canPreview: true, canExecute: false, reason: "目标 context 当前不可用" },
+    });
+    const confirm = vi.spyOn(window, "confirm");
+    render(<RuntimeSection data={overview} loading={false} error="" onRetry={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /切换到这个 context：remote-dev/ }));
+
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      expect.stringContaining("目标 context 当前不可用"),
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(runtimeContextExecute).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
+  it("执行未完成时报告补偿状态而不是假装成功", async () => {
+    vi.mocked(runtimeContextExecute).mockResolvedValueOnce({
+      schemaVersion: 1,
+      id: "ctx-1",
+      action: "switchContext",
+      status: "failed",
+      createdAt: 1,
+      updatedAt: 2,
+      steps: [],
+      outcome: "stepFailed",
+      compensation: "completed",
+    });
+    const onSwitched = vi.fn();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(
+      <RuntimeSection
+        data={overview}
+        loading={false}
+        error=""
+        onRetry={vi.fn()}
+        onSwitched={onSwitched}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /切换到这个 context：remote-dev/ }));
+
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      expect.stringContaining("已回滚：completed"),
+    );
+    expect(screen.queryByText(/已切换到/)).toBeNull();
+    confirm.mockRestore();
   });
 });

@@ -210,3 +210,74 @@ memory_mib = 4096
 - 镜像与卷的迁移（需要 `docker save` / `orb` 导出，属路线 B）。
 - 机器重建（`orb create` / `podman machine init`），属路线 B 且需要权限边界先定。
 - 快照体积：容器层目前只存元数据，若将来存镜像清单需要重新评估 2 MiB 读取上限。
+
+## 追加：context 切换作为路线 B 的第一个写操作
+
+前两轮都是只读。这一轮首次开放容器相关的**写操作**，选 Docker context 切换，
+因为它是唯一不创建、不删除任何实体的写：只改变"默认用哪个 endpoint"。
+
+### 为什么不复用 inventory 计划
+
+`StoredPlan` 的绑定字段（`target` / `context` / `config_stamp` / `files`）全部服务于
+"某个 runtime 安装实例"。容器的 context 与安装实例无关，硬套会破坏清单语义，
+也让 `InventoryTool` 这种二值枚举被迫承载不相干含义。因此：
+
+- 新增独立 `OperationSubjectV2` 分支语义（`Action::SwitchContext`）。
+- 计划独立存放在 `State.context_plans`，与工具计划互不干扰。
+- 执行前重验的唯一依据是 `~/.docker/config.json` 的内容指纹——这正是该写操作
+  真正依赖的状态，比任何间接证据都直接。
+
+### 一个被真实测试推翻的设计
+
+初版实现是"先手写 JSON 设置 `currentContext`，再调 `docker context use` 核对"。
+隔离测试立刻暴露问题：`docker context use` 依赖 `contexts/` 目录里的端点元数据，
+`DOCKER_CONFIG` 指向空目录时它必然失败——于是我的代码会触发回滚，
+把**自己刚写好的、原本正确的**配置撤销掉。
+
+更根本的问题是冗余：当 context 元数据存在时，`docker context use` 自己就会正确写入
+`currentContext`（已实测确认）。所以正确设计是：
+
+- **CLI 是唯一写入者**。
+- 本应用只做：预检（目标存在、非当前、可用、配置指纹）→ 调 CLI → 验证 → 失败时回滚。
+- 回滚也走 CLI（切回原 context），CLI 不可用时才退回到直接还原原文件内容。
+
+`apply()` 因此降级为 `#[cfg(test)]`，只用于配置读写的单元测试，不再出现在生产路径。
+
+### 安全边界
+
+| 项 | 处置 |
+| --- | --- |
+| context 名 | 白名单 `[A-Za-z0-9-_.@]`，≤128 字符；拒绝 `/`、`\`、空格与控制字符 |
+| argv | 由后端生成，前端不传任何命令参数；执行只提交 `planId` |
+| 计划 | 单次消费、120 秒有效期、写锁互斥 |
+| 配置并发 | 预览时记录 SHA-256，执行前逐字节重验；外部改动则 `Preconditions` 拒绝，不覆盖 |
+| 目标可用性 | 目标 context 自报 error 时拒绝签发（切过去只会让后续命令失败） |
+| 回滚 | CLI 回滚优先，失败退回原文件还原；两者都失败记 `BindingConflict` |
+
+### 测试隔离事故（记录在案）
+
+首版测试没有设置 `DOCKER_CONFIG`，`capture()` 直接读到了开发机真实的
+`~/.docker/config.json` 并用 `atomic_write` 重写了它（同时生成 `.zenv-backup`）。
+
+- 内容未损坏：五个键（`auths`/`credsStore`/`currentContext`/`features`/`plugins`）齐全，
+  `currentContext` 仍为 `orbstack`，`docker context show` 正常。
+- 文件的 mtime 与格式（`to_string_pretty` 规范化）被改变。
+- 修复：所有测试用全局 `Mutex` 串行化并显式设置临时 `DOCKER_CONFIG`，
+  `Drop` 时还原。修复后连续多次全量运行，真实配置 SHA-256 恒定不变（已验证）。
+
+教训：涉及进程级环境变量与用户主目录的测试，隔离必须写在第一行，而不是等测试失败后补。
+
+### 验证
+
+- Rust：427 项通过（新增 9 项 `runtime_context` 单测 + 5 项计划测试，含一项真实 CLI 端到端）。
+- 前端：586 项通过（新增 4 项切换交互）。
+- `clippy -D warnings`、`fmt --check`、`tsc`、`eslint`、`prettier`、`build` 均通过。
+- 真实 CLI 验证（隔离目录 + 复制真实 context 元数据）：
+  `default → orbstack → default` 往返成功，真实 `~/.docker/config.json` 全程未变。
+
+### 仍然没做
+
+- 启停引擎、创建/删除机器、镜像与卷迁移：都需要各自的权限边界与更重的补偿设计。
+- 打包 WebView 内的真实点击：本轮前端只有 jsdom 测试。
+- Windows / Linux 实机：路径与权限语义不同（Windows 需 `%USERPROFILE%\.docker`，
+  Linux 可能用 rootless socket），未验证。
