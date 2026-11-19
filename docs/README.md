@@ -53,6 +53,7 @@
 | [跨平台执行底座](./cross-platform-foundation.md) | Windows 有界探针、Job 对象、稳定文件身份与显式环境策略 |
 | [原生 launcher](./cross-platform-launcher.md) | 按实例启动、显式环境与 shim/桌面接入边界 |
 | [统一操作计划 v2](./operation-plan-v2.md) | tagged subject、步骤图投影、v1 兼容与执行边界 |
+| [容器运行时只读观察 2026-11-20](./runtime-observation-2026-11-20.md) | 引擎/机器/context 只读探测、稀疏磁盘实测、状态语义与未开工的写操作边界 |
 
 ## 历史档案（只增不改）
 

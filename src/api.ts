@@ -488,6 +488,63 @@ export function cacheClean(id: string): Promise<string> {
   return invoke("cache_clean", { id });
 }
 
+// ---------- 容器运行时（只读） ----------
+
+/** 引擎运行状态：missing 表示本机没有该引擎，unknown 表示装了但状态读不出来 */
+export type RuntimeEngineState = "running" | "stopped" | "unknown" | "missing";
+
+export interface RuntimeEngine {
+  id: string;
+  name: string;
+  kind: string;
+  present: boolean;
+  state: RuntimeEngineState;
+  version: string | null;
+  detail: string;
+}
+
+export interface RuntimeMachine {
+  /** 机器来自哪个引擎，避免同名机器混淆 */
+  engine: string;
+  name: string;
+  distro: string | null;
+  osRelease: string | null;
+  arch: string | null;
+  /** 原样透传引擎给出的状态词，前端不猜测语义 */
+  state: string;
+  cpus: number | null;
+  memoryMib: number | null;
+  isolated: boolean | null;
+}
+
+export interface RuntimeContext {
+  name: string;
+  endpoint: string;
+  current: boolean;
+  error: string | null;
+}
+
+export interface RuntimeStorage {
+  engine: string;
+  path: string;
+  sizeBytes: number;
+  approx: boolean;
+}
+
+export interface RuntimeOverview {
+  engines: RuntimeEngine[];
+  machines: RuntimeMachine[];
+  contexts: RuntimeContext[];
+  storage: RuntimeStorage[];
+  /** 平台边界与未知项说明，原样展示 */
+  notes: string[];
+}
+
+/** 容器运行时只读总览：不提供启停，写操作需另行走操作计划 */
+export function runtimeOverview(): Promise<RuntimeOverview> {
+  return invoke("runtime_overview");
+}
+
 // ---------- 操作历史 ----------
 
 /** 单条操作记录：time 为 unix 秒，kind 为操作类别（前端映射中文标签） */

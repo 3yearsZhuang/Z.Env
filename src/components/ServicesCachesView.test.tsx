@@ -2,7 +2,15 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cacheClean, cacheList, serviceAction, serviceList, type CacheInfo } from "../api";
+import {
+  cacheClean,
+  cacheList,
+  runtimeOverview,
+  serviceAction,
+  serviceList,
+  type CacheInfo,
+  type RuntimeOverview,
+} from "../api";
 import ServicesCachesView from "./ServicesCachesView";
 
 vi.mock("../api", () => ({
@@ -10,8 +18,54 @@ vi.mock("../api", () => ({
   serviceAction: vi.fn(),
   cacheList: vi.fn(),
   cacheClean: vi.fn(),
+  runtimeOverview: vi.fn(),
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
+
+/** 容器运行时默认给一个健康样本，避免每个用例都要重复构造。 */
+const runtimeSample: RuntimeOverview = {
+  engines: [
+    {
+      id: "orbstack",
+      name: "OrbStack",
+      kind: "Docker 兼容 + Linux 机器（仅 macOS）",
+      present: true,
+      state: "running",
+      version: "2.2.5",
+      detail: "OrbStack 正在运行",
+    },
+  ],
+  machines: [
+    {
+      engine: "OrbStack",
+      name: "ubuntu",
+      distro: "ubuntu",
+      osRelease: "Ubuntu 24.04 LTS",
+      arch: "arm64",
+      state: "running",
+      cpus: 4,
+      memoryMib: 4096,
+      isolated: false,
+    },
+  ],
+  contexts: [
+    {
+      name: "orbstack",
+      endpoint: "unix:///Users/developer/.orbstack/run/docker.sock",
+      current: true,
+      error: null,
+    },
+  ],
+  storage: [
+    {
+      engine: "OrbStack",
+      path: "/Users/developer/Library/Group Containers/HUAQ24HBR6.dev.orbstack/data",
+      sizeBytes: 2 * 1024 ** 3,
+      approx: false,
+    },
+  ],
+  notes: ["这里只读取现状：启动引擎、创建或删除机器、切换 context 均需另行走操作计划确认。"],
+};
 
 const npmCache: CacheInfo = {
   id: "npm",
@@ -32,6 +86,7 @@ beforeEach(() => {
   vi.mocked(cacheList).mockResolvedValue([npmCache]);
   vi.mocked(cacheClean).mockResolvedValue("已清理 npm 缓存");
   vi.mocked(serviceAction).mockResolvedValue("已完成");
+  vi.mocked(runtimeOverview).mockResolvedValue(runtimeSample);
 });
 
 afterEach(cleanup);
@@ -157,7 +212,9 @@ it("服务操作失败保留原状态与可重试按钮，成功后刷新服务�
     "textContent",
     expect.stringContaining("redis 停止失败：权限不足"),
   );
-  expect(screen.getByText("运行中")).toBeTruthy();
+  // 限定在服务列表内断言：容器运行时的机器徽章同样会出现「运行中」。
+  const serviceListRegion = screen.getByRole("list", { name: "本地服务列表" });
+  expect(within(serviceListRegion).getByText("运行中")).toBeTruthy();
   expect(screen.getByRole("button", { name: "清理 npm 缓存" })).toHaveProperty("disabled", false);
 
   vi.mocked(serviceList).mockResolvedValue({

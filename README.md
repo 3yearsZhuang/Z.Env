@@ -69,6 +69,10 @@
 - 本地开发服务：brew services（macOS / Linuxbrew）启停与重启；systemd 用户级服务（Linux）
 - 开发缓存治理：brew / mise / npm / yarn / pip / uv / Go / cargo registry 八类体积统计
   （大目录带预算截断），清理只走官方命令，绝无自带 rm
+- **容器运行时（只读）**：读取 OrbStack / Docker / Podman 与 Windows WSL 的存在与运行状态、
+  Linux 机器清单、Docker context 及引擎数据目录占用；稀疏磁盘按实际分配统计，不报表观大小。
+  本页**不含**启停引擎、创建/删除机器或切换 context——那属于操作计划，尚未开放。
+  当前只在 macOS 做过真实 CLI 比对，Windows / Linux 无实机证据
 
 **设置**
 
@@ -137,6 +141,16 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
+### 构建目录维护
+
+在项目根运行 `npm run clean -- --dry-run` 预览前端生成目录，运行 `npm run clean` 释放对应输出。`npm run clean -- --native` 另清理 Rust debug/release 及跨平台目标的 deps/build/incremental/.fingerprint 缓存。再次构建会重建这些缓存。
+
+开发配置为第三方 Rust 依赖保留回溯行号信息。应用自身使用完整调试信息与增量编译。需要调试依赖的局部变量时，可运行 `cargo build --manifest-path src-tauri/Cargo.toml --config 'profile.dev.package."*".debug=2'` 恢复依赖完整调试信息，后续正常构建会使用项目配置。
+
+先停止开发服务和原生构建，再运行清理。macOS/Linux 会检查打开的输出文件，Windows 需自行确认进程已停止。原生 bundle 和目标目录中的可执行文件保留在原位置，交付包可在确认用途后单独归档。任务结束前检查生成目录和实际磁盘可用空间，记录保留项的原因。
+
+清理回归随 `npm test` 执行。测试工作进程显式关闭 Node 实验性 Web Storage，以兼容 jsdom。
+
 ### 平台与验证边界
 
 - Linux apt/pacman 的 GUI 安装/卸载需要 `pkexec`、polkit 桌面授权代理和对应包管理器；未配置时明确报错，不在无终端场景调用 sudo。
@@ -156,7 +170,8 @@ cargo fmt --check
 - Rust 按 `rustfmt` 规范排版；前端经 ESLint（typescript-eslint）与 Prettier 约束。
 - 后端按域分模块：`sources/`（版本源）、`managed.rs`（托管接入）、`env_center.rs`（环境变量中心）、
   `discover.rs`（项目发现）、`doctor.rs`（环境体检）、`services.rs`/`caches.rs`（服务与缓存）、
-  `preset.rs`（预设解析）、`snapshot.rs`（整机快照）、`history.rs`（操作历史）、
+  `runtimes.rs`（容器运行时只读观察）、`preset.rs`（预设解析）、`snapshot.rs`（整机快照）、
+  `history.rs`（操作历史）、
   `cache.rs`/`syscache.rs`（双层缓存）、`net.rs`（网络）、`error.rs`（错误模型）。
 - 前端基础组件在 `src/components/ui/`，共享目录数据在 `src/data/`，纯函数工具在 `src/lib/`
   （预设库、项目编辑会话等）。TOML 修改统一使用后端 `toml_edit`，写入前校验、检查外部修改并原子替换；修改前内容保留在相邻 `.zenv-backup` 文件。
@@ -182,6 +197,8 @@ Node 多来源清单、统一操作与限定项目环境已接入；Python 五�
 已有虚拟环境核对、Node Homebrew 写入/托管、更多渠道失败取消场景和打包桌面 IPC 仍需补齐。
 [项目配方](./docs/p14-project-recipes.md)按 Node/Python 独立快照和项目要求提供只读预览，安装能力沿用既有门禁；执行编排及重试继续按计划推进。
 Java/Go/Rust/Git/uv 新适配、Windows/Linux 新流程、诊断运维和快照迁移尚未完成。
+[容器运行时](./docs/runtime-observation-2026-11-20.md)目前只有只读观察层：引擎、机器、context
+与占用可见，但启停、机器创建/删除与 context 切换尚未接入操作计划，也还没有纳入快照迁移。
 
 2026-11-06 的 [工作区与 PR 审核](./docs/workspace-audit-2026-11-06.md)记录当前代码、CI、实机与发布边界。
 最新公开版本仍为 v0.7.1，新能力尚未随新版发布。历史执行与接手记录保留在 [docs/archive/](./docs/archive/)。

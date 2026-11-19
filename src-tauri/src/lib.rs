@@ -22,6 +22,7 @@ mod project;
 pub mod project_environment;
 pub mod providers;
 mod recipe;
+mod runtimes;
 mod services;
 mod snapshot;
 mod sources;
@@ -526,6 +527,13 @@ fn service_action(manager: String, name: String, act: String) -> Result<String, 
     r
 }
 
+/// 容器运行时只读总览：引擎存在/运行状态、Linux 机器、Docker context 与数据占用。
+/// 不提供启停能力——写操作必须另行走 operation_plan 签发。
+#[tauri::command(async)]
+fn runtime_overview() -> runtimes::RuntimeOverview {
+    runtimes::overview()
+}
+
 /// 开发缓存列表：常见缓存目录与体积（探测到哪个列哪个）
 #[tauri::command(async)]
 fn cache_list() -> Vec<caches::CacheInfo> {
@@ -949,6 +957,7 @@ pub fn run() {
             service_action,
             cache_list,
             cache_clean,
+            runtime_overview,
             history_list,
             snapshot_export,
             snapshot_restore,

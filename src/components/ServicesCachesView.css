@@ -160,8 +160,23 @@
   color: var(--success);
 }
 
+.ops-item-icon-muted {
+  color: var(--muted-foreground);
+}
+
 .ops-item-icon-error {
   color: var(--destructive);
+}
+
+/* 区块内部的分组小标题（容器运行时的机器 / 上下文 / 数据占用） */
+.ops-subhead {
+  margin: 0;
+  padding: 15px 22px 9px;
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.6;
+  border-top: 1px solid var(--border);
 }
 
 .ops-item-info {

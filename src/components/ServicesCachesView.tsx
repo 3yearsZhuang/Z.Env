@@ -19,11 +19,13 @@ import {
   serviceAction,
   cacheList,
   cacheClean,
+  runtimeOverview,
   errorMessage,
   type CacheInfo,
 } from "../api";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import "./ServicesCachesView.css";
+import { RuntimeSection } from "./RuntimeSection";
 import { StateBlock } from "./ui/state-block";
 
 const SERVICE_ACTIONS = { start: "启动", restart: "重启", stop: "停止" } as const;
@@ -133,6 +135,7 @@ function LoadError({
 export default function ServicesCachesView() {
   const services = useResource(serviceList);
   const caches = useResource(cacheList);
+  const runtimes = useResource(runtimeOverview);
   const [serviceError, setServiceError] = useState("");
   const [serviceNotice, setServiceNotice] = useState("");
   const [cacheNotice, setCacheNotice] = useState("");
@@ -520,6 +523,13 @@ export default function ServicesCachesView() {
           <p>清理前可查看具体命令。体积标注「≥」表示统计下限，实际释放空间以清理结果为准。</p>
         </div>
       </section>
+
+      <RuntimeSection
+        data={runtimes.data}
+        loading={runtimes.loading}
+        error={runtimes.error}
+        onRetry={() => void runtimes.reload()}
+      />
 
       <Dialog
         open={cleanTarget !== null}

@@ -35,6 +35,7 @@
 | 项目配方 | 分工具快照、请求版本/项目要求与既有安装门禁只读汇总；真实计划缓存隔离 | 生产入口与真实查询扫描、声明/失效/缓存回归及前端 IPC 参数验证；远端结果见 PR | 打包 WebView IPC 与执行闭环待验收 | 未发布 |
 | 执行底座 / v2 / launcher | Windows probe 与文件保护、Node/Python v2、原生 launcher 已接入 | 三平台完整 CI 通过 | macOS 原生 Node 启动已有证据；Windows launcher、shim、provider 环境及 IPC 待补 | 未发布 |
 | Java/Go/Rust/Git/uv 与 Windows/Linux 新流程 | 目录登记或旧兼容入口；新适配待实施 | 现有 CI 不代表新渠道验证完成 | 七工具三平台闭环未完成 | 未发布 |
+| 容器运行时只读观察（路线 A） | 引擎/机器/context/磁盘占用探测与 doctor 项已接入；**无任何启停写操作** | Rust 410 项（含 runtimes 14 + doctor 2）、前端 580 项（含 RuntimeSection 9）通过 | 仅 macOS 真实 CLI 比对；Windows/Linux、Podman、Colima 无实机证据，打包 WebView 待补 | 未发布 |
 
 以上实机证据来自各工作包实施记录，保留当时工具版本与范围；本轮未重新执行这些真实写入。
 Python 能力账本已校准至现有实现；第 49 项已修正配方默认 Node 快照和项目要求判断，详情见 [配方记录](./docs/p14-project-recipes.md)。
@@ -47,6 +48,7 @@ Python 能力账本已校准至现有实现；第 49 项已修正配方默认 No
 | ✅ 已合并 / 48 | [PR #8](https://github.com/3yearsZhuang/Z.Env/pull/8)：Vitest/undici 补丁维护、限定 minimatch 修复与完整依赖 high 阻断 | 287 项前端测试与门禁通过，完整/生产审计均为 0；三平台 CI 通过；上游修复后移除限定 override |
 | ✅ 已合并 / 49 | [PR #9](https://github.com/3yearsZhuang/Z.Env/pull/9)：分工具快照重验、项目要求、Node/Python 安装摘要与临时计划隔离 | 前端 288 / Rust macOS 313 项通过，独立审核与三平台 CI 通过；配方 executable 始终 false |
 | 🚧 已合并，实机验收待补 / 50 | [PR #10](https://github.com/3yearsZhuang/Z.Env/pull/10)：Node/Python 卡片对称连接本机实例与现有操作计划；保留工具/渠道/原生包身份 | 当前激活成功读取才消费意图；单份跨工具弹窗协调、键盘/焦点、失败重试与窄窗验证分别记录在 [实施记录](./docs/tool-card-actions-2026-11-06.md) |
+| 🚧 本地完成，待审核 / 58 | 容器运行时只读观察（路线 A）：`runtimes` 域、`runtime_overview` 命令、doctor `container-runtime` 项、服务与缓存页新区块；**不含任何启停/创建/删除** | 本地 Rust 410 / 前端 580 项与全部门禁通过；macOS 真实 CLI 比对一致；详见 [实施记录](./docs/runtime-observation-2026-11-20.md)。退出条件：Windows/Linux 与 Podman/Colima 实机解析核对、打包 WebView IPC 通过 |
 
 48–50 分别以独立 PR 推进，按各项实现、本地与远端验证记录状态。主视图换位与后续工具扩展依赖现有能力/动作一致。
 
