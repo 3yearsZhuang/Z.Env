@@ -48,7 +48,7 @@ Python 能力账本已校准至现有实现；第 49 项已修正配方默认 No
 | ✅ 已合并 / 48 | [PR #8](https://github.com/3yearsZhuang/Z.Env/pull/8)：Vitest/undici 补丁维护、限定 minimatch 修复与完整依赖 high 阻断 | 287 项前端测试与门禁通过，完整/生产审计均为 0；三平台 CI 通过；上游修复后移除限定 override |
 | ✅ 已合并 / 49 | [PR #9](https://github.com/3yearsZhuang/Z.Env/pull/9)：分工具快照重验、项目要求、Node/Python 安装摘要与临时计划隔离 | 前端 288 / Rust macOS 313 项通过，独立审核与三平台 CI 通过；配方 executable 始终 false |
 | 🚧 已合并，实机验收待补 / 50 | [PR #10](https://github.com/3yearsZhuang/Z.Env/pull/10)：Node/Python 卡片对称连接本机实例与现有操作计划；保留工具/渠道/原生包身份 | 当前激活成功读取才消费意图；单份跨工具弹窗协调、键盘/焦点、失败重试与窄窗验证分别记录在 [实施记录](./docs/tool-card-actions-2026-11-06.md) |
-| 🚧 本地完成，待审核 / 58 | 容器运行时只读观察（路线 A）：`runtimes` 域、`runtime_overview` 命令、doctor `container-runtime` 项、服务与缓存页新区块；**不含任何启停/创建/删除** | 本地 Rust 410 / 前端 580 项与全部门禁通过；macOS 真实 CLI 比对一致；详见 [实施记录](./docs/runtime-observation-2026-11-20.md)。退出条件：Windows/Linux 与 Podman/Colima 实机解析核对、打包 WebView IPC 通过 |
+| 🚧 本地完成，待审核 / 58 | 容器运行时只读观察（路线 A）：`runtimes` 域、`runtime_overview` 命令、doctor `container-runtime` 项、服务与缓存页区块、**快照容器层（只记录不重建）**；不含任何启停/创建/删除 | 本地 Rust 413 / 前端 581 项与全部门禁通过；macOS 真实 CLI 与快照采集比对一致；详见 [实施记录](./docs/runtime-observation-2026-11-20.md)。退出条件：Windows/Linux 与 Podman/Colima 实机解析核对、打包 WebView IPC 通过 |
 
 48–50 分别以独立 PR 推进，按各项实现、本地与远端验证记录状态。主视图换位与后续工具扩展依赖现有能力/动作一致。
 

@@ -540,6 +540,24 @@ export interface RuntimeOverview {
   notes: string[];
 }
 
+/** 快照里记录的单台机器：只保留可重建的声明字段 */
+export interface SnapshotMachine {
+  engine: string;
+  name: string;
+  distro?: string;
+  osRelease?: string;
+  arch?: string;
+  cpus?: number;
+  memoryMib?: number;
+}
+
+/** 快照的容器运行时层：**只记录不重建**，恢复时不会创建引擎、机器、镜像或卷 */
+export interface SnapshotRuntimes {
+  engines?: string[];
+  machines?: SnapshotMachine[];
+  currentContext?: string;
+}
+
 /** 容器运行时只读总览：不提供启停，写操作需另行走操作计划 */
 export function runtimeOverview(): Promise<RuntimeOverview> {
   return invoke("runtime_overview");
@@ -566,10 +584,12 @@ export interface SnapshotSummary {
   tools: number;
   envVars: number;
   brewPackages: number;
+  /** 记录到的 Linux 机器数量；仅记录，恢复时不会重建 */
+  runtimeMachines: number;
   path: string;
 }
 
-/** 导出环境快照（mise 工具 + 全局 env + brew 清单）为 TOML */
+/** 导出环境快照（mise 工具 + 全局 env + brew 清单 + 容器运行时声明）为 TOML */
 export function snapshotExport(path: string, includeEnv = false): Promise<SnapshotSummary> {
   return invoke("snapshot_export", { path, includeEnv });
 }
@@ -668,6 +688,8 @@ export interface SnapshotPlan {
   tools: Record<string, string[]>;
   envKeys: string[];
   brewPackages: number;
+  /** 容器运行时声明；只记录不重建 */
+  runtimes: SnapshotRuntimes;
   warnings: string[];
 }
 export function snapshotPreview(path: string): Promise<SnapshotPlan> {

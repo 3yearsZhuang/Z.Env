@@ -128,3 +128,85 @@ podman                   -> 未安装
    与管理员、Linux 需 docker 组或 rootless——这些必须在开写操作前先明确报错路径。
 
 以上四项均未开始；本轮只交付只读观察层。
+
+## 追加：快照容器层（同日第二轮）
+
+第一轮只做了观察。这一轮把容器运行时纳入 `snapshot.rs` 的迁移语义，
+但仍**不恢复任何东西**——只让"我这台机器上有哪些机器、引擎和 context"能随快照一起走。
+
+### 设计
+
+`Snapshot` 增加 `runtimes: SnapshotRuntimes` 字段，`#[serde(default)]`：
+
+| 字段 | 内容 | 有意不含 |
+| --- | --- | --- |
+| `engines` | 已安装引擎名（OrbStack / Docker / Podman / WSL） | 版本号 |
+| `machines` | 引擎、名称、发行版、OS 版本、架构、CPU、内存 | 运行状态、IP、磁盘大小 |
+| `current_context` | 当前 Docker context 名 | endpoint 路径（换机后会变） |
+
+排除运行期字段的理由：`state` / IP / 磁盘大小换机后没有意义，写进快照只会误导；
+`memory_mib` 这类资源声明则属于可重建的意图，保留。
+
+采集走 `snapshot_runtimes()`，它只做**存在性探测与清单读取**，不查运行状态、
+不统计磁盘占用，因此比 `overview()` 轻，也不会因为引擎没启动而变慢。
+
+### 向后兼容
+
+- v2 早期快照没有 `[runtimes]` 段 → 解析为 `SnapshotRuntimes::default()`，照常可用。
+- v1 旧格式同样填入空层，不猜测用户当时装了什么。
+- 有单测锁定：`runtimes_layer_roundtrips_and_survives_omission`。
+
+### 恢复语义
+
+`restore()` **完全不碰**容器层。`merge_config` 不会写入任何容器相关内容
+（有单测 `runtimes_layer_is_recorded_but_never_merged_into_config` 锁定），
+且在恢复结果的报告末尾追加一句：
+
+> 容器运行时未恢复（仅记录）：N 台机器、引擎 X；镜像、卷与机器需人工迁移
+
+预览阶段的 `warnings` 也会加一条同样的说明，前端确认框再单独一行显示机器列表。
+三处重复不是为了啰嗦，而是因为"以为搬完了"的代价远高于多读一行字。
+
+### 校验
+
+`validate_snapshot_runtimes` 拒绝：
+
+- 未知引擎名（白名单四个）。
+- 空机器名、超过 128 字符的机器名。
+- 含 `/`、`\` 或控制字符的机器名——这些会成为后续操作的输入。
+
+有单测 `runtimes_layer_rejects_unknown_engine_and_unsafe_machine_name` 覆盖，
+包括 `../escape`、`a/b`、`a\b`、`bad\nname` 四种。
+
+### 真实采集验证
+
+本机（macOS，OrbStack 2.2.5）实采结果：
+
+```toml
+engines = ["OrbStack", "Docker"]
+current_context = "orbstack"
+
+[[machines]]  # centos9
+distro = "centos"
+os_release = "CentOS Stream 9"
+cpus = 4
+memory_mib = 4096
+
+[[machines]]  # kali — 本机未设资源限制，故无 cpus/memory 字段
+[[machines]]  # ubuntu — 同上
+```
+
+`kali` 与 `ubuntu` 缺少 `cpus` / `memory_mib` 是**真实情况**（这两台机器创建时没设限制），
+解析器保持 `None` 而不是补 0，前端与快照都不出现假数据。
+
+### 验证数字更新
+
+- Rust：413 项通过（原 410 + 3 项 snapshot 新增）。
+- 前端：581 项通过（原 580 + 1 项旧快照无容器层）。
+- `clippy -D warnings`、`fmt --check`、`tsc`、`eslint`、`prettier`、`build` 均通过。
+
+### 仍然没做
+
+- 镜像与卷的迁移（需要 `docker save` / `orb` 导出，属路线 B）。
+- 机器重建（`orb create` / `podman machine init`），属路线 B 且需要权限边界先定。
+- 快照体积：容器层目前只存元数据，若将来存镜像清单需要重新评估 2 MiB 读取上限。

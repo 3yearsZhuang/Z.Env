@@ -20,6 +20,10 @@ pub struct Snapshot {
     pub tools: BTreeMap<String, Vec<String>>,
     pub global_env: toml::Table,
     pub brew: Vec<BrewEntry>,
+    /// 容器运行时声明。v2 早期快照没有该字段，缺省即"未采集"。
+    /// **恢复时不重建任何引擎或机器**，只用于预览与人工迁移参考。
+    #[serde(default)]
+    pub runtimes: crate::runtimes::SnapshotRuntimes,
 }
 
 #[derive(Debug, Serialize)]
@@ -28,6 +32,7 @@ pub struct SnapshotSummary {
     pub tools: usize,
     pub env_vars: usize,
     pub brew_packages: usize,
+    pub runtime_machines: usize,
     pub path: String,
 }
 
@@ -39,6 +44,7 @@ pub struct SnapshotPlan {
     pub tools: BTreeMap<String, Vec<String>>,
     pub env_keys: Vec<String>,
     pub brew_packages: usize,
+    pub runtimes: crate::runtimes::SnapshotRuntimes,
     pub warnings: Vec<String>,
 }
 
@@ -81,6 +87,7 @@ pub fn export(path: &str, include_env: bool) -> Result<SnapshotSummary, AppError
         tools,
         global_env,
         brew,
+        runtimes: crate::runtimes::snapshot_runtimes(),
     };
     validate(&snapshot)?;
     let text = toml::to_string_pretty(&snapshot).map_err(|e| AppError::Parse(e.to_string()))?;
@@ -89,6 +96,7 @@ pub fn export(path: &str, include_env: bool) -> Result<SnapshotSummary, AppError
         tools: snapshot.tools.values().map(Vec::len).sum(),
         env_vars: snapshot.global_env.len(),
         brew_packages: snapshot.brew.len(),
+        runtime_machines: snapshot.runtimes.machines.len(),
         path: path.into(),
     })
 }
@@ -141,6 +149,8 @@ fn parse(content: &str) -> Result<Snapshot, AppError> {
             tools,
             global_env,
             brew,
+            // 旧格式没有容器层；缺省为空，不猜测用户当时装了什么。
+            runtimes: crate::runtimes::SnapshotRuntimes::default(),
         }
     };
     validate(&snapshot)?;
@@ -165,6 +175,7 @@ fn validate(snapshot: &Snapshot) -> Result<(), AppError> {
             return Err(AppError::Parse("brew 类型无效".into()));
         }
     }
+    crate::runtimes::validate_snapshot_runtimes(&snapshot.runtimes).map_err(AppError::Parse)?;
     Ok(())
 }
 
@@ -185,12 +196,18 @@ pub fn preview(path: &str) -> Result<SnapshotPlan, AppError> {
     if !snapshot.brew.is_empty() {
         warnings.push("brew 软件仅生成 Brewfile，需另行执行 brew bundle".into());
     }
+    if !snapshot.runtimes.is_empty() {
+        warnings.push(
+            "容器运行时只记录不重建：引擎、Linux 机器、镜像与卷均不会自动恢复，需人工迁移".into(),
+        );
+    }
     Ok(SnapshotPlan {
         source,
         original,
         tools: snapshot.tools,
         env_keys: snapshot.global_env.keys().cloned().collect(),
         brew_packages: snapshot.brew.len(),
+        runtimes: snapshot.runtimes,
         warnings,
     })
 }
@@ -330,6 +347,18 @@ pub fn restore(
     commit_config(&global, original, &merged, || {
         mise::list_global_tools().and_then(|tools| verify_active(&snapshot, &tools))
     })?;
+    // 容器层只记录不重建；明确写进结果，避免用户误以为机器和镜像也一起搬过来了。
+    if !snapshot.runtimes.is_empty() {
+        report.push_str(&format!(
+            "\n容器运行时未恢复（仅记录）：{} 台机器、引擎 {}；镜像、卷与机器需人工迁移",
+            snapshot.runtimes.machines.len(),
+            if snapshot.runtimes.engines.is_empty() {
+                "未采集".to_string()
+            } else {
+                snapshot.runtimes.engines.join("、")
+            }
+        ));
+    }
     Ok(format!("运行时激活与全局配置恢复已验证{report}"))
 }
 
@@ -346,6 +375,19 @@ mod tests {
                 name: "docker-desktop".into(),
                 kind: "cask".into(),
             }],
+            runtimes: crate::runtimes::SnapshotRuntimes {
+                engines: vec!["OrbStack".into()],
+                machines: vec![crate::runtimes::SnapshotMachine {
+                    engine: "OrbStack".into(),
+                    name: "ubuntu".into(),
+                    distro: Some("ubuntu".into()),
+                    os_release: Some("Ubuntu 24.04 LTS".into()),
+                    arch: Some("arm64".into()),
+                    cpus: Some(4),
+                    memory_mib: Some(4096),
+                }],
+                current_context: Some("orbstack".into()),
+            },
         }
     }
     #[test]
@@ -431,5 +473,51 @@ mod tests {
         assert!(verify_active(&snapshot, &tools).is_ok());
         tools[0].versions[1].installed = Some(false);
         assert!(verify_active(&snapshot, &tools).is_err());
+    }
+
+    #[test]
+    fn runtimes_layer_roundtrips_and_survives_omission() {
+        let snapshot = sample();
+        let encoded = toml::to_string(&snapshot).unwrap();
+        let decoded = parse(&encoded).unwrap();
+        assert_eq!(decoded.runtimes, snapshot.runtimes);
+        assert_eq!(decoded.runtimes.machines[0].name, "ubuntu");
+        assert_eq!(
+            decoded.runtimes.current_context.as_deref(),
+            Some("orbstack")
+        );
+
+        // v2 早期快照没有 [runtimes] 段：必须照常解析成空层，而不是报错。
+        let legacy_v2 = "format_version = 2\nplatform = \"macos\"\ntools = { node = [\"20.1\"] }\nglobal_env = {}\nbrew = []\n";
+        let parsed = parse(legacy_v2).unwrap();
+        assert!(parsed.runtimes.is_empty());
+        assert_eq!(parsed.tools["node"], vec!["20.1"]);
+    }
+
+    #[test]
+    fn runtimes_layer_rejects_unknown_engine_and_unsafe_machine_name() {
+        let mut snapshot = sample();
+        snapshot.runtimes.engines = vec!["#{system('whoami')}".into()];
+        assert!(validate(&snapshot).is_err());
+
+        // 引擎名合法、机器名含路径分隔或控制字符时必须拒绝。
+        for bad in ["../escape", "a/b", "a\\b", "bad\nname"] {
+            let mut snapshot = sample();
+            snapshot.runtimes.machines[0].name = bad.into();
+            assert!(validate(&snapshot).is_err(), "机器名 {bad:?} 应被拒绝");
+        }
+        // 正常名字仍然通过。
+        let mut ok = sample();
+        ok.runtimes.machines[0].name = "Ubuntu-24_04.dev".into();
+        assert!(validate(&ok).is_ok());
+    }
+
+    #[test]
+    fn runtimes_layer_is_recorded_but_never_merged_into_config() {
+        let snapshot = sample();
+        let merged = merge_config("[tools]\npython='3.13'", &snapshot).unwrap();
+        // 容器层不进 mise 全局配置——它不属于工具版本或环境变量。
+        assert!(!merged.contains("OrbStack"));
+        assert!(!merged.contains("runtimes"));
     }
 }

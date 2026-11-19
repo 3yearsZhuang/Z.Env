@@ -29,6 +29,21 @@ const plan: SnapshotPlan = {
   tools: { node: ["22.23.2"] },
   envKeys: ["HTTP_PROXY"],
   brewPackages: 2,
+  runtimes: {
+    engines: ["OrbStack"],
+    machines: [
+      {
+        engine: "OrbStack",
+        name: "ubuntu",
+        distro: "ubuntu",
+        osRelease: "Ubuntu 24.04 LTS",
+        arch: "arm64",
+        cpus: 4,
+        memoryMib: 4096,
+      },
+    ],
+    currentContext: "orbstack",
+  },
   warnings: ["brew 软件需要手动执行 brew bundle"],
 };
 
@@ -39,6 +54,7 @@ beforeEach(async () => {
     tools: 3,
     envVars: 1,
     brewPackages: 2,
+    runtimeMachines: 0,
     path: "/tmp/zenv-snapshot.toml",
   });
   vi.mocked(snapshotPreview).mockResolvedValue(plan);
@@ -87,6 +103,9 @@ describe("SnapshotPanel", () => {
     expect(confirm.mock.calls[0][0]).toContain("node: 22.23.2");
     expect(confirm.mock.calls[0][0]).toContain("HTTP_PROXY");
     expect(confirm.mock.calls[0][0]).toContain("brew 软件需要手动执行 brew bundle");
+    // 容器层必须在确认框里明确标注"不会恢复"，避免误以为机器和镜像一起搬了。
+    expect(confirm.mock.calls[0][0]).toContain("容器运行时（仅记录，不会恢复）");
+    expect(confirm.mock.calls[0][0]).toContain("OrbStack/ubuntu");
 
     expect(onRestoreBusyChange.mock.calls).toEqual([[true], [false]]);
     expect(onRestored).toHaveBeenCalledTimes(1);
@@ -118,6 +137,19 @@ describe("SnapshotPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "从快照重建" }));
     await waitFor(() => expect(confirm).toHaveBeenCalled());
     expect(snapshotRestore).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
+  it("旧快照没有容器层时确认框不出现容器行", async () => {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    vi.mocked(open).mockResolvedValue("/tmp/old.toml");
+    vi.mocked(snapshotPreview).mockResolvedValueOnce({ ...plan, runtimes: {} });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+
+    render(<SnapshotPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "从快照重建" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    expect(confirm.mock.calls[0][0]).not.toContain("容器运行时");
     confirm.mockRestore();
   });
 

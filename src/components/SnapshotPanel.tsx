@@ -50,8 +50,10 @@ export default function SnapshotPanel({
     setMsg("正在导出…");
     try {
       const s = await snapshotExport(p, includeEnv);
+      const runtimePart =
+        s.runtimeMachines > 0 ? ` · Linux 机器 ${s.runtimeMachines} 台（仅记录）` : "";
       setMsg(
-        `已导出 ${s.path}\nmise 工具 ${s.tools} 个 · 全局 env ${s.envVars} 个 · brew 软件 ${s.brewPackages} 个`,
+        `已导出 ${s.path}\nmise 工具 ${s.tools} 个 · 全局 env ${s.envVars} 个 · brew 软件 ${s.brewPackages} 个${runtimePart}`,
       );
     } catch (e) {
       setMsg(`导出失败：${errorMessage(e)}`);
@@ -77,9 +79,15 @@ export default function SnapshotPanel({
     const summary = Object.entries(plan.tools)
       .map(([name, versions]) => `${name}: ${versions.join(", ")}`)
       .join("\n");
+    // 容器层单独成行说明"不恢复"，避免用户以为机器和镜像也一起搬了。
+    const runtimeMachines = plan.runtimes?.machines ?? [];
+    const runtimePart =
+      runtimeMachines.length > 0
+        ? `\n容器运行时（仅记录，不会恢复）：${runtimeMachines.map((m) => `${m.engine}/${m.name}`).join("、")}`
+        : "";
     if (
       !window.confirm(
-        `将恢复这些全局版本：\n${summary || "（无）"}\n环境变量：${plan.envKeys.join(", ") || "（无）"}\nbrew 包：${plan.brewPackages}\n${plan.warnings.join("\n")}\n已有配置会备份；继续？`,
+        `将恢复这些全局版本：\n${summary || "（无）"}\n环境变量：${plan.envKeys.join(", ") || "（无）"}\nbrew 包：${plan.brewPackages}${runtimePart}\n${plan.warnings.join("\n")}\n已有配置会备份；继续？`,
       )
     )
       return;

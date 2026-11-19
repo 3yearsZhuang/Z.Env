@@ -1,7 +1,7 @@
 //! 容器运行时只读观察：引擎是否存在/运行、Linux 机器清单、Docker 上下文与数据占用。
 //! 本模块只探测与展示，不启动或停止引擎、不创建或删除机器、不切换 context；
 //! 任何写操作都必须另行经 operation_plan 签发。解析均为纯函数，便于单测。
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -92,11 +92,7 @@ pub fn overview() -> RuntimeOverview {
     #[cfg(target_os = "macos")]
     {
         out.engines.push(orbstack_engine());
-        out.machines.extend(
-            probe_stdout("orbctl", &["list", "--format", "json"])
-                .map(|text| parse_orb_machines(&text))
-                .unwrap_or_default(),
-        );
+        out.machines.extend(orb_machines());
         out.storage.extend(orbstack_storage());
         out.machines.extend(
             probe_stdout("colima", &["list", "--json"])
@@ -106,9 +102,7 @@ pub fn overview() -> RuntimeOverview {
     }
 
     out.engines.push(docker_engine());
-    out.contexts = probe_stdout("docker", &["context", "ls", "--format", "{{json .}}"])
-        .map(|text| parse_docker_contexts(&text))
-        .unwrap_or_default();
+    out.contexts = docker_contexts();
 
     out.engines.push(podman_engine());
     out.machines.extend(podman_machines());
@@ -268,6 +262,147 @@ fn podman_machines() -> Vec<MachineInfo> {
     probe_stdout("podman", &["machine", "ls", "--format", "json"])
         .map(|text| parse_podman_machines(&text))
         .unwrap_or_default()
+}
+
+/// OrbStack 机器清单单独成函数，供 overview 与快照采集共用。
+#[cfg(target_os = "macos")]
+fn orb_machines() -> Vec<MachineInfo> {
+    probe_stdout("orbctl", &["list", "--format", "json"])
+        .map(|text| parse_orb_machines(&text))
+        .unwrap_or_default()
+}
+
+/// Docker context 单独成函数，供 overview 与快照采集共用。
+fn docker_contexts() -> Vec<ContextInfo> {
+    probe_stdout("docker", &["context", "ls", "--format", "{{json .}}"])
+        .map(|text| parse_docker_contexts(&text))
+        .unwrap_or_default()
+}
+
+// ---------- 快照清单：只记录"声明"，不探测运行状态 ----------
+
+/// 快照里的单台机器。只保留可重建的声明字段，刻意不含 IP、运行状态与磁盘大小——
+/// 那些是运行期观测，换机后没有意义，写进快照只会误导。
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnapshotMachine {
+    pub engine: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distro: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub os_release: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpus: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_mib: Option<u64>,
+}
+
+/// 快照里的容器运行时层。**只用于记录与预览，恢复时不重建任何东西**：
+/// 机器创建、镜像与卷迁移都需要显式操作计划，本轮不做。
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnapshotRuntimes {
+    /// 已安装引擎的名字（OrbStack / Docker / Podman / WSL）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub engines: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub machines: Vec<SnapshotMachine>,
+    /// 当前 Docker context 名；换机后建议重设而非照搬。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_context: Option<String>,
+}
+
+impl SnapshotRuntimes {
+    pub fn is_empty(&self) -> bool {
+        self.engines.is_empty() && self.machines.is_empty() && self.current_context.is_none()
+    }
+}
+
+/// 采集快照用的容器运行时声明。只做存在性探测与清单读取，不查运行状态、
+/// 不读磁盘占用，因此比 `overview()` 轻，也不会因引擎未启动而变慢。
+pub fn snapshot_runtimes() -> SnapshotRuntimes {
+    let mut engines: Vec<String> = Vec::new();
+    let mut machines: Vec<SnapshotMachine> = Vec::new();
+
+    #[cfg(target_os = "macos")]
+    if command_exists("orbctl") {
+        engines.push("OrbStack".into());
+        machines.extend(orb_machines().into_iter().filter_map(to_snapshot_machine));
+    }
+
+    if command_exists("docker") {
+        engines.push("Docker".into());
+    }
+    if command_exists("podman") {
+        engines.push("Podman".into());
+        machines.extend(
+            podman_machines()
+                .into_iter()
+                .filter_map(to_snapshot_machine),
+        );
+    }
+    #[cfg(windows)]
+    if command_exists("wsl") {
+        engines.push("WSL".into());
+        machines.extend(wsl_machines().into_iter().filter_map(to_snapshot_machine));
+    }
+
+    let current_context = docker_contexts()
+        .into_iter()
+        .find(|context| context.current)
+        .map(|context| context.name);
+
+    SnapshotRuntimes {
+        engines,
+        machines,
+        current_context,
+    }
+}
+
+/// 把观测到的机器裁剪成快照声明：丢掉运行状态与任何非声明字段。
+fn to_snapshot_machine(machine: MachineInfo) -> Option<SnapshotMachine> {
+    if machine.name.is_empty() {
+        return None;
+    }
+    Some(SnapshotMachine {
+        engine: machine.engine,
+        name: machine.name,
+        distro: machine.distro,
+        os_release: machine.os_release,
+        arch: machine.arch,
+        cpus: machine.cpus,
+        memory_mib: machine.memory_mib,
+    })
+}
+
+/// 校验快照里的运行时声明：只允许已知引擎，名字不能是任意串，防止把快照当脚本用。
+pub fn validate_snapshot_runtimes(runtimes: &SnapshotRuntimes) -> Result<(), String> {
+    const ENGINES: [&str; 4] = ["OrbStack", "Docker", "Podman", "WSL"];
+    for engine in &runtimes.engines {
+        if !ENGINES.contains(&engine.as_str()) {
+            return Err(format!("未知的容器引擎：{engine}"));
+        }
+    }
+    for machine in &runtimes.machines {
+        if !ENGINES.contains(&machine.engine.as_str()) {
+            return Err(format!("机器 {} 的引擎未知", machine.name));
+        }
+        if machine.name.is_empty() || machine.name.len() > 128 {
+            return Err("机器名无效".into());
+        }
+        // 机器名会成为后续操作的输入，拒绝路径分隔与控制字符。
+        if machine
+            .name
+            .chars()
+            .any(|c| c.is_control() || c == '/' || c == '\\')
+        {
+            return Err(format!("机器名含非法字符：{}", machine.name));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
