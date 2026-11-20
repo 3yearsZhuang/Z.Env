@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { confirmWrite } from "../lib/confirm";
 import { AlertCircle, Boxes, Container, Info, LoaderCircle, RefreshCw } from "lucide-react";
 import {
   errorMessage,
@@ -93,13 +94,14 @@ export function RuntimeSection({ data, loading, error, onRetry, onSwitched }: Ru
       if (!plan.capability.canExecute) {
         throw new Error(plan.capability.reason ?? "该切换当前不可执行");
       }
-      const confirmed = window.confirm(
+      const confirmed = await confirmWrite(
         [
           `将切换 Docker context：${plan.configurationChange}`,
           `影响：${plan.impact.join("；")}`,
           `回滚：${plan.rollback}`,
           "继续？",
         ].join("\n"),
+        { title: "切换 Docker context" },
       );
       if (!confirmed) {
         setSwitchNotice("已取消，未做任何修改。");
@@ -163,18 +165,6 @@ export function RuntimeSection({ data, loading, error, onRetry, onSwitched }: Ru
             <RefreshCw size={14} aria-hidden="true" />
             重试
           </button>
-        </div>
-      )}
-
-      {switchError && (
-        <div className="ops-feedback ops-feedback-error" role="alert">
-          <AlertCircle size={17} aria-hidden="true" />
-          <p>切换失败：{switchError}</p>
-        </div>
-      )}
-      {switchNotice && (
-        <div className="ops-feedback ops-feedback-success" role="status">
-          <p>{switchNotice}</p>
         </div>
       )}
 
@@ -260,6 +250,17 @@ export function RuntimeSection({ data, loading, error, onRetry, onSwitched }: Ru
             <h3 className="ops-subhead" id="ops-runtimes-contexts">
               Docker 上下文
             </h3>
+            {switchError && (
+              <div className="ops-feedback ops-feedback-error" role="alert">
+                <AlertCircle size={17} aria-hidden="true" />
+                <p>切换失败：{switchError}</p>
+              </div>
+            )}
+            {switchNotice && (
+              <div className="ops-feedback ops-feedback-success" role="status">
+                <p>{switchNotice}</p>
+              </div>
+            )}
             <ul className="ops-list" aria-labelledby="ops-runtimes-contexts">
               {contexts.map((context) => (
                 <li className="ops-row" key={context.name}>

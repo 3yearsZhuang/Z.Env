@@ -51,9 +51,11 @@ pub fn config_path() -> Option<PathBuf> {
 }
 
 /// 读取当前 context 名。缺文件或字段缺失都返回 None（不是错误：可能只是还没用过 docker）。
-pub fn current_context() -> Option<String> {
-    let path = config_path()?;
-    let raw = config::read_optional(&path).ok().flatten()?;
+///
+/// 只接受显式路径：调用方必须传入与 CLI 实际使用同一份配置，
+/// 否则会读到"另一个"上下文。
+pub fn current_context_at(path: &Path) -> Option<String> {
+    let raw = config::read_optional(path).ok().flatten()?;
     let doc: serde_json::Value = serde_json::from_str(&raw).ok()?;
     doc.get("currentContext")
         .and_then(serde_json::Value::as_str)
@@ -80,6 +82,11 @@ fn fingerprint(text: Option<&str>) -> Option<String> {
 
 pub fn capture() -> Result<ConfigSnapshot, AppError> {
     let path = config_path().ok_or_else(|| AppError::Io("无法定位 Docker 配置目录".into()))?;
+    capture_at(path)
+}
+
+/// 采集指定配置文件的指纹；调用方负责给出与 CLI 实际使用的同一份文件。
+pub fn capture_at(path: PathBuf) -> Result<ConfigSnapshot, AppError> {
     // 配置缺失是合法的（用户可能从没跑过 docker）；不要把"没有"当成读取失败。
     let original = config::read_optional(&path)?;
     let fingerprint = fingerprint(original.as_deref());
@@ -165,10 +172,11 @@ fn target_check(target: &str) -> Result<(), AppError> {
     .validate()
 }
 
-/// 用 `docker context use` 确认切换真的生效（写入成功不等于 CLI 认账）。
-pub fn verify(expected: &str) -> Result<(), AppError> {
+/// 确认切换真的生效（写入成功不等于 CLI 认账）。
+/// 必须查同一份配置：否则会拿别人的配置验自己的写入。
+pub fn verify(expected: &str, snapshot: &ConfigSnapshot) -> Result<(), AppError> {
     let out = crate::process::output(
-        std::process::Command::new("docker").args(["context", "show"]),
+        docker(snapshot).args(["context", "show"]),
         std::time::Duration::from_secs(10),
     )
     .map_err(|e| AppError::Other(format!("无法确认 context 切换结果：{e}")))?;
@@ -185,6 +193,18 @@ pub fn verify(expected: &str) -> Result<(), AppError> {
         )));
     }
     Ok(())
+}
+
+/// 构造指向本计划所用配置的 docker 命令。
+///
+/// 预览时校验的是 `snapshot.path`，执行就必须让 CLI 读写同一个文件；
+/// 否则校验与实际写入可能落在两份配置上。这样测试也不需要改进程环境变量。
+pub fn docker(snapshot: &ConfigSnapshot) -> std::process::Command {
+    let mut command = std::process::Command::new("docker");
+    if let Some(dir) = snapshot.path.parent() {
+        command.env("DOCKER_CONFIG", dir);
+    }
+    command
 }
 
 #[cfg(test)]

@@ -281,3 +281,64 @@ memory_mib = 4096
 - 打包 WebView 内的真实点击：本轮前端只有 jsdom 测试。
 - Windows / Linux 实机：路径与权限语义不同（Windows 需 `%USERPROFILE%\.docker`，
   Linux 可能用 rootless socket），未验证。
+
+## 追加：打包 WebView 实机点击验证（本轮发现的缺陷最多）
+
+前几轮只有 jsdom 测试。这一轮在**真实打包应用**里用 macOS 辅助功能树
+（`AXEnhancedUserInterface` + `AXPress`）真实点了按钮，配置与上下文元数据
+全部指向临时目录，真实 `~/.docker/config.json` 全程未变（SHA-256 恒定）。
+
+### 缺陷 1（安全）：`window.confirm` 在打包应用里根本不显示
+
+点击"切换"后，配置立刻被改写——用户没有看到任何确认框。
+
+原因在 wry 0.57 的 `WryWebViewUIDelegate`：它只实现了
+`windowWillClose`、打开文件面板、媒体捕获权限三项，**没有实现
+`runJavaScriptConfirmPanel`**。WebKit 对未实现的 confirm 静默按"确定"返回 true。
+
+这不是我这一处的问题：项目里原有 3 处 `window.confirm`（快照恢复、预设覆盖、
+预设导入）同样失效，其中快照恢复是破坏性操作。
+
+修复：新增 `src/lib/confirm.ts`，改用 Tauri dialog 插件的 `ask()`——真正的原生
+对话框。4 处全部替换。实测确认：原生 sheet 弹出、按钮为"取消/执行"，点"取消"
+后配置一字节未变。
+
+### 缺陷 2（正确性）：预检步骤被记成 `skipped`
+
+journal 记录显示 `preflight: skipped`。原因是我在预检之后才创建记录，预检步骤
+从未被标记为完成。修复：记录创建时预检已是完成态。已加回归断言。
+
+### 缺陷 3（正确性）：切换成功后界面不刷新
+
+`default` 仍标着"当前"，`orbstack` 仍显示"切换"按钮。原因是我给
+`RuntimeSection` 加了 `onSwitched` 参数，但 `ServicesCachesView` 调用处没传。
+
+修复后补了一条集成测试，并**验证了它确实能抓住这个缺陷**（临时移除接线 → 测试失败；
+恢复 → 通过）。这类"忘记接线"的缺陷，只有跨组件断言才抓得住。
+
+### 缺陷 4（环境）：同时存在新旧两个应用副本
+
+`/Applications/Z.Env.app` 是 10 月 3 日的旧版，而 `open -b` 按 bundle id 激活它，
+导致多次截图看到的是旧版本、点击落在后台窗口上，浪费了不少排查时间。
+
+处置：旧版移入废纸篓（`~/.Trash/Z.Env-old-2025-10-03.app`，可恢复），
+`lsregister -u` 清理指向已删除路径的陈旧注册，只保留仓库构建出的那个副本。
+
+### 测试隔离第二次事故
+
+首版用 `std::env::set_var("DOCKER_CONFIG", ...)` 做隔离，但并行测试中改进程环境
+是未定义行为，且我的 `preview` 仍用 `capture()` 读真实路径——于是端到端测试
+把 `docker context use orbstack` 打到了真实配置上（内容未变，但等于又一次碰到用户文件）。
+
+修复：完全不再改进程环境。改为
+
+- `capture_at(path)` / `current_context_at(path)` 显式路径；
+- `OperationPlanService::set_context_config(path)` 注入；
+- `docker(snapshot)` 让 CLI 也指向同一份配置（生产同样受益：校验与写入必然是同一文件）；
+- 端到端测试断言 `plan.configuration.path == 注入路径`，这条断言会先于任何写入失败。
+
+### 验证结果
+
+在打包应用里完整走通：原生确认框 → 取消（无写入）→ 再次点击 → 执行
+→ `currentContext` 变为 orbstack → 界面"当前"标记跟着移动 → journal 记录
+`switchContext / completed / contextSwitched`，三步全为 `completed`。

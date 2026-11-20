@@ -274,7 +274,18 @@ fn orb_machines() -> Vec<MachineInfo> {
 
 /// Docker context 单独成函数，供 overview、快照采集与 context 切换计划共用。
 pub(crate) fn docker_contexts() -> Vec<ContextInfo> {
-    probe_stdout("docker", &["context", "ls", "--format", "{{json .}}"])
+    docker_contexts_in(None)
+}
+
+/// 指定 Docker 配置目录时，CLI 会读那份配置里的 context 列表。
+/// context 切换计划用它保证"预览看到的"与"执行写入的"是同一份配置。
+pub(crate) fn docker_contexts_in(config_dir: Option<&std::path::Path>) -> Vec<ContextInfo> {
+    let mut command = std::process::Command::new("docker");
+    command.args(["context", "ls", "--format", "{{json .}}"]);
+    if let Some(dir) = config_dir {
+        command.env("DOCKER_CONFIG", dir);
+    }
+    probe_command_stdout(command)
         .map(|text| parse_docker_contexts(&text))
         .unwrap_or_default()
 }
@@ -642,6 +653,14 @@ fn home_dir() -> Option<PathBuf> {
 fn probe_stdout(prog: &str, args: &[&str]) -> Option<String> {
     let out =
         crate::process::output(std::process::Command::new(prog).args(args), PROBE_TIMEOUT).ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+/// 直接跑一条已构造好的命令；与 probe_stdout 同口径（成功才返回 stdout）。
+fn probe_command_stdout(mut command: std::process::Command) -> Option<String> {
+    let out = crate::process::output(&mut command, PROBE_TIMEOUT).ok()?;
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).to_string())

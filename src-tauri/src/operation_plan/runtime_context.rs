@@ -53,7 +53,13 @@ impl OperationPlanService {
         .validate()
         .map_err(|_| PlanError::Unsupported)?;
 
-        let contexts = crate::runtimes::docker_contexts();
+        // 预览只能看一份配置，执行也只能写同一份：先定下配置文件，再从它反推
+        // CLI 的配置目录。两处若各取各的，就会出现"预览看 A、实际写 B"。
+        let explicit_config = lock(&self.state).context_config.clone();
+        let config_dir = explicit_config
+            .as_ref()
+            .and_then(|path| path.parent().map(std::path::Path::to_path_buf));
+        let contexts = crate::runtimes::docker_contexts_in(config_dir.as_deref());
         let found = contexts
             .iter()
             .find(|c| c.name == target)
@@ -69,10 +75,13 @@ impl OperationPlanService {
             }));
         }
 
-        let snapshot =
-            crate::runtime_context::capture().map_err(|_| PlanError::EvidenceUnavailable)?;
-        let previous =
-            crate::runtime_context::current_context().unwrap_or_else(|| "default".into());
+        let snapshot = match explicit_config {
+            Some(path) => crate::runtime_context::capture_at(path),
+            None => crate::runtime_context::capture(),
+        }
+        .map_err(|_| PlanError::EvidenceUnavailable)?;
+        let previous = crate::runtime_context::current_context_at(&snapshot.path)
+            .unwrap_or_else(|| "default".into());
         let home = std::env::var_os("HOME")
             .or_else(|| std::env::var_os("USERPROFILE"))
             .map(std::path::PathBuf::from)
@@ -225,7 +234,13 @@ impl OperationPlanService {
                         .iter()
                         .map(|s| ExecutionStep {
                             kind: s.kind,
-                            status: StepStatus::Planned,
+                            // 预检刚在上方通过；记录在此刻建立，因此它已是完成态。
+                            // 其余步骤仍待执行，失败时由 finish 标记为 skipped。
+                            status: if s.kind == StepKind::Preflight {
+                                StepStatus::Completed
+                            } else {
+                                StepStatus::Planned
+                            },
                         })
                         .collect(),
                     outcome: None,
@@ -246,7 +261,7 @@ impl OperationPlanService {
                 let changed = true;
                 let command = (|| -> Result<(), PlanError> {
                     let out = crate::process::output(
-                        std::process::Command::new("docker").args(["context", "use", &target]),
+                        crate::runtime_context::docker(&snapshot).args(["context", "use", &target]),
                         Duration::from_secs(30),
                     )
                     .map_err(|_| PlanError::Command)?;
@@ -288,7 +303,7 @@ impl OperationPlanService {
                 }
 
                 scope.log("核对 docker context show");
-                if crate::runtime_context::verify(&target).is_err() {
+                if crate::runtime_context::verify(&target, &snapshot).is_err() {
                     record_step(&service, id, StepKind::Verify, StepStatus::Failed);
                     record_compensating(&service, id);
                     let outcome = match restore_context(&snapshot) {
@@ -432,7 +447,7 @@ fn restore_context(
     };
     if probe.validate().is_ok() {
         if let Ok(out) = crate::process::output(
-            std::process::Command::new("docker").args(["context", "use", &previous]),
+            crate::runtime_context::docker(snapshot).args(["context", "use", &previous]),
             Duration::from_secs(30),
         ) {
             if out.status.success() {

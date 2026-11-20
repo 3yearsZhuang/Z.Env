@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   cacheClean,
   cacheList,
+  runtimeContextExecute,
+  runtimeContextPlan,
   runtimeOverview,
   serviceAction,
   serviceList,
@@ -12,6 +14,10 @@ import {
   type RuntimeOverview,
 } from "../api";
 import ServicesCachesView from "./ServicesCachesView";
+import { confirmWrite } from "../lib/confirm";
+import type { OperationPlan } from "../api";
+
+vi.mock("../lib/confirm", () => ({ confirmWrite: vi.fn() }));
 
 vi.mock("../api", () => ({
   serviceList: vi.fn(),
@@ -19,6 +25,8 @@ vi.mock("../api", () => ({
   cacheList: vi.fn(),
   cacheClean: vi.fn(),
   runtimeOverview: vi.fn(),
+  runtimeContextPlan: vi.fn(),
+  runtimeContextExecute: vi.fn(),
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
 
@@ -226,4 +234,72 @@ it("服务操作失败保留原状态与可重试按钮，成功后刷新服务�
   expect(screen.queryByRole("alert")).toBeNull();
   expect(serviceAction).toHaveBeenNthCalledWith(2, "brew", "redis", "stop");
   expect(serviceList).toHaveBeenCalledTimes(2);
+});
+
+it("切换 context 成功后重新读取运行时，让「当前」标记跟着变", async () => {
+  // 后端在切换后会返回新的当前 context；如果视图忘记重读，断言会失败。
+  const afterSwitch: RuntimeOverview = {
+    ...runtimeSample,
+    contexts: [
+      {
+        name: "orbstack",
+        endpoint: "unix:///Users/developer/.orbstack/run/docker.sock",
+        current: false,
+        error: null,
+      },
+      {
+        name: "default",
+        endpoint: "unix:///var/run/docker.sock",
+        current: true,
+        error: null,
+      },
+    ],
+  };
+  vi.mocked(runtimeOverview).mockResolvedValueOnce(runtimeSample).mockResolvedValue(afterSwitch);
+  vi.mocked(confirmWrite).mockResolvedValue(true);
+  vi.mocked(runtimeContextPlan).mockResolvedValue({
+    schemaVersion: 1,
+    planId: "ctx-1",
+    action: "switchContext",
+    capability: { canPreview: true, canExecute: true, reason: null },
+    configurationChange: "orbstack → default",
+    impact: ["只改写 ~/.docker/config.json 的 currentContext"],
+    rollback: "失败时把 currentContext 恢复为 orbstack",
+  } as unknown as OperationPlan);
+  vi.mocked(runtimeContextExecute).mockResolvedValue({
+    schemaVersion: 1,
+    id: "ctx-1",
+    action: "switchContext",
+    status: "completed",
+    createdAt: 1,
+    updatedAt: 2,
+    steps: [],
+    outcome: "contextSwitched",
+    compensation: null,
+  });
+
+  const user = userEvent.setup();
+  render(<ServicesCachesView />);
+  // 首屏只有 orbstack 且它是当前项，因此没有切换按钮；改用非当前项渲染。
+  await screen.findAllByText("OrbStack");
+  expect(runtimeOverview).toHaveBeenCalledTimes(1);
+
+  // 换成含可切换项的样本，模拟用户刷新后点击。
+  vi.mocked(runtimeOverview).mockResolvedValue({
+    ...runtimeSample,
+    contexts: [
+      { name: "orbstack", endpoint: "unix:///o.sock", current: true, error: null },
+      { name: "default", endpoint: "unix:///var/run/docker.sock", current: false, error: null },
+    ],
+  });
+  await user.click(screen.getByRole("button", { name: "刷新容器运行时" }));
+  const switchButton = await screen.findByRole("button", {
+    name: /切换到这个 context：default/,
+  });
+
+  const before = vi.mocked(runtimeOverview).mock.calls.length;
+  await user.click(switchButton);
+  await waitFor(() => expect(confirmWrite).toHaveBeenCalled());
+  // 关键断言：切换完成后必须重新拉取运行时，否则「当前」标记会停留在旧值。
+  await waitFor(() => expect(vi.mocked(runtimeOverview).mock.calls.length).toBeGreaterThan(before));
 });

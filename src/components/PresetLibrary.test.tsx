@@ -21,7 +21,7 @@ function presets(overrides: Partial<UserPresetsApi> = {}): UserPresetsApi {
     persist: vi.fn(),
     save: vi.fn(),
     remove: vi.fn(),
-    remember: vi.fn(() => true),
+    remember: vi.fn(() => Promise.resolve(true)),
     ...overrides,
   };
 }

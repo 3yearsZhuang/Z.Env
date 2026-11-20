@@ -112,6 +112,9 @@ struct State {
     /// context 切换计划独立存放：它不依赖 inventory 快照，不与工具计划混排。
     context_plans: VecDeque<runtime_context::StoredContextPlan>,
     sequence: u64,
+    /// 显式指定 Docker 配置文件；默认为用户目录下的标准位置。
+    /// 测试经此注入，避免修改进程环境变量（并行测试中那是未定义行为）。
+    context_config: Option<PathBuf>,
     journal: Journal,
     journal_failed: bool,
     initialized: bool,
@@ -175,11 +178,17 @@ impl OperationPlanService {
                 plans: VecDeque::new(),
                 context_plans: VecDeque::new(),
                 sequence: 0,
+                context_config: None,
                 journal: Journal::new(journal_path),
                 journal_failed: false,
                 initialized: false,
             })),
         }
+    }
+    /// 指定 Docker 配置文件（测试与受控场景）。
+    /// 用显式路径而不是改 `DOCKER_CONFIG`：进程环境在并行测试里是共享状态。
+    pub fn set_context_config(&self, path: PathBuf) {
+        lock(&self.state).context_config = Some(path);
     }
     pub(crate) fn journal_failed(&self) -> bool {
         lock(&self.state).journal_failed

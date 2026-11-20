@@ -1,4 +1,5 @@
 import { replaceTools } from "../api";
+import { confirmWrite } from "../lib/confirm";
 // 环境预设库区块：内置技术栈卡片 + 我的预设卡片 + 新建 / 导入 / 编辑 / 导出。
 // 「项目配置」页用它把预设载入项目，「环境」页用它把预设装到整机；
 // 两页共用同一个 localStorage 预设库（经 useUserPresets）。
@@ -114,7 +115,7 @@ export default function PresetLibrary({
   }) {
     if (!draft || saving) return;
     const clash = presetNameClash(userPresets, values.name, draft.originalName);
-    if (clash && !window.confirm(`已存在同名预设「${values.name}」，覆盖它吗？`)) return;
+    if (clash && !(await confirmWrite(`已存在同名预设「${values.name}」，覆盖它吗？`))) return;
     setSaving(true);
     try {
       const content = await replaceTools(

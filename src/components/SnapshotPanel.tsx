@@ -2,6 +2,7 @@
 // 快照含 mise 已激活工具 + 全局 [env] + brew 软件清单；重建时的工具安装与
 // 「环境预设 → 装到整机」共用同一条流式进度通道（mise:install-progress）。
 import { useEffect, useRef, useState } from "react";
+import { confirmWrite } from "../lib/confirm";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   errorMessage,
@@ -86,9 +87,10 @@ export default function SnapshotPanel({
         ? `\n容器运行时（仅记录，不会恢复）：${runtimeMachines.map((m) => `${m.engine}/${m.name}`).join("、")}`
         : "";
     if (
-      !window.confirm(
+      !(await confirmWrite(
         `将恢复这些全局版本：\n${summary || "（无）"}\n环境变量：${plan.envKeys.join(", ") || "（无）"}\nbrew 包：${plan.brewPackages}${runtimePart}\n${plan.warnings.join("\n")}\n已有配置会备份；继续？`,
-      )
+        { title: "恢复快照" },
+      ))
     )
       return;
     const jobId = crypto.randomUUID();

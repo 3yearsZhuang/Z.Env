@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runtimeContextExecute, runtimeContextPlan, type RuntimeOverview } from "../api";
+import { confirmWrite } from "../lib/confirm";
 import {
   RuntimeSection,
   engineStateView,
@@ -9,6 +10,8 @@ import {
   machineMeta,
   machineStateView,
 } from "./RuntimeSection";
+
+vi.mock("../lib/confirm", () => ({ confirmWrite: vi.fn() }));
 
 vi.mock("../api", async () => {
   const actual = await vi.importActual<typeof import("../api")>("../api");
@@ -20,6 +23,8 @@ vi.mock("../api", async () => {
 });
 
 beforeEach(() => {
+  vi.mocked(confirmWrite).mockReset();
+  vi.mocked(confirmWrite).mockResolvedValue(true);
   vi.mocked(runtimeContextPlan).mockReset();
   vi.mocked(runtimeContextExecute).mockReset();
   // 默认返回一份可执行的计划，具体用例再按需覆盖。
@@ -282,7 +287,7 @@ describe("RuntimeSection 渲染", () => {
 describe("context 切换（唯一的写操作）", () => {
   it("先预览再确认，确认后执行并刷新", async () => {
     const onSwitched = vi.fn();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(confirmWrite).mockResolvedValue(true);
     render(
       <RuntimeSection
         data={overview}
@@ -295,25 +300,23 @@ describe("context 切换（唯一的写操作）", () => {
     fireEvent.click(screen.getByRole("button", { name: /切换到这个 context：remote-dev/ }));
 
     await waitFor(() => expect(runtimeContextPlan).toHaveBeenCalledWith("remote-dev"));
-    expect(confirm).toHaveBeenCalled();
+    expect(confirmWrite).toHaveBeenCalled();
     // 确认框必须交代影响与回滚方式。
-    expect(confirm.mock.calls[0][0]).toContain("orbstack → remote-dev");
-    expect(confirm.mock.calls[0][0]).toContain("只改写");
+    expect(vi.mocked(confirmWrite).mock.calls[0][0]).toContain("orbstack → remote-dev");
+    expect(vi.mocked(confirmWrite).mock.calls[0][0]).toContain("只改写");
     await waitFor(() => expect(runtimeContextExecute).toHaveBeenCalledWith("ctx-1"));
     expect(await screen.findByText("已切换到 remote-dev。")).toBeTruthy();
     expect(onSwitched).toHaveBeenCalled();
-    confirm.mockRestore();
   });
 
   it("用户取消确认时既不执行也不提示成功", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    vi.mocked(confirmWrite).mockResolvedValue(false);
     render(<RuntimeSection data={overview} loading={false} error="" onRetry={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /切换到这个 context：remote-dev/ }));
 
     await waitFor(() => expect(runtimeContextPlan).toHaveBeenCalled());
     expect(await screen.findByText("已取消，未做任何修改。")).toBeTruthy();
     expect(runtimeContextExecute).not.toHaveBeenCalled();
-    confirm.mockRestore();
   });
 
   it("计划不可执行时给出原因且不弹确认", async () => {
@@ -321,7 +324,7 @@ describe("context 切换（唯一的写操作）", () => {
       ...defaultContextPlan(),
       capability: { canPreview: true, canExecute: false, reason: "目标 context 当前不可用" },
     });
-    const confirm = vi.spyOn(window, "confirm");
+    vi.mocked(confirmWrite).mockResolvedValue(true);
     render(<RuntimeSection data={overview} loading={false} error="" onRetry={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /切换到这个 context：remote-dev/ }));
 
@@ -329,9 +332,8 @@ describe("context 切换（唯一的写操作）", () => {
       "textContent",
       expect.stringContaining("目标 context 当前不可用"),
     );
-    expect(confirm).not.toHaveBeenCalled();
+    expect(confirmWrite).not.toHaveBeenCalled();
     expect(runtimeContextExecute).not.toHaveBeenCalled();
-    confirm.mockRestore();
   });
 
   it("执行未完成时报告补偿状态而不是假装成功", async () => {
@@ -347,7 +349,7 @@ describe("context 切换（唯一的写操作）", () => {
       compensation: "completed",
     });
     const onSwitched = vi.fn();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(confirmWrite).mockResolvedValue(true);
     render(
       <RuntimeSection
         data={overview}
@@ -364,6 +366,5 @@ describe("context 切换（唯一的写操作）", () => {
       expect.stringContaining("已回滚：completed"),
     );
     expect(screen.queryByText(/已切换到/)).toBeNull();
-    confirm.mockRestore();
   });
 });

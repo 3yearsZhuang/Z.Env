@@ -49,7 +49,7 @@ Python 能力账本已校准至现有实现；第 49 项已修正配方默认 No
 | ✅ 已合并 / 49 | [PR #9](https://github.com/3yearsZhuang/Z.Env/pull/9)：分工具快照重验、项目要求、Node/Python 安装摘要与临时计划隔离 | 前端 288 / Rust macOS 313 项通过，独立审核与三平台 CI 通过；配方 executable 始终 false |
 | 🚧 已合并，实机验收待补 / 50 | [PR #10](https://github.com/3yearsZhuang/Z.Env/pull/10)：Node/Python 卡片对称连接本机实例与现有操作计划；保留工具/渠道/原生包身份 | 当前激活成功读取才消费意图；单份跨工具弹窗协调、键盘/焦点、失败重试与窄窗验证分别记录在 [实施记录](./docs/tool-card-actions-2026-11-06.md) |
 | 🚧 本地完成，待审核 / 58 | 容器运行时只读观察（路线 A）：`runtimes` 域、`runtime_overview` 命令、doctor `container-runtime` 项、服务与缓存页区块、**快照容器层（只记录不重建）**；不含任何启停/创建/删除 | 本地 Rust 413 / 前端 581 项与全部门禁通过；macOS 真实 CLI 与快照采集比对一致；详见 [实施记录](./docs/runtime-observation-2026-11-20.md)。退出条件：Windows/Linux 与 Podman/Colima 实机解析核对、打包 WebView IPC 通过 |
-| 🚧 本地完成，待审核 / 59 | Docker context 切换（路线 B 首个写操作）：独立 `SwitchContext` 目标、`runtime_context_plan` / `runtime_context_execute`、配置指纹重验、单次消费、CLI 优先回滚；**仅此一项可写** | 本地 Rust 427 / 前端 586 项与全部门禁通过；真实 CLI `default↔orbstack` 往返验证；详见 [实施记录](./docs/runtime-observation-2026-11-20.md)。退出条件：打包 WebView 点击、Windows/Linux 路径与权限语义实机核对 |
+| 🚧 本地完成，待审核 / 59 | Docker context 切换（路线 B 首个写操作）：独立 `SwitchContext` 目标、`runtime_context_plan` / `runtime_context_execute`、配置指纹重验、单次消费、CLI 优先回滚；**同时修复全应用的 `window.confirm` 失效**（打包 WKWebView 里静默按"确定"返回 true，改用 Tauri 原生对话框） | 本地 Rust 427 / 前端 587 项与全部门禁通过；打包 WebView 中已验证原生确认框、取消不写入、执行后 journal 三步 completed；真实 `~/.docker/config.json` 全程未变。未验证：切换后界面刷新仅有 jsdom 集成测试（已确认移除接线即失败）；Windows/Linux 路径与权限语义仍未实机核对。详见 [实施记录](./docs/runtime-observation-2026-11-20.md) |
 
 48–50 分别以独立 PR 推进，按各项实现、本地与远端验证记录状态。主视图换位与后续工具扩展依赖现有能力/动作一致。
 

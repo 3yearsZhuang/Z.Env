@@ -9,6 +9,9 @@ import {
   type SnapshotPlan,
 } from "../api";
 import SnapshotPanel from "./SnapshotPanel";
+import { confirmWrite } from "../lib/confirm";
+
+vi.mock("../lib/confirm", () => ({ confirmWrite: vi.fn() }));
 
 vi.mock("../api", () => ({
   snapshotExport: vi.fn(),
@@ -91,7 +94,7 @@ describe("SnapshotPanel", () => {
   it("重建先预览再执行，期间上报通道占用并推送日志", async () => {
     const { open } = await import("@tauri-apps/plugin-dialog");
     vi.mocked(open).mockResolvedValue("/tmp/snap.toml");
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(confirmWrite).mockResolvedValue(true);
     const onRestored = vi.fn();
     const onRestoreBusyChange = vi.fn();
 
@@ -100,57 +103,53 @@ describe("SnapshotPanel", () => {
 
     await waitFor(() => expect(snapshotRestore).toHaveBeenCalledTimes(1));
     // 预览摘要进入确认框：工具、env、brew 与警告都要出现在文案里
-    expect(confirm.mock.calls[0][0]).toContain("node: 22.23.2");
-    expect(confirm.mock.calls[0][0]).toContain("HTTP_PROXY");
-    expect(confirm.mock.calls[0][0]).toContain("brew 软件需要手动执行 brew bundle");
+    expect(vi.mocked(confirmWrite).mock.calls[0][0]).toContain("node: 22.23.2");
+    expect(vi.mocked(confirmWrite).mock.calls[0][0]).toContain("HTTP_PROXY");
+    expect(vi.mocked(confirmWrite).mock.calls[0][0]).toContain("brew 软件需要手动执行 brew bundle");
     // 容器层必须在确认框里明确标注"不会恢复"，避免误以为机器和镜像一起搬了。
-    expect(confirm.mock.calls[0][0]).toContain("容器运行时（仅记录，不会恢复）");
-    expect(confirm.mock.calls[0][0]).toContain("OrbStack/ubuntu");
+    expect(vi.mocked(confirmWrite).mock.calls[0][0]).toContain("容器运行时（仅记录，不会恢复）");
+    expect(vi.mocked(confirmWrite).mock.calls[0][0]).toContain("OrbStack/ubuntu");
 
     expect(onRestoreBusyChange.mock.calls).toEqual([[true], [false]]);
     expect(onRestored).toHaveBeenCalledTimes(1);
     expect(await screen.findByText("重建完成，已激活 3 个版本")).toBeTruthy();
-    confirm.mockRestore();
   });
 
   it("预览失败时只提示原因，不进入重建", async () => {
     const { open } = await import("@tauri-apps/plugin-dialog");
     vi.mocked(open).mockResolvedValue("/tmp/broken.toml");
     vi.mocked(snapshotPreview).mockRejectedValueOnce(new Error("不是快照文件"));
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(confirmWrite).mockResolvedValue(true);
 
     render(<SnapshotPanel />);
     fireEvent.click(screen.getByRole("button", { name: "从快照重建" }));
 
     expect(await screen.findByText("预览失败：不是快照文件")).toBeTruthy();
-    expect(confirm).not.toHaveBeenCalled();
+    expect(confirmWrite).not.toHaveBeenCalled();
     expect(snapshotRestore).not.toHaveBeenCalled();
-    confirm.mockRestore();
   });
 
   it("用户在确认框取消时不重建", async () => {
     const { open } = await import("@tauri-apps/plugin-dialog");
     vi.mocked(open).mockResolvedValue("/tmp/snap.toml");
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    vi.mocked(confirmWrite).mockResolvedValue(false);
 
     render(<SnapshotPanel />);
     fireEvent.click(screen.getByRole("button", { name: "从快照重建" }));
-    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    await waitFor(() => expect(confirmWrite).toHaveBeenCalled());
     expect(snapshotRestore).not.toHaveBeenCalled();
-    confirm.mockRestore();
   });
 
   it("旧快照没有容器层时确认框不出现容器行", async () => {
     const { open } = await import("@tauri-apps/plugin-dialog");
     vi.mocked(open).mockResolvedValue("/tmp/old.toml");
     vi.mocked(snapshotPreview).mockResolvedValueOnce({ ...plan, runtimes: {} });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    vi.mocked(confirmWrite).mockResolvedValue(false);
 
     render(<SnapshotPanel />);
     fireEvent.click(screen.getByRole("button", { name: "从快照重建" }));
-    await waitFor(() => expect(confirm).toHaveBeenCalled());
-    expect(confirm.mock.calls[0][0]).not.toContain("容器运行时");
-    confirm.mockRestore();
+    await waitFor(() => expect(confirmWrite).toHaveBeenCalled());
+    expect(vi.mocked(confirmWrite).mock.calls[0][0]).not.toContain("容器运行时");
   });
 
   it("另一路安装进行中时禁用重建并说明原因", () => {

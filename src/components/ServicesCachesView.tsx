@@ -529,6 +529,8 @@ export default function ServicesCachesView() {
         loading={runtimes.loading}
         error={runtimes.error}
         onRetry={() => void runtimes.reload()}
+        // 切换成功后必须重读：context 变了，"当前"标记与可切换项都要跟着变。
+        onSwitched={() => void runtimes.reload()}
       />
 
       <Dialog
