@@ -28,3 +28,6 @@ pnpm-workspace.yaml
 *.njsproj
 *.sln
 *.sw?
+
+# 本地 npm 缓存（沙盒环境下缓存目录重定向到仓库内）
+.npm-cache/
