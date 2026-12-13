@@ -4,6 +4,10 @@ mod context;
 mod files;
 pub mod model;
 mod python;
+mod readiness;
+pub use readiness::{project_readiness, ProjectReadiness};
+mod venv;
+pub use venv::{inspect_python_project, PythonProjectInspection};
 #[cfg(test)]
 mod request_tests;
 #[cfg(all(test, unix))]
@@ -295,7 +299,7 @@ pub(super) fn numeric_request(raw: &str) -> bool {
         && raw.bytes().all(|b| b.is_ascii_digit() || b == b'.')
         && Constraint::parse(raw).is_some()
 }
-fn load(directory: &Path, global: &Path, reader: &mut Reader) -> (Loaded, Selection) {
+fn load_project(directory: &Path, reader: &mut Reader) -> (Loaded, Vec<Selection>) {
     let mut loaded = Loaded::default();
     let mut selections = vec![];
     for name in ["mise.toml", ".mise.toml"] {
@@ -367,6 +371,10 @@ fn load(directory: &Path, global: &Path, reader: &mut Reader) -> (Loaded, Select
             Err(_) => loaded.declaration("package.json", &package, None, Some("JSON 无法解析")),
         }
     }
+    (loaded, selections)
+}
+fn load(directory: &Path, global: &Path, reader: &mut Reader) -> (Loaded, Selection) {
+    let (mut loaded, mut selections) = load_project(directory, reader);
     let mut selection = if selections.len() > 1 {
         issue(
             &mut loaded.issues,

@@ -1,3 +1,4 @@
+mod ai_workspace;
 mod cache;
 mod caches;
 mod config;
@@ -6,7 +7,9 @@ mod doctor;
 pub mod domain;
 mod env;
 mod env_center;
+mod modules;
 pub use env_center::global_config_path;
+pub mod docker;
 mod error;
 mod history;
 pub mod inventory;
@@ -27,6 +30,7 @@ mod runtimes;
 mod services;
 mod snapshot;
 mod sources;
+mod strict_json;
 mod syscache;
 mod system;
 pub mod tool_catalog;
@@ -80,7 +84,10 @@ impl Default for AppData {
 /// 每次轮询仅计算动态指标（快），避免 system_profiler 反复执行。
 /// 锁顺序固定为 system → network → hardware → slow，避免与执行器互相等待。
 #[tauri::command(async)]
-fn system_stats(state: tauri::State<'_, AppData>) -> Result<system::SystemStats, String> {
+fn system_stats(
+    _access: modules::Access,
+    state: tauri::State<'_, AppData>,
+) -> Result<system::SystemStats, String> {
     let mut sys = state.system.lock().map_err(|e| e.to_string())?;
     let mut net = state.network.lock().map_err(|e| e.to_string())?;
     let mut hw = state.hardware.lock().map_err(|e| e.to_string())?;
@@ -98,25 +105,26 @@ fn system_stats(state: tauri::State<'_, AppData>) -> Result<system::SystemStats,
 
 /// 纯工具目录与当前平台接入账本，不探测或修改本机。
 #[tauri::command]
-fn tool_catalog() -> tool_catalog::ToolCatalog {
+fn tool_catalog(_access: modules::Access) -> tool_catalog::ToolCatalog {
     tool_catalog::current_catalog()
 }
 
 /// 检测 mise 的安装状态与版本。
 #[tauri::command(async)]
-fn check_mise() -> mise::MiseStatus {
+fn check_mise(_access: modules::Access) -> mise::MiseStatus {
     mise::mise_status()
 }
 
 /// 采集一次性环境信息：mise/git 版本、系统信息与各包管理器版本。
 #[tauri::command(async)]
-fn get_env_info() -> env::EnvInfo {
+fn get_env_info(_access: modules::Access) -> env::EnvInfo {
     env::collect_env_info()
 }
 
 /// 通过系统包管理器（brew/winget/apt/pacman）原生安装指定软件，流式推送进度。
 #[tauri::command]
 async fn install_system_package(
+    _access: modules::Access,
     app: tauri::AppHandle,
     manager: String,
     name: String,
@@ -141,7 +149,10 @@ async fn install_system_package(
 
 /// 探测指定系统包管理器当前已安装的软件名列表。
 #[tauri::command(async)]
-fn detect_system_installed(manager: String) -> Result<Vec<String>, String> {
+fn detect_system_installed(
+    _access: modules::Access,
+    manager: String,
+) -> Result<Vec<String>, String> {
     // brew list 在包多时可达数十秒：TTL 内直接命中缓存（安装/卸载后主动失效）
     if let Some(cached) = syscache::get_installed(&manager) {
         return Ok(cached);
@@ -153,7 +164,10 @@ fn detect_system_installed(manager: String) -> Result<Vec<String>, String> {
 
 /// 探测指定系统包管理器当前已装的软件及其版本。
 #[tauri::command(async)]
-fn detect_system_versions(manager: String) -> Result<Vec<env::SystemPkg>, String> {
+fn detect_system_versions(
+    _access: modules::Access,
+    manager: String,
+) -> Result<Vec<env::SystemPkg>, String> {
     if let Some(cached) = syscache::get_versions(&manager) {
         return Ok(cached);
     }
@@ -164,7 +178,11 @@ fn detect_system_versions(manager: String) -> Result<Vec<env::SystemPkg>, String
 
 /// 原生卸载系统软件包（brew/winget/apt/pacman）。
 #[tauri::command(async)]
-fn uninstall_system_package(manager: String, name: String) -> Result<String, String> {
+fn uninstall_system_package(
+    _access: modules::Access,
+    manager: String,
+    name: String,
+) -> Result<String, String> {
     let r = operations::run(None, "卸载软件", |_| {
         env::uninstall_system_package(&manager, &name)
     });
@@ -177,49 +195,62 @@ fn uninstall_system_package(manager: String, name: String) -> Result<String, Str
 
 /// 扫描其他工具托管（nvm/pyenv/asdf/sdkman/rvm 等）的运行时。
 #[tauri::command(async)]
-fn detect_tool_sources() -> Vec<mise::ToolSource> {
+fn detect_tool_sources(_access: modules::Access) -> Vec<mise::ToolSource> {
     mise::detect_tool_sources()
 }
 
 /// 列出系统当前安装的所有工具。
 #[tauri::command(async)]
-fn list_tools() -> Result<Vec<mise::ToolInfo>, String> {
+fn list_tools(_access: modules::Access) -> Result<Vec<mise::ToolInfo>, String> {
     Ok(mise::list_tools()?)
 }
 
 /// 查看某个工具的远程可安装版本。
 #[tauri::command(async)]
-fn list_remote_versions(tool: String) -> Result<Vec<String>, String> {
+fn list_remote_versions(_access: modules::Access, tool: String) -> Result<Vec<String>, String> {
     Ok(sources::list_remote_versions(&tool)?)
 }
 
 /// 通过 ASDF 源获取远程版本。
 #[tauri::command(async)]
-fn list_remote_versions_asdf(tool: String) -> Result<Vec<String>, String> {
+fn list_remote_versions_asdf(
+    _access: modules::Access,
+    tool: String,
+) -> Result<Vec<String>, String> {
     Ok(sources::list_remote_versions_asdf(&tool)?)
 }
 
 /// 通过 GitHub Releases Tags 获取远程版本。
 #[tauri::command(async)]
-fn list_remote_versions_github(tool: String) -> Result<Vec<String>, String> {
+fn list_remote_versions_github(
+    _access: modules::Access,
+    tool: String,
+) -> Result<Vec<String>, String> {
     Ok(sources::list_remote_versions_github(&tool)?)
 }
 
 /// 通过“官方生态源”（node/go/python/java 官方）获取远程版本。
 #[tauri::command(async)]
-fn list_remote_versions_official(tool: String) -> Result<Vec<String>, String> {
+fn list_remote_versions_official(
+    _access: modules::Access,
+    tool: String,
+) -> Result<Vec<String>, String> {
     Ok(sources::list_remote_versions_official(&tool)?)
 }
 
 /// 列出 mise 支持的全部运行时名。
 #[tauri::command(async)]
-fn list_registry() -> Result<Vec<String>, String> {
+fn list_registry(_access: modules::Access) -> Result<Vec<String>, String> {
     Ok(mise::list_registry()?)
 }
 
 /// 安装指定工具版本。
 #[tauri::command(async)]
-fn install_version(tool: String, version: String) -> Result<String, String> {
+fn install_version(
+    _access: modules::Access,
+    tool: String,
+    version: String,
+) -> Result<String, String> {
     let r = operations::run(None, "安装运行时", |_| {
         mise::install_version(&tool, &version)
     });
@@ -230,6 +261,7 @@ fn install_version(tool: String, version: String) -> Result<String, String> {
 /// 流式安装指定工具版本，实时推送进度事件到前端。
 #[tauri::command]
 async fn install_version_streaming(
+    _access: modules::Access,
     app: tauri::AppHandle,
     tool: String,
     version: String,
@@ -250,7 +282,11 @@ async fn install_version_streaming(
 
 /// 卸载指定工具版本。
 #[tauri::command(async)]
-fn uninstall_version(tool: String, version: String) -> Result<String, String> {
+fn uninstall_version(
+    _access: modules::Access,
+    tool: String,
+    version: String,
+) -> Result<String, String> {
     let r = operations::run(None, "卸载运行时", |_| {
         mise::uninstall_version(&tool, &version)
     });
@@ -260,7 +296,12 @@ fn uninstall_version(tool: String, version: String) -> Result<String, String> {
 
 /// 切换（激活）某个工具版本。global 决定是否写入全局配置。
 #[tauri::command(async)]
-fn use_version(tool: String, version: String, global: bool) -> Result<String, String> {
+fn use_version(
+    _access: modules::Access,
+    tool: String,
+    version: String,
+    global: bool,
+) -> Result<String, String> {
     let r = operations::run(None, "激活运行时", |_| {
         mise::use_version(&tool, &version, global)
     });
@@ -270,7 +311,12 @@ fn use_version(tool: String, version: String, global: bool) -> Result<String, St
 
 /// 接管：把已存在的外部环境目录链接为 mise 管理版本。
 #[tauri::command(async)]
-fn link_version(tool: String, version: String, path: String) -> Result<String, String> {
+fn link_version(
+    _access: modules::Access,
+    tool: String,
+    version: String,
+    path: String,
+) -> Result<String, String> {
     let r = operations::run(None, "接管运行时", |_| {
         mise::link_version(&tool, &version, &path)
     });
@@ -280,12 +326,22 @@ fn link_version(tool: String, version: String, path: String) -> Result<String, S
 
 /// 解除接管：移除某版本与外部目录的链接。
 #[tauri::command(async)]
-fn unlink_version(tool: String, version: String) -> Result<String, String> {
+fn unlink_version(
+    _access: modules::Access,
+    tool: String,
+    version: String,
+) -> Result<String, String> {
     let r = operations::run(None, "解除接管", |_| {
         mise::unlink_version(&tool, &version)
     });
     traced("unadopt", format!("mise unlink {tool}@{version}"), &r);
     Ok(r?)
+}
+
+/// 仅解析项目本地声明和固定文件名，不调用管理器、脚本或容器引擎。
+#[tauri::command(async)]
+fn project_readiness(path: String) -> Result<project_environment::ProjectReadiness, String> {
+    project_environment::project_readiness(&path).map_err(String::from)
 }
 
 /// 读取项目根目录的 mise 配置文件内容。
@@ -307,7 +363,11 @@ fn write_project_config(
 }
 
 #[tauri::command(async)]
-fn config_bind_path(content: String, path: String) -> Result<String, String> {
+fn config_bind_path(
+    _access: modules::Access,
+    content: String,
+    path: String,
+) -> Result<String, String> {
     config::bind_path(&content, &path).map_err(String::from)
 }
 
@@ -321,6 +381,7 @@ fn config_replace_tools(
 
 #[tauri::command(async)]
 fn install_all_project(
+    _access: modules::Access,
     app: tauri::AppHandle,
     path: String,
     content: String,
@@ -338,6 +399,7 @@ fn install_all_project(
 /// 托管接入：按来源自动选策略（用户级目录直连 / brew 走托管软链），接入后校验 mise 注册结果
 #[tauri::command(async)]
 fn managed_adopt(
+    _access: modules::Access,
     tool: String,
     version: String,
     manager: String,
@@ -352,7 +414,11 @@ fn managed_adopt(
 
 /// 解除托管接入（移除 mise 链接与农场记录）
 #[tauri::command(async)]
-fn managed_unadopt(tool: String, version: String) -> Result<String, String> {
+fn managed_unadopt(
+    _access: modules::Access,
+    tool: String,
+    version: String,
+) -> Result<String, String> {
     let r = operations::run(None, "解除托管", |_| managed::unadopt(&tool, &version));
     traced("unadopt", format!("{tool}@{version}"), &r);
     Ok(r?)
@@ -360,7 +426,7 @@ fn managed_unadopt(tool: String, version: String) -> Result<String, String> {
 
 /// 对账：只修复同软件同版本，缺失版本保留待处理，返回事件供前端展示。
 #[tauri::command(async)]
-fn managed_reconcile() -> Result<Vec<managed::ReconcileEvent>, String> {
+fn managed_reconcile(_access: modules::Access) -> Result<Vec<managed::ReconcileEvent>, String> {
     let events =
         operations::run(None, "托管对账", |_| managed::reconcile()).map_err(String::from)?;
     if !events.is_empty() {
@@ -377,19 +443,19 @@ fn managed_reconcile() -> Result<Vec<managed::ReconcileEvent>, String> {
 
 /// 托管接入清单与健康状态
 #[tauri::command(async)]
-fn managed_list() -> Result<Vec<managed::ManagedEntryHealthy>, String> {
+fn managed_list(_access: modules::Access) -> Result<Vec<managed::ManagedEntryHealthy>, String> {
     managed::list().map_err(String::from)
 }
 
 /// 环境体检：全量巡检整机环境健康度，返回各项结果与修复建议（只读，不做修复动作）
 #[tauri::command(async)]
-fn doctor_run() -> Vec<doctor::DoctorCheck> {
-    doctor::run()
+fn doctor_run(access: modules::Access) -> Vec<doctor::DoctorCheck> {
+    doctor::run(access.containers())
 }
 
 /// 环境体检修复：执行一个检查项的修复动作（托管对账 / shell 集成追加）
 #[tauri::command(async)]
-fn doctor_fix(id: String) -> Result<String, String> {
+fn doctor_fix(_access: modules::Access, id: String) -> Result<String, String> {
     let r = operations::run(None, "环境修复", |_| doctor::fix(&id)).map_err(String::from);
     traced("doctor-fix", format!("体检修复 {id}"), &r);
     r
@@ -397,15 +463,25 @@ fn doctor_fix(id: String) -> Result<String, String> {
 
 /// 环境变量中心：全局 mise config 的 [env] 列表 + 系统 env 冲突检测
 #[tauri::command(async)]
-fn env_center_list() -> Result<env_center::EnvCenterSnapshot, String> {
+fn env_center_list(_access: modules::Access) -> Result<env_center::EnvCenterSnapshot, String> {
     env_center::list().map_err(String::from)
+}
+
+#[tauri::command(async)]
+fn env_center_conflict_count(_access: modules::Access) -> Result<usize, String> {
+    env_center::conflict_count().map_err(|_| "无法核对全局变量冲突".to_string())
 }
 
 /// 设置一个全局 env（结构化更新全局 mise config 的 [env] 段，保留其余内容）
 #[tauri::command(async)]
-fn env_center_set(key: String, value: String) -> Result<String, String> {
+fn env_center_set(
+    _access: modules::Access,
+    key: String,
+    value: String,
+    revision: String,
+) -> Result<String, String> {
     let r = operations::run(None, "修改环境变量", |_| {
-        env_center::set(&key, &value)
+        env_center::set(&key, &value, &revision)
     })
     .map_err(String::from);
     // 不把变量值或可能含值的解析错误复制到历史。
@@ -418,9 +494,15 @@ fn env_center_set(key: String, value: String) -> Result<String, String> {
 
 /// 移除一个全局 env
 #[tauri::command(async)]
-fn env_center_remove(key: String) -> Result<String, String> {
-    let r =
-        operations::run(None, "删除环境变量", |_| env_center::remove(&key)).map_err(String::from);
+fn env_center_remove(
+    _access: modules::Access,
+    key: String,
+    revision: String,
+) -> Result<String, String> {
+    let r = operations::run(None, "删除环境变量", |_| {
+        env_center::remove(&key, &revision)
+    })
+    .map_err(String::from);
     traced("env-remove", key.clone(), &r);
     r
 }
@@ -433,8 +515,12 @@ fn history_list() -> Vec<history::HistoryEntry> {
 
 /// 环境快照：导出整机环境清单（mise 工具 + 全局 env + brew 清单）为 TOML
 #[tauri::command(async)]
-fn snapshot_export(path: String, include_env: bool) -> Result<snapshot::SnapshotSummary, String> {
-    let r = snapshot::export(&path, include_env);
+fn snapshot_export(
+    access: modules::Access,
+    path: String,
+    include_env: bool,
+) -> Result<snapshot::SnapshotSummary, String> {
+    let r = snapshot::export(&path, include_env, access.containers());
     match &r {
         Ok(s) => history::record(
             "snapshot-export",
@@ -451,6 +537,7 @@ fn snapshot_export(path: String, include_env: bool) -> Result<snapshot::Snapshot
 /// 环境快照：重建（全局 env 写入 + mise 工具逐个流式安装 + brew 清单生成 Brewfile）
 #[tauri::command(async)]
 fn snapshot_restore(
+    _access: modules::Access,
     app: tauri::AppHandle,
     path: String,
     expected: String,
@@ -513,13 +600,18 @@ fn discover_projects() -> Vec<discover::DiscoveredProject> {
 
 /// 本地服务列表：brew services 与 systemd 用户级服务（缺哪个跳哪个）
 #[tauri::command(async)]
-fn service_list() -> services::ServiceOverview {
+fn service_list(_access: modules::Access) -> services::ServiceOverview {
     services::list()
 }
 
 /// 对本地服务执行操作（start / stop / restart）
 #[tauri::command(async)]
-fn service_action(manager: String, name: String, act: String) -> Result<String, String> {
+fn service_action(
+    _access: modules::Access,
+    manager: String,
+    name: String,
+    act: String,
+) -> Result<String, String> {
     let r = operations::run(None, "服务操作", |_| {
         services::action(&manager, &name, &act)
     })
@@ -531,6 +623,7 @@ fn service_action(manager: String, name: String, act: String) -> Result<String, 
 /// 预览 Docker context 切换计划：校验目标存在、记录配置指纹，不写任何文件。
 #[tauri::command(async)]
 fn runtime_context_plan(
+    _access: modules::Access,
     state: tauri::State<'_, operation_plan::OperationPlanService>,
     target: String,
 ) -> Result<operation_plan::OperationPlan, String> {
@@ -542,6 +635,7 @@ fn runtime_context_plan(
 /// 执行已签发的 context 切换计划；只接收 planId，不接受任何命令参数。
 #[tauri::command]
 async fn runtime_context_execute(
+    _access: modules::Access,
     state: tauri::State<'_, operation_plan::OperationPlanService>,
     plan_id: String,
 ) -> Result<operation_plan::ExecutionRecord, String> {
@@ -553,22 +647,71 @@ async fn runtime_context_execute(
     .map_err(|_| "context 切换线程中断，请查看任务记录".to_string())?
 }
 
+#[tauri::command(async)]
+fn docker_containers(_access: modules::Access) -> Result<docker::DockerInventory, String> {
+    docker::containers().map_err(String::from)
+}
+
+#[tauri::command(async)]
+fn docker_container_stats(
+    _access: modules::Access,
+    target: docker::ContainerRef,
+) -> Result<docker::ResourceSample, String> {
+    docker::container_stats(target).map_err(String::from)
+}
+
+#[tauri::command(async)]
+fn docker_container_logs(
+    _access: modules::Access,
+    target: docker::ContainerRef,
+) -> Result<docker::LogTail, String> {
+    docker::container_logs(target).map_err(String::from)
+}
+
+#[tauri::command(async)]
+fn docker_container_plan(
+    _access: modules::Access,
+    state: tauri::State<'_, operation_plan::OperationPlanService>,
+    target: docker::ContainerRef,
+    action: docker::ContainerAction,
+) -> Result<operation_plan::ContainerPlan, String> {
+    state
+        .preview_container(target, action)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn docker_container_execute(
+    _access: modules::Access,
+    state: tauri::State<'_, operation_plan::OperationPlanService>,
+    plan_id: String,
+) -> Result<operation_plan::ExecutionRecord, String> {
+    let service = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        service
+            .execute_container(plan_id)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|_| "容器任务中断，请刷新后核对实际状态。".to_string())?
+}
+
 /// 容器运行时只读总览：引擎存在/运行状态、Linux 机器、Docker context 与数据占用。
 /// 不提供启停能力——写操作必须另行走 operation_plan 签发。
 #[tauri::command(async)]
-fn runtime_overview() -> runtimes::RuntimeOverview {
+fn runtime_overview(_access: modules::Access) -> runtimes::RuntimeOverview {
     runtimes::overview()
 }
 
 /// 开发缓存列表：常见缓存目录与体积（探测到哪个列哪个）
 #[tauri::command(async)]
-fn cache_list() -> Vec<caches::CacheInfo> {
+fn cache_list(_access: modules::Access) -> Vec<caches::CacheInfo> {
     caches::list()
 }
 
 /// 用官方命令清理指定开发缓存
 #[tauri::command(async)]
-fn cache_clean(id: String) -> Result<String, String> {
+fn cache_clean(_access: modules::Access, id: String) -> Result<String, String> {
     let r = operations::run(None, "清理缓存", |_| caches::clean(&id)).map_err(String::from);
     traced("cache-clean", id.clone(), &r);
     r
@@ -576,14 +719,19 @@ fn cache_clean(id: String) -> Result<String, String> {
 
 /// 策略 C：包管理器自维护的稳定 bin 路径（供项目 mise.toml 的 env._path 绑定）
 #[tauri::command(async)]
-fn stable_bin_path(manager: String, name: String, path: String) -> Result<String, String> {
+fn stable_bin_path(
+    _access: modules::Access,
+    manager: String,
+    name: String,
+    path: String,
+) -> Result<String, String> {
     Ok(managed::stable_bin_path(&manager, &name, &path)?
         .display()
         .to_string())
 }
 
 #[tauri::command(async)]
-fn package_catalog() -> Vec<env::ProviderPackage> {
+fn package_catalog(_access: modules::Access) -> Vec<env::ProviderPackage> {
     env::package_catalog()
 }
 
@@ -626,6 +774,7 @@ fn operation_list(
 
 #[tauri::command(async)]
 fn operation_plan(
+    _access: modules::Access,
     state: tauri::State<'_, operation_plan::OperationPlanService>,
     inventory: tauri::State<'_, inventory::query::InventoryQueryService>,
     request: operation_plan::PlanRequest,
@@ -643,6 +792,7 @@ fn operation_plan(
 /// v2 按主体严格分派；工具复用既有签发，配方在纯校验后保持禁用。
 #[tauri::command(async)]
 fn operation_plan_v2(
+    _access: modules::Access,
     state: tauri::State<'_, operation_plan::OperationPlanService>,
     inventory: tauri::State<'_, inventory::query::InventoryQueryService>,
     request: operation_plan::AnyPlanRequestV2,
@@ -654,6 +804,7 @@ fn operation_plan_v2(
 
 #[tauri::command(async)]
 fn operation_bindings(
+    _access: modules::Access,
     state: tauri::State<'_, operation_plan::OperationPlanService>,
 ) -> Result<Vec<operation_plan::BindingSummary>, String> {
     state.bindings().map_err(|e| e.to_string())
@@ -662,6 +813,7 @@ fn operation_bindings(
 /// 只读项目核对共用清单租约，取消与变更互斥边界保持一致。
 #[tauri::command]
 async fn project_environment(
+    _access: modules::Access,
     inventory: tauri::State<'_, inventory::query::InventoryQueryService>,
     request: project_environment::EnvironmentRequest,
 ) -> Result<project_environment::ProjectEnvironment, String> {
@@ -686,9 +838,10 @@ async fn project_environment(
 /// Python 项目声明、候选匹配与当前选择只读核对；不写配置、不执行解释器。
 #[tauri::command]
 async fn python_project_environment(
+    _access: modules::Access,
     inventory: tauri::State<'_, inventory::query::InventoryQueryService>,
     request: project_environment::PythonProjectRequest,
-) -> Result<project_environment::PythonProjectEnvironment, String> {
+) -> Result<project_environment::PythonProjectInspection, String> {
     let lease = inventory
         .begin_tool(
             request.request_id.clone(),
@@ -700,7 +853,7 @@ async fn python_project_environment(
     tauri::async_runtime::spawn_blocking(move || {
         lease
             .read_snapshot(&expected, |snapshot, _| {
-                project_environment::inspect_python(snapshot, &request)
+                project_environment::inspect_python_project(snapshot, &request)
             })
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())
@@ -712,6 +865,7 @@ async fn python_project_environment(
 /// 项目配方只读预览：汇总预设工具、项目声明与清单，不改写项目或安装任何工具。
 #[tauri::command(async)]
 async fn recipe_preview(
+    _access: modules::Access,
     service: tauri::State<'_, operation_plan::OperationPlanService>,
     inventory: tauri::State<'_, inventory::query::InventoryQueryService>,
     tools: Vec<preset::PresetTool>,
@@ -741,7 +895,7 @@ async fn recipe_preview(
 
 /// Python 绑定收据列表；只读私有账本，不探测安装或改写配置。
 #[tauri::command(async)]
-fn python_bindings() -> Result<Vec<operation_plan::PythonBinding>, String> {
+fn python_bindings(_access: modules::Access) -> Result<Vec<operation_plan::PythonBinding>, String> {
     let options = providers::python::PythonScanOptions::from_environment()
         .map_err(|_| "无法读取 Python 扫描上下文")?;
     operation_plan::python_bindings(&options).map_err(|error| error.to_string())
@@ -749,6 +903,7 @@ fn python_bindings() -> Result<Vec<operation_plan::PythonBinding>, String> {
 
 #[tauri::command]
 async fn operation_execute(
+    _access: modules::Access,
     state: tauri::State<'_, operation_plan::OperationPlanService>,
     inventory: tauri::State<'_, inventory::query::InventoryQueryService>,
     plan_id: String,
@@ -777,6 +932,7 @@ fn operation_cancel(
 /// 请求先登记再转后台执行，取消可在工作线程启动前命中同一租约。
 #[tauri::command]
 async fn inventory_snapshot(
+    _access: modules::Access,
     state: tauri::State<'_, inventory::query::InventoryQueryService>,
     request_id: String,
     provider_id: Option<domain::ProviderId>,
@@ -814,6 +970,7 @@ fn inventory_cancel(
 
 #[tauri::command(async)]
 fn install_preset(
+    _access: modules::Access,
     app: tauri::AppHandle,
     tools: Vec<preset::PresetTool>,
     job_id: String,
@@ -848,14 +1005,25 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // 不持久化窗口几何：dev 阶段热更新/HMR 触发重建时，webview 尚未完成布局
+        // 就会被读走一个极小尺寸（实测 130x121）甚至移出屏幕的坐标，
+        // 一旦写入 .window-state.json，之后每次启动窗口都塌成一条。
+        // 开发期几何以 tauri.conf.json 为准；发布前如需记忆位置，改回
+        // StateFlags::POSITION 并在 WebviewWindow::on_window_event 里加尺寸下限。
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(tauri_plugin_window_state::StateFlags::empty())
+                .build(),
+        )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             None,
         ))
+        .manage(modules::Registry::local())
         .manage(AppData::default())
+        .manage(ai_workspace::Service::default())
         .manage(inventory::query::InventoryQueryService::default())
         .manage(operation_plan::OperationPlanService::new(
             std::env::var_os("HOME")
@@ -871,16 +1039,42 @@ pub fn run() {
                 .recover();
             // 不再在启动时同步采集硬件信息；改为首次 system_stats 时惰性计算，窗口可立即显示，
             // 避免首次安装/启动因 system_profiler / 磁盘扫描（尤其 Windows）导致加载缓慢。
-            // macOS：应用“液态玻璃”风格的毛玻璃背景
+            // macOS：原生玻璃背景（HudWindow 材质，系统毛玻璃）。
+            // 曾尝试 macOS 26 的 Liquid Glass，但会破坏窗口几何，详见下方说明。
             #[cfg(target_os = "macos")]
             {
                 if let Some(win) = app.get_webview_window("main") {
+                    // 说明：window-vibrancy 0.8 的 apply_liquid_glass 在 macOS 26+ 上
+                    // 会把 NSGlassEffectView 插入窗口视图层级并改写 webview 的 layer，
+                    // 导致 AppKit 以「内容最小尺寸」重算窗口 frame —— 窗口会塌成
+                    // 130x121 并移出屏幕（与 radius 取值无关，radius=0 同样复现）。
+                    // 因此这里仍用 HudWindow 材质：视觉同为系统级毛玻璃，但不动视图树。
                     let _ = apply_vibrancy(
                         &win,
                         NSVisualEffectMaterial::HudWindow,
                         Some(NSVisualEffectState::Active),
                         Some(10.0),
                     );
+                    // apply_vibrancy 插视图时会触发 AppKit 以内容最小尺寸重算 frame，
+                    // 窗口会塌成 130x141。set_min_size 只约束「之后的缩放」，不纠正已经
+                    // 写入的 frame；而塌缩发生在 setup 之后的事件循环里，同步检查抓不到。
+                    // 因此在首帧之后延迟几次复查，一旦发现尺寸异常就拉回配置值。
+                    let _ = win.set_min_size(Some(tauri::LogicalSize::new(780.0, 520.0)));
+                    let handle = win.clone();
+                    std::thread::spawn(move || {
+                        for _ in 0..12 {
+                            std::thread::sleep(std::time::Duration::from_millis(150));
+                            let h = handle.clone();
+                            let _ = handle.run_on_main_thread(move || {
+                                if let Ok(size) = h.inner_size() {
+                                    if size.width < 780 || size.height < 520 {
+                                        let _ = h.set_size(tauri::LogicalSize::new(1000.0, 700.0));
+                                        let _ = h.center();
+                                    }
+                                }
+                            });
+                        }
+                    });
                 }
             }
             // Windows：应用亚克力毛玻璃背景，避免 transparent 窗口呈现全透明
@@ -929,6 +1123,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            modules::module_catalog,
+            modules::module_save,
+            ai_workspace::ai_workspace_load,
+            ai_workspace::ai_workspace_preview,
+            ai_workspace::ai_workspace_apply,
             system_stats,
             check_mise,
             operation_list,
@@ -964,6 +1163,7 @@ pub fn run() {
             use_version,
             link_version,
             unlink_version,
+            project_readiness,
             read_project_config,
             config_bind_path,
             config_replace_tools,
@@ -976,6 +1176,7 @@ pub fn run() {
             doctor_run,
             doctor_fix,
             env_center_list,
+            env_center_conflict_count,
             env_center_set,
             env_center_remove,
             discover_projects,
@@ -984,6 +1185,11 @@ pub fn run() {
             cache_list,
             cache_clean,
             runtime_overview,
+            docker_containers,
+            docker_container_stats,
+            docker_container_logs,
+            docker_container_plan,
+            docker_container_execute,
             runtime_context_plan,
             runtime_context_execute,
             history_list,

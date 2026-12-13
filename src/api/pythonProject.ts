@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ProviderId } from "./inventory";
+import { inventoryIdentity } from "./installationIdentity";
 import { inventoryRead } from "./inventoryRead";
 
 export type PythonRequirementState = "unspecified" | "supported" | "conflict" | "unknown";
@@ -46,7 +47,19 @@ export interface PythonBinding {
   state: string;
 }
 
+export type VirtualEnvironment =
+  | { state: "absent" }
+  | { state: "unknown" | "broken" | "mismatch"; reason: string }
+  | {
+      state: "linked";
+      baseExecutable: string;
+      providerId: ProviderId;
+      version: string;
+      requirementMatch: PythonMatch;
+    };
+
 export interface PythonProjectEnvironment {
+  virtualEnvironment?: VirtualEnvironment;
   schemaVersion: 1;
   requestId: string;
   snapshotRequestId: string;
@@ -74,6 +87,20 @@ function nullableText(value: unknown, limit: number): value is string | null {
 }
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function pythonIdentity(item: Record<string, unknown>, provider: unknown) {
+  const value = item.installationId;
+  if (typeof value !== "string") return false;
+  if (!value.startsWith("installation:")) return /^[A-Za-z0-9_.-]{1,128}$/.test(value);
+  const id = inventoryIdentity(value);
+  return (
+    id !== null &&
+    id.tool === "python" &&
+    id.provider === provider &&
+    id.version === item.version &&
+    id.locator === item.locator
+  );
 }
 
 /** 只接受后端报告的完整字段；未知结构、跨来源或超预算记录直接拒绝。 */
@@ -109,7 +136,7 @@ export function validatePythonProject(value: unknown): PythonProjectEnvironment 
   for (const item of value.candidates) {
     if (
       !record(item) ||
-      !text(item.installationId, 128) ||
+      !pythonIdentity(item, item.providerId) ||
       !PROVIDERS.includes(item.providerId as ProviderId) ||
       !nullableText(item.version, 128) ||
       !text(item.locator, 4096) ||
@@ -154,6 +181,21 @@ export function validatePythonProject(value: unknown): PythonProjectEnvironment 
       throw new Error("Python 文件证据无效");
     }
   }
+  const env = value.virtualEnvironment;
+  if (env !== undefined) {
+    const valid =
+      record(env) &&
+      (env.state === "absent" ||
+        (["unknown", "broken", "mismatch"].includes(env.state as string) &&
+          text(env.reason, 512)) ||
+        (env.state === "linked" &&
+          text(env.baseExecutable, 4096) &&
+          ["mise", "brew", "pyenv", "uv"].includes(env.providerId as string) &&
+          text(env.version, 32) &&
+          /^3\.\d+\.\d+$/.test(env.version) &&
+          MATCHES.includes(env.requirementMatch as PythonMatch)));
+    if (!valid) throw new Error("Python 虚拟环境报告无效");
+  }
   return value as unknown as PythonProjectEnvironment;
 }
 
@@ -171,7 +213,7 @@ export function validatePythonBindings(value: unknown): PythonBinding[] {
     if (
       !record(item) ||
       !text(item.bindingId, 128) ||
-      !text(item.installationId, 128) ||
+      !pythonIdentity(item, "mise") ||
       !text(item.version, 128) ||
       !text(item.locator, 4096) ||
       !text(item.configPath, 4096) ||

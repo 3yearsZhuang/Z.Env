@@ -11,6 +11,11 @@ export function useProjectEditor() {
   });
   const generation = useRef(0);
   const revision = useRef(0);
+  function close() {
+    revision.current++;
+    generation.current++;
+    setState({ path: "", content: "", original: null, target: null });
+  }
   function setPath(path: string) {
     revision.current++;
     generation.current++;
@@ -58,5 +63,5 @@ export function useProjectEditor() {
     if (expected !== revision.current) throw new Error("配置已改变，请重新执行此操作");
     setContent(content);
   }
-  return { ...state, setPath, setContent, load, save, transform };
+  return { ...state, setPath, setContent, load, save, transform, close };
 }

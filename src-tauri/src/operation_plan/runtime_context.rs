@@ -1,8 +1,7 @@
 //! Docker context 切换的操作计划：签发、单次消费、执行与失败回滚。
 //! 这是路线 B 的第一个写操作。它不复用 inventory 快照绑定——容器的 context
 //! 与"哪个 runtime 安装实例"无关，强行套用 `InventoryTool` 会破坏清单语义。
-//! 这里改用 `~/.docker/config.json` 的内容指纹作为唯一执行前重验依据，
-//! 这正是该写操作真正依赖的状态。
+//! 执行前同时检查 Docker 配置指纹和同名 context 对应的实际端点。
 use super::{lock, model::*, now, OperationPlanService, PlanError, StepKind};
 use crate::operations;
 use crate::runtime_context::ConfigSnapshot;
@@ -64,6 +63,16 @@ impl OperationPlanService {
             .iter()
             .find(|c| c.name == target)
             .ok_or(PlanError::Capability("目标 context 不存在，请刷新后重试"))?;
+        if found.endpoint.is_empty() {
+            return Err(PlanError::Capability("目标 context 未报告端点。"));
+        }
+        if explicit_config.is_none()
+            && ["DOCKER_CONTEXT", "DOCKER_HOST"]
+                .iter()
+                .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
+        {
+            return Err(PlanError::Capability("当前连接由 DOCKER_CONTEXT 或 DOCKER_HOST 指定。请先在启动环境中取消覆盖，再切换默认上下文。"));
+        }
         if found.current {
             return Err(PlanError::Capability("该 context 已经是当前上下文"));
         }
@@ -220,6 +229,25 @@ impl OperationPlanService {
                     return Err(PlanError::Cancelled);
                 }
 
+                // 同名 context 的元数据可在 config.json 不变时被重新指向另一个引擎。
+                let contexts = crate::runtimes::docker_contexts_in(snapshot.path.parent());
+                if !contexts.iter().any(|c| {
+                    c.name == target
+                        && !c.current
+                        && c.error.is_none()
+                        && Some(c.endpoint.as_str()) == view.target.locator.as_deref()
+                }) {
+                    return Err(PlanError::Preconditions);
+                }
+                snapshot
+                    .revalidate()
+                    .map_err(|_| PlanError::Preconditions)?;
+                if scope.cancelled() {
+                    return Err(PlanError::Cancelled);
+                }
+                if stored.expired() {
+                    return Err(PlanError::Expired);
+                }
                 let created_at = now();
                 let record = ExecutionRecord {
                     schema_version: 1,

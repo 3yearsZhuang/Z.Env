@@ -29,7 +29,14 @@ export default function MiuixPreview() {
         <div className="miuix-layout">
           <aside className="miuix-sidebar">
             <div className="miuix-brand">
-              <span className="miuix-brand-mark">Z</span>
+              <img
+                className="zenv-icon"
+                src="/zenv-icon.png"
+                alt=""
+                width={36}
+                height={36}
+                draggable={false}
+              />
               <span className="miuix-brand-text">
                 <strong>Z.Env</strong>
                 <small>环境管理</small>

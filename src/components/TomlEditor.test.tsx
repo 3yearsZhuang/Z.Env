@@ -15,10 +15,12 @@ describe("TomlEditor", () => {
   });
 
   it("外部 value 变化时替换文档内容", () => {
-    const { container, rerender } = render(<TomlEditor value={"a = 1"} onChange={vi.fn()} />);
+    const onChange = vi.fn();
+    const { container, rerender } = render(<TomlEditor value={"a = 1"} onChange={onChange} />);
     expect(container.querySelector(".cm-content")?.textContent).toContain("a = 1");
 
-    rerender(<TomlEditor value={"b = 2"} onChange={vi.fn()} />);
+    rerender(<TomlEditor value={"b = 2"} onChange={onChange} />);
+    expect(onChange).not.toHaveBeenCalled();
     const text = container.querySelector(".cm-content")?.textContent ?? "";
     expect(text).toContain("b = 2");
     expect(text).not.toContain("a = 1");

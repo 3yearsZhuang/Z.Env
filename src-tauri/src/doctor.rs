@@ -10,6 +10,7 @@ use serde::Serialize;
 pub enum DoctorLevel {
     /// 正常或平台不适用。
     Ok,
+    Skipped,
     /// 有问题但功能仍可用。
     Warn,
     /// 关键依赖缺失，核心功能不可用。
@@ -30,14 +31,25 @@ pub struct DoctorCheck {
 }
 
 /// 执行全部体检项，返回固定顺序的结果列表。
-pub fn run() -> Vec<DoctorCheck> {
+pub fn run(containers: bool) -> Vec<DoctorCheck> {
     vec![
         check_mise(),
         check_path_duplicates(),
         check_path_ghosts(),
         check_shell_integration(),
         check_managed_health(),
-        check_container_runtime(),
+        if containers {
+            check_container_runtime()
+        } else {
+            DoctorCheck {
+                id: "container-runtime".into(),
+                title: "容器运行时".into(),
+                level: DoctorLevel::Skipped,
+                detail: "容器管理已停用，未检查引擎和上下文。".into(),
+                hint: String::new(),
+                fixable: false,
+            }
+        },
     ]
 }
 
@@ -489,7 +501,7 @@ mod tests {
 
     #[test]
     fn run_includes_container_runtime_last() {
-        let checks = run();
+        let checks = run(true);
         let ids: Vec<&str> = checks.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids.last().copied(), Some("container-runtime"));
         assert_eq!(

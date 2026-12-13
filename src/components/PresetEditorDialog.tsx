@@ -1,9 +1,12 @@
 // 预设编辑器：新建 / 修改一份自定义预设（名称 + 描述 + 工具与版本清单）。
 // 只负责收集表单，落库由 PresetLibrary 统一处理（要区分新建、覆盖与改名三种情况）。
 import { useEffect, useState } from "react";
+import { Plus, X } from "lucide-react";
 import type { PresetTool } from "../api";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Notice } from "./ui/notice";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 
 /** 编辑器初始值；isNew 决定标题文案与重名校验口径 */
 export interface PresetDraft {
@@ -84,7 +87,7 @@ export default function PresetEditorDialog({
         <div className="dialog-head">
           <DialogTitle>{draft?.isNew ? "新建预设" : "修改预设"}</DialogTitle>
           <DialogDescription className="setting-desc">
-            一份预设 = 一组工具与版本；保存后可在「环境」页装到整机，或在「项目配置」页装进项目。
+            保存工具和版本，供本机安装或项目配置使用。
           </DialogDescription>
         </div>
 
@@ -92,9 +95,9 @@ export default function PresetEditorDialog({
           <label className="field-label" htmlFor="preset-name">
             名称
           </label>
-          <input
+          <Input
             id="preset-name"
-            className="input"
+            disabled={saving}
             value={name}
             placeholder="例如：我的 Node 工具链"
             onChange={(e) => setName(e.target.value)}
@@ -103,9 +106,9 @@ export default function PresetEditorDialog({
           <label className="field-label" htmlFor="preset-desc">
             描述（可选）
           </label>
-          <input
+          <Input
             id="preset-desc"
-            className="input"
+            disabled={saving}
             value={description}
             placeholder="一句话说明这套环境用来做什么"
             onChange={(e) => setDescription(e.target.value)}
@@ -115,60 +118,69 @@ export default function PresetEditorDialog({
           <div className="preset-edit-list">
             {tools.map((t, i) => (
               <div className="preset-edit-row" key={i}>
-                <input
-                  className="input"
+                <Input
+                  aria-label={`工具 ${i + 1} 的名称`}
+                  disabled={saving}
                   value={t.name}
                   placeholder="工具名，如 node / npm:prettier"
                   onChange={(e) => setTool(i, { name: e.target.value })}
                 />
-                <input
-                  className="input"
+                <Input
+                  aria-label={`工具 ${i + 1} 的版本`}
+                  disabled={saving}
                   value={t.version}
                   placeholder="版本，如 20 / latest"
                   onChange={(e) => setTool(i, { version: e.target.value })}
                 />
-                <button
-                  className="preset-act danger"
+                <Button
+                  variant="danger"
+                  size="icon-sm"
+                  disabled={saving}
+                  aria-label={`移除工具 ${i + 1}`}
                   title="移除这个工具"
                   onClick={() => setTools((prev) => prev.filter((_, idx) => idx !== i))}
                 >
-                  ✕
-                </button>
+                  <X size={14} />
+                </Button>
               </div>
             ))}
           </div>
-          <button
-            className="btn xs"
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label="+ 添加工具"
+            disabled={saving}
             onClick={() => setTools((prev) => [...prev, { name: "", version: "" }])}
           >
-            + 添加工具
-          </button>
+            <Plus size={14} aria-hidden="true" />
+            添加工具
+          </Button>
 
-          <p className="setting-desc" style={{ marginTop: 10 }}>
+          <p className="setting-desc">
             工具名支持 mise 后端名（如 <code>npm:prettier</code>）；版本可写具体版本或{" "}
             <code>latest</code>。
           </p>
           {hasExtraSections && (
-            <p className="setting-desc" style={{ marginTop: 6 }}>
+            <p className="setting-desc">
               这份预设还含 <code>[tools]</code> 以外的配置（如 <code>[env]</code>
               ），保存时会原样保留，只替换工具清单。
             </p>
           )}
           {error && (
-            <Notice tone="error" style={{ marginTop: 10 }} onDismiss={() => setError(null)}>
+            <Notice tone="error" onDismiss={() => setError(null)}>
               {error}
             </Notice>
           )}
         </div>
 
         <div className="dialog-foot">
-          <button className="btn-ghost" onClick={onClose} disabled={saving}>
+          <Button variant="outline" onClick={onClose} disabled={saving}>
             取消
-          </button>
+          </Button>
           <span style={{ flex: 1 }} />
-          <button className="btn primary" onClick={handleSave} disabled={saving}>
+          <Button variant="default" onClick={handleSave} disabled={saving}>
             {saving ? "保存中…" : "保存"}
-          </button>
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

@@ -36,6 +36,10 @@ toml = "1"
 toml_edit = "0.25"
 tempfile = "3"
 
+# Dependency backtraces retain line numbers. The application keeps full debug info.
+[profile.dev.package."*"]
+debug = "line-tables-only"
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

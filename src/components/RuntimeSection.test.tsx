@@ -210,7 +210,7 @@ describe("RuntimeSection 渲染", () => {
     expect(within(engines).queryByText("Podman")).toBeNull();
   });
 
-  it("渲染机器、上下文异常与数据占用，且不提供任何写操作按钮", () => {
+  it("渲染机器、上下文异常与数据占用，且仅允许切换可用上下文", () => {
     const onRetry = vi.fn();
     render(<RuntimeSection data={overview} loading={false} error="" onRetry={onRetry} />);
 
@@ -363,8 +363,40 @@ describe("context 切换（唯一的写操作）", () => {
 
     expect(await screen.findByRole("alert")).toHaveProperty(
       "textContent",
-      expect.stringContaining("已回滚：completed"),
+      expect.stringContaining("已恢复原配置。"),
     );
     expect(screen.queryByText(/已切换到/)).toBeNull();
   });
+});
+
+it.each(["conflict", "failed"] as const)(
+  "补偿 %s 不显示已恢复，也不能误报切换成功",
+  async (compensation) => {
+    vi.mocked(runtimeContextExecute).mockResolvedValueOnce({
+      schemaVersion: 1,
+      id: "ctx-1",
+      action: "switchContext",
+      status: "failed",
+      createdAt: 1,
+      updatedAt: 2,
+      steps: [],
+      outcome: "stepFailed",
+      compensation,
+    });
+    render(<RuntimeSection data={overview} loading={false} error="" onRetry={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /切换到这个 context：remote-dev/ }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      compensation === "conflict" ? "未覆盖冲突内容" : "回滚失败",
+    );
+    expect(alert.textContent).not.toMatch(/已回滚|已恢复|已切换到/);
+  },
+);
+
+it("重读运行时期间不允许并发切换 context", () => {
+  render(<RuntimeSection data={overview} loading error="" onRetry={vi.fn()} />);
+  const button = screen.getByRole("button", { name: /切换到这个 context：remote-dev/ });
+  expect(button).toHaveProperty("disabled", true);
+  fireEvent.click(button);
+  expect(runtimeContextPlan).not.toHaveBeenCalled();
 });

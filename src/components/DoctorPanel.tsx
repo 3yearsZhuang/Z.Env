@@ -1,145 +1,122 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { MinusCircle, CircleCheck, CircleX, RefreshCw, TriangleAlert } from "lucide-react";
 import { doctorRun, doctorFix, errorMessage, type DoctorCheck } from "../api";
+import { useModules } from "../lib/modules";
+import { Button } from "./ui/button";
+import { Notice } from "./ui/notice";
 
-/** 检查等级 → 圆点颜色与文案 */
-function levelView(level: DoctorCheck["level"]): { color: string; label: string } {
-  switch (level) {
-    case "ok":
-      return { color: "var(--success)", label: "正常" };
-    case "warn":
-      return { color: "var(--warning)", label: "注意" };
-    case "fail":
-      return { color: "var(--destructive)", label: "异常" };
-  }
-}
+const levels = {
+  skipped: { label: "未采集", icon: MinusCircle },
+  ok: { label: "正常", icon: CircleCheck },
+  warn: { label: "注意", icon: TriangleAlert },
+  fail: { label: "异常", icon: CircleX },
+};
 
-/** 环境健康区：doctor 巡检的紧凑呈现——chips 一行总览，异常项给详情与就地修复。
- *  挂载即自动巡检；修复成功后自动重跑刷新。 */
-export default function DoctorPanel({ onFixed }: { onFixed?: () => void } = {}) {
-  const [checks, setChecks] = useState<DoctorCheck[] | null>(null);
+export default function DoctorPanel({
+  onFixed,
+  active = true,
+}: { onFixed?: () => void; active?: boolean } = {}) {
+  const { containers } = useModules().enabled;
+  const lastScope = useRef<boolean | null>(null);
+  const [report, setReport] = useState<{ containers: boolean; checks: DoctorCheck[] } | null>(null);
+  const checks = report?.containers === containers ? report.checks : null;
   const [running, setRunning] = useState(false);
   const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
   const [fixingId, setFixingId] = useState<string | null>(null);
 
-  function run() {
+  async function run(afterFix = false) {
+    lastScope.current = containers;
     setRunning(true);
-    setMsg("");
-    doctorRun()
-      .then(setChecks)
-      .catch((e) => setMsg(`体检失败：${errorMessage(e)}`))
-      .finally(() => setRunning(false));
+    if (!afterFix) setMsg("");
+    setError("");
+    try {
+      setReport({ containers, checks: await doctorRun() });
+    } catch (e) {
+      // 修复已完成时单独提示复查失败，避免将已写入的结果误报为操作失败。
+      setReport(null);
+      setError(`${afterFix ? "修复后复查失败" : "体检失败"}：${errorMessage(e)}`);
+    } finally {
+      setRunning(false);
+    }
   }
 
-  useEffect(run, []);
+  useEffect(() => {
+    // 旧巡检仍在运行时先等它结束，再按当前模块选择复查；隐藏期间不轮询。
+    if (!active) lastScope.current = null;
+    else if (!running && !fixingId && lastScope.current !== containers) void run();
+  }, [active, containers, running, fixingId]);
 
   async function handleFix(id: string) {
     setFixingId(id);
     setMsg("");
+    setError("");
     try {
       setMsg(await doctorFix(id));
       onFixed?.();
-      setChecks(await doctorRun());
+      await run(true);
     } catch (e) {
-      setMsg(`修复失败：${errorMessage(e)}`);
+      setError(`修复失败：${errorMessage(e)}`);
     } finally {
       setFixingId(null);
     }
   }
 
-  const issues = (checks ?? []).filter((c) => c.level !== "ok");
-
+  const checked = checks?.filter((check) => check.level !== "skipped") ?? [];
+  const issues = checked.filter((check) => check.level !== "ok").length;
+  const busy = running || fixingId !== null;
   return (
-    <section className="panel">
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <h2 className="panel-title" style={{ margin: 0 }}>
-          环境健康
-        </h2>
-        <span style={{ flex: 1 }} />
-        <button className="btn-ghost" onClick={run} disabled={running}>
+    <section className="doctor-results" aria-label="环境健康">
+      <div className="runtime-management-toolbar">
+        <span role="status">
+          {running
+            ? "正在巡检整机环境…"
+            : !checks?.length
+              ? "暂无检查结果"
+              : checks.length > checked.length
+                ? `已检查 ${checked.length} 项，${issues} 项需处理，${checks.length - checked.length} 项已跳过`
+                : issues
+                  ? `${checks.length} 项检查，${issues} 项需处理`
+                  : `${checks.length} 项检查全部正常`}
+        </span>
+        <Button variant="outline" size="sm" onClick={() => void run()} disabled={busy}>
+          <RefreshCw
+            size={14}
+            className={running ? "state-spinning" : undefined}
+            aria-hidden="true"
+          />
           {running ? "巡检中…" : "重新巡检"}
-        </button>
+        </Button>
       </div>
-
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
-        {(checks ?? []).map((c) => {
-          const lv = levelView(c.level);
+      {error && <Notice tone="error">{error}</Notice>}
+      {msg && <Notice tone="success">{msg}</Notice>}
+      <ul>
+        {checks?.map((check) => {
+          const { label, icon: Icon } = levels[check.level];
           return (
-            <span
-              key={c.id}
-              className="pill muted"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                ...(c.level !== "ok" ? { color: lv.color, borderColor: lv.color } : {}),
-              }}
-              title={c.detail}
-            >
-              <span
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: "50%",
-                  background: lv.color,
-                  flexShrink: 0,
-                }}
-              />
-              {c.title} · {lv.label}
-            </span>
+            <li className="doctor-result" data-level={check.level} key={check.id}>
+              <Icon size={16} aria-hidden="true" />
+              <div>
+                <strong>
+                  {check.title} · {label}
+                </strong>
+                <p>{check.detail}</p>
+                {check.hint && <p>{check.hint}</p>}
+              </div>
+              {check.fixable && check.level !== "ok" && check.level !== "skipped" && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => handleFix(check.id)}
+                >
+                  {fixingId === check.id ? "修复中…" : "一键修复"}
+                </Button>
+              )}
+            </li>
           );
         })}
-        {running && !checks && <span className="setting-desc">正在巡检整机环境…</span>}
-      </div>
-
-      {checks && issues.length === 0 && (
-        <p className="setting-desc" style={{ marginTop: 8 }}>
-          {checks.length} 项检查全部正常：mise 可用、PATH 干净、shell 已接入、托管接入有效。
-        </p>
-      )}
-
-      {issues.map((c) => {
-        const lv = levelView(c.level);
-        return (
-          <div
-            key={`issue-${c.id}`}
-            className="setting-row"
-            style={{ cursor: "default", alignItems: "flex-start" }}
-          >
-            <span className="setting-info" style={{ flex: 1, minWidth: 0 }}>
-              <span
-                className="setting-name"
-                style={{ display: "flex", alignItems: "center", gap: 8 }}
-              >
-                <span
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: "50%",
-                    flexShrink: 0,
-                    background: lv.color,
-                  }}
-                />
-                {c.title}
-              </span>
-              <span className="setting-desc" style={{ wordBreak: "break-all" }}>
-                {c.detail}
-                {c.hint ? ` · 建议：${c.hint}` : ""}
-              </span>
-            </span>
-            {c.fixable && (
-              <button className="btn" disabled={fixingId !== null} onClick={() => handleFix(c.id)}>
-                {fixingId === c.id ? "修复中…" : "一键修复"}
-              </button>
-            )}
-          </div>
-        );
-      })}
-
-      {msg && (
-        <p className="setting-desc" style={{ marginTop: 8, whiteSpace: "pre-wrap" }}>
-          {msg}
-        </p>
-      )}
+      </ul>
     </section>
   );
 }

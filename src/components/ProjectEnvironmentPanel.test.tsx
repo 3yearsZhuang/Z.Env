@@ -2,9 +2,13 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import fixture from "../../fixtures/project-environment/contract-v1.json";
-import { useProjectEnvironment } from "../lib/useProjectEnvironment";
+import pythonFixture from "../../fixtures/project-environment/python-project-v1.json";
+import { useProjectEnvironment, usePythonProjectEnvironment } from "../lib/useProjectEnvironment";
 import ProjectEnvironmentPanel from "./ProjectEnvironmentPanel";
-vi.mock("../lib/useProjectEnvironment", () => ({ useProjectEnvironment: vi.fn() }));
+vi.mock("../lib/useProjectEnvironment", () => ({
+  useProjectEnvironment: vi.fn(),
+  usePythonProjectEnvironment: vi.fn(),
+}));
 vi.mock("./OperationPlanDialog", () => ({
   default: (props: {
     initialAction: string;
@@ -96,4 +100,84 @@ it("草稿禁止绑定，来源不完整不能显示确定缺失", () => {
   expect(
     (screen.getByRole("button", { name: "预览 Node 安装计划" }) as HTMLButtonElement).disabled,
   ).toBe(true);
+});
+
+const pythonProps = {
+  ...props,
+  path: "/fixture/project/mise.toml",
+  preferredTool: "python" as const,
+};
+function pythonState() {
+  const python = {
+    ...state(),
+    snapshotId: pythonFixture.snapshotRequestId,
+    report: {
+      ...structuredClone(pythonFixture),
+      virtualEnvironment: {
+        state: "linked",
+        providerId: "mise",
+        version: "3.13.15",
+        baseExecutable: "/fixture/bin/python",
+        requirementMatch: "satisfied",
+      },
+    },
+  } as ReturnType<typeof usePythonProjectEnvironment>;
+  vi.mocked(usePythonProjectEnvironment).mockReturnValue(python);
+  return python;
+}
+it("从 Node 切换至 Python 核对当前项目，只有匹配的 mise 实例能预览绑定", async () => {
+  const python = pythonState();
+  render(<ProjectEnvironmentPanel {...pythonProps} preferredTool="node" />);
+  expect(usePythonProjectEnvironment).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Python" }));
+  expect(usePythonProjectEnvironment).toHaveBeenCalledWith("/fixture/project", true, 0);
+  expect(screen.queryByRole("button", { name: "验证受控上下文" })).toBeNull();
+  const env = screen.getByRole("region", { name: "Python 虚拟环境" });
+  expect(within(env).getByText("符合项目要求")).toBeTruthy();
+  expect(within(env).getByText("/fixture/bin/python")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "预览项目绑定" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.textContent).toContain("bind · project · /fixture/project/mise.toml");
+  fireEvent.click(within(dialog).getByRole("button", { name: "完成模拟操作" }));
+  expect(props.onChanged).toHaveBeenCalledOnce();
+  expect(python.refresh).toHaveBeenCalledOnce();
+  expect(current.refresh).not.toHaveBeenCalled();
+});
+it("Python 安装仅刷新清单，不使项目编辑器失效", async () => {
+  const python = pythonState();
+  render(<ProjectEnvironmentPanel {...pythonProps} />);
+  fireEvent.click(screen.getByRole("button", { name: "预览 Python 安装计划" }));
+  fireEvent.click(await screen.findByRole("button", { name: "完成模拟操作" }));
+  expect(python.refresh).toHaveBeenCalledOnce();
+  expect(props.onChanged).not.toHaveBeenCalled();
+});
+it.each(["dirty", "needsReload", "busy"] as const)(
+  "Python 项目处于 %s 时不允许发起计划",
+  (flag) => {
+    pythonState();
+    render(<ProjectEnvironmentPanel {...pythonProps} {...{ [flag]: true }} />);
+    for (const name of ["预览项目绑定", "预览 Python 安装计划"])
+      expect(screen.getByRole("button", { name })).toHaveProperty("disabled", true);
+  },
+);
+it("Python 核对失效时隐藏旧的匹配结论和绑定入口", () => {
+  const python = pythonState();
+  python.stale = true;
+  render(<ProjectEnvironmentPanel {...pythonProps} />);
+  expect(screen.getByText(/上次结果已失效/)).toBeTruthy();
+  expect(screen.queryByText(/符合项目要求/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "预览项目绑定" })).toBeNull();
+});
+it("虚拟环境失效与项目声明冲突分别提示，冲突时不提供绑定", () => {
+  const { report } = pythonState();
+  report!.requirementState = "conflict";
+  report!.virtualEnvironment = { state: "broken", reason: "基础解释器已缺失" };
+  render(<ProjectEnvironmentPanel {...pythonProps} />);
+  expect(screen.getByText("声明互相冲突")).toBeTruthy();
+  expect(screen.getByText("基础解释器已缺失")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "预览项目绑定" })).toBeNull();
+  expect(screen.getByRole("button", { name: "预览 Python 安装计划" })).toHaveProperty(
+    "disabled",
+    true,
+  );
 });

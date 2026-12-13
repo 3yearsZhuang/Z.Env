@@ -24,10 +24,11 @@ impl ContextTarget {
         if self.name.is_empty() || self.name.len() > 128 {
             return Err(AppError::Unsupported("context 名称长度无效".into()));
         }
-        if !self
-            .name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_.@".contains(c))
+        if self.name.starts_with('-')
+            || !self
+                .name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.@".contains(c))
         {
             return Err(AppError::Unsupported(format!(
                 "context 名称含非法字符：{}",

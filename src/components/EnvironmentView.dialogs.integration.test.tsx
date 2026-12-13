@@ -14,7 +14,9 @@ vi.mock("../api", () => ({
   detectToolSources: vi.fn(async () => []),
   doctorFix: vi.fn(),
   doctorRun: vi.fn(),
+  envCenterConflictCount: vi.fn(async () => 0),
   envCenterList: vi.fn(async () => ({
+    revision: "test",
     configPath: "/fixture/config.toml",
     exists: false,
     entries: [],
@@ -134,9 +136,9 @@ it.each([
   "%s 计划打开时 %s 程序导航只排队，关闭后读取并打开最新请求",
   async (firstTool, nextTool) => {
     const user = userEvent.setup();
-    const { rerender } = render(<EnvironmentView />);
-    await user.click(screen.getByText(/其他工具与旧版渠道/));
+    const { rerender } = render(<EnvironmentView toolRequest={{ pane: "software", id: 1 }} />);
     await screen.findByText("预览 node 渠道");
+    rerender(<EnvironmentView toolRequest={{ pane: "runtime", id: 2 }} />);
     if (firstTool === "python")
       await user.click(screen.getByRole("button", { name: /Python.*点击查看实例/ }));
     const manual = firstTool === "node" ? "预览 Node 计划" : "预览 Python 安装计划";

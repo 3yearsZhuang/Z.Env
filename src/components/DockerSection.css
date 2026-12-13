@@ -1,0 +1,205 @@
+.docker-toolbar,
+.docker-row,
+.docker-name,
+.docker-group h3,
+.docker-read-actions,
+.docker-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-tight);
+  min-width: 0;
+}
+.docker-toolbar {
+  flex: 1 1 100%;
+  margin-top: var(--gap-tight);
+}
+.docker-toolbar .ops-search {
+  flex: 1;
+  order: 0;
+  min-width: 0;
+}
+.docker-toolbar .ops-search input {
+  width: 100%;
+  height: 32px;
+}
+.docker-toolbar select {
+  height: 32px;
+  min-width: 0;
+  max-width: 30%;
+  padding-inline: var(--gap-tight);
+  border: 1px solid var(--control-border);
+  border-radius: var(--r-md);
+  color: var(--foreground);
+  background: var(--card);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+}
+.docker-list .ops-section-title button {
+  height: auto;
+  padding: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.docker-group h3 {
+  padding: var(--gap-grid) var(--pad-card);
+  background: var(--surface-2);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.docker-group h3 :is(span, svg) {
+  color: var(--muted-foreground);
+  flex-shrink: 0;
+}
+.docker-row {
+  padding: var(--gap-grid) var(--pad-card);
+  gap: var(--gap-block);
+}
+.docker-row + .docker-row {
+  border-top: 1px solid var(--border);
+}
+.docker-name {
+  font-size: var(--fs-md);
+  font-weight: 500;
+  gap: var(--gap-micro);
+  cursor: pointer;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.docker-name svg {
+  color: var(--muted-foreground);
+  flex-shrink: 0;
+}
+.docker-name:hover {
+  color: var(--primary);
+}
+.docker-name:disabled {
+  cursor: default;
+}
+.docker-list .ops-item-meta {
+  margin-top: var(--gap-micro);
+}
+.docker-port {
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+}
+.docker-row .ops-actions {
+  gap: var(--gap-micro);
+  min-width: 166px;
+  justify-content: flex-end;
+}
+.docker-dialog {
+  width: 700px;
+  overflow-wrap: anywhere;
+}
+.docker-tabs {
+  gap: var(--gap-block);
+  padding-inline: var(--pad-card);
+  border-bottom: 1px solid var(--border);
+}
+.docker-tabs button {
+  padding-block: var(--gap-grid);
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  color: var(--muted-foreground);
+  font-size: var(--fs-base);
+}
+.docker-tabs button[aria-pressed="true"] {
+  color: var(--primary);
+  border-bottom-color: currentColor;
+}
+.docker-body {
+  padding: var(--pad-card);
+  min-height: 0;
+  overflow: auto;
+  font-size: var(--fs-base);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+.docker-info {
+  display: grid;
+  grid-template-columns: minmax(90px, 8em) minmax(0, 1fr);
+  gap: var(--gap-tight) var(--gap-grid);
+}
+.docker-info dt,
+.docker-hint {
+  color: var(--muted-foreground);
+}
+.docker-info code,
+.docker-log,
+.docker-hint {
+  font-size: var(--fs-sm);
+}
+.docker-read-actions {
+  justify-content: space-between;
+}
+.docker-read-actions input {
+  height: 32px;
+  min-width: 0;
+  flex: 1;
+}
+.docker-read-actions h3 {
+  font-weight: 600;
+}
+.docker-body > * + * {
+  margin-top: var(--gap-grid);
+}
+.docker-body .docker-info + .docker-read-actions {
+  border-top: 1px solid var(--border);
+  padding-top: var(--gap-block);
+  margin-top: var(--gap-block);
+}
+.docker-body [role="alert"] {
+  color: var(--destructive);
+}
+.docker-log {
+  padding: var(--gap-grid);
+  background: var(--surface-2);
+  max-height: 42vh;
+  overflow: auto;
+  line-height: 1.7;
+  border-radius: var(--r-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.docker-info dd {
+  user-select: text;
+}
+@container (max-width:610px) {
+  .docker-row {
+    gap: var(--gap-tight);
+    flex-wrap: wrap;
+  }
+  .docker-row .ops-item-info {
+    flex-basis: 100%;
+  }
+  .docker-row .ops-actions {
+    margin-left: auto;
+  }
+  .docker-toolbar {
+    flex-wrap: wrap;
+  }
+  .docker-toolbar .ops-search {
+    flex-basis: 100%;
+  }
+  .docker-toolbar select {
+    flex: 1;
+    max-width: 100%;
+  }
+}
+@container (max-width:420px) {
+  .ops-summary button {
+    text-align: center;
+    min-height: 44px;
+    font-size: var(--fs-base);
+    font-weight: 500;
+  }
+  .ops-summary strong {
+    display: none;
+  }
+  .docker-row .ops-actions {
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+}

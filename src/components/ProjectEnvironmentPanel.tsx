@@ -1,11 +1,15 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
+import { RefreshCw, ScanLine } from "lucide-react";
 import type {
   EnvironmentContext,
   ProjectCandidate,
   RequirementMatch,
 } from "../api/projectEnvironment";
-import { useProjectEnvironment } from "../lib/useProjectEnvironment";
+import { projectDirectory } from "../lib/recentProjects";
+import PythonProjectReport from "./PythonProjectReport";
+import { useProjectEnvironment, usePythonProjectEnvironment } from "../lib/useProjectEnvironment";
 import "./ProjectEnvironmentPanel.css";
+import { Button } from "./ui/button";
 const OperationPlanDialog = lazy(() => import("./OperationPlanDialog"));
 const MATCH: Record<RequirementMatch, string> = {
   satisfied: "满足声明",
@@ -27,7 +31,7 @@ function ContextCard({
       className={`project-env-context${mismatch && !stale ? " project-env-mismatch" : ""}`}
       aria-label={title}
     >
-      <h4>{title}</h4>
+      <h3>{title}</h3>
       <p>
         {stale
           ? "上次结果 · 待重新核对"
@@ -50,100 +54,85 @@ interface Props {
   active?: boolean;
   dirty: boolean;
   busy: boolean;
+  needsReload?: boolean;
   refreshKey: number;
   onChanged: () => void;
 }
+type Tool = "node" | "python";
+type CheckProps = Props & { selector: ReactNode };
+
 export default function ProjectEnvironmentPanel({
+  preferredTool = "node",
+  ...props
+}: Props & { preferredTool?: Tool }) {
+  const [selected, select] = useState<Tool>(preferredTool);
+  const selector = (
+    <div className="project-tool-select" role="group" aria-label="核对项目环境">
+      {(["node", "python"] as const).map((tool) => (
+        <button key={tool} aria-pressed={selected === tool} onClick={() => select(tool)}>
+          {tool === "node" ? "Node.js" : "Python"}
+        </button>
+      ))}
+    </div>
+  );
+  const Checks = selected === "python" ? PythonChecks : NodeChecks;
+  return <Checks {...props} selector={selector} />;
+}
+
+function PythonChecks(props: CheckProps) {
+  const { path, active = true, refreshKey } = props;
+  const directory = projectDirectory(path);
+  const state = usePythonProjectEnvironment(directory, active, refreshKey);
+  return (
+    <CheckFrame {...props} title="Python" state={state}>
+      {state.report && (
+        <PythonProjectReport
+          report={state.report}
+          path={path}
+          stale={state.stale}
+          canPlan={active && !state.stale && !props.dirty && !props.needsReload && !props.busy}
+          onFinished={(bound) => {
+            if (bound) props.onChanged();
+            void state.refresh();
+          }}
+        />
+      )}
+    </CheckFrame>
+  );
+}
+
+function NodeChecks({
+  selector,
   path,
   active = true,
   dirty,
   busy,
+  needsReload = false,
   refreshKey,
   onChanged,
-}: Props) {
+}: CheckProps) {
   const state = useProjectEnvironment(path, active, refreshKey);
   const [planning, setPlanning] = useState<ProjectCandidate | "install" | null>(null);
+  const [candidateLimit, setCandidateLimit] = useState(64);
   const report = state.report;
-  const canPlan = Boolean(report && !state.stale && !dirty && !busy && active);
+  const canPlan = Boolean(report && !state.stale && !dirty && !needsReload && !busy && active);
   const matches =
     report?.candidates.filter(
       (candidate) => candidate.usable && candidate.requirementMatch === "satisfied",
     ) ?? [];
   return (
-    <section
-      className="project-environment"
-      aria-label="Node 项目环境核对"
-      aria-busy={state.loading}
+    <CheckFrame
+      title="Node"
+      state={state}
+      selector={selector}
+      active={active}
+      busy={busy}
+      dirty={dirty}
+      needsReload={needsReload}
     >
-      <div className="project-env-heading">
-        <div>
-          <h3>Node.js 项目环境</h3>
-          <p>读取磁盘声明，分别核对候选、配置选择与受控解析。</p>
-        </div>
-        <div className="project-env-actions">
-          <button
-            className="btn"
-            onClick={() => void state.refresh()}
-            disabled={!active || state.loading || busy}
-          >
-            刷新来源与声明
-          </button>
-          <button
-            className="btn"
-            onClick={() => void state.probe()}
-            disabled={!active || state.loading || busy || !state.snapshotId}
-          >
-            验证受控上下文
-          </button>
-          {state.loading && (
-            <button className="btn" onClick={() => void state.cancel()} disabled={state.cancelling}>
-              {state.cancelling ? "等待取消完成…" : "取消项目核对"}
-            </button>
-          )}
-        </div>
-      </div>
-      {dirty && (
-        <p className="project-env-warning">
-          草稿尚未保存；以下只核对磁盘内容，绑定前请保存或重新读取。
-        </p>
-      )}
-      {state.error && (
-        <p role="alert" className="project-env-warning">
-          项目核对失败：{state.error}。保留的旧结果不能用于确认环境。
-        </p>
-      )}
-      {state.loading && <p role="status">正在读取来源或核对项目…</p>}
       {report ? (
-        <div className={state.stale ? "project-env-stale" : ""}>
+        <div className="project-env-report">
           {state.stale && <p role="status">上次结果 · 当前项目或清单已变化，等待重新核对。</p>}
-          <section aria-label="Node 声明要求">
-            <h4>声明要求</h4>
-            <p>
-              {report.requirementState === "conflict"
-                ? "声明存在冲突"
-                : report.requirementState === "unknown"
-                  ? "部分声明无法确定"
-                  : report.requirementState === "unspecified"
-                    ? "未声明 Node 版本要求"
-                    : "已解析版本范围"}
-            </p>
-            {report.declarations.length ? (
-              <ul>
-                {report.declarations.map((declaration, index) => (
-                  <li key={index}>
-                    <strong>{declaration.source}</strong> ·{" "}
-                    <code>{declaration.requirement ?? "要求未知"}</code>
-                    <p>
-                      <code>{declaration.path}</code>
-                    </p>
-                    {declaration.reason && <p>{declaration.reason}</p>}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>工具指纹或 package.json 存在不能证明版本满足。</p>
-            )}
-          </section>
           {report.issues.length > 0 && (
             <ul className="project-env-warning" aria-label="项目环境问题">
               {report.issues.map((item) => (
@@ -151,28 +140,81 @@ export default function ProjectEnvironmentPanel({
               ))}
             </ul>
           )}
-          <section aria-label="Node 配置选择">
-            <h4>配置选择</h4>
-            <p>
-              {report.selection.scope === "global" ? "全局配置中的选择" : "项目选择"} ·{" "}
-              {report.selection.kind === "mise"
-                ? `mise ${report.selection.request ?? "未知"}`
-                : report.selection.kind === "path"
-                  ? "项目 PATH"
-                  : "尚未确认"}
-            </p>
-            {report.selection.path && <code>{report.selection.path}</code>}
-            {report.selection.pathEntries.map((entry) => (
-              <p key={entry}>
-                <code>{entry}</code>
+          <div className="project-env-declarations">
+            <section aria-label="Node 声明要求">
+              <h3>声明要求</h3>
+              <p>
+                {report.requirementState === "conflict"
+                  ? "声明存在冲突"
+                  : report.requirementState === "unknown"
+                    ? "部分声明无法确定"
+                    : report.requirementState === "unspecified"
+                      ? "未声明 Node 版本要求"
+                      : "已解析版本范围"}
               </p>
-            ))}
-            {report.selection.reason && <p>{report.selection.reason}</p>}
-          </section>
+              {report.declarations.length ? (
+                <ul>
+                  {report.declarations.map((declaration, index) => (
+                    <li key={index}>
+                      <strong>{declaration.source}</strong> ·{" "}
+                      <code>{declaration.requirement ?? "要求未知"}</code>
+                      <p>
+                        <code>{declaration.path}</code>
+                      </p>
+                      {declaration.reason && <p>{declaration.reason}</p>}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>工具指纹或 package.json 存在不能证明版本满足。</p>
+              )}
+            </section>
+            <section aria-label="Node 配置选择">
+              <h3>配置选择</h3>
+              <p>
+                {report.selection.scope === "global" ? "全局配置中的选择" : "项目选择"} ·{" "}
+                {report.selection.kind === "mise"
+                  ? `mise ${report.selection.request ?? "未知"}`
+                  : report.selection.kind === "path"
+                    ? "项目 PATH"
+                    : "尚未确认"}
+              </p>
+              {report.selection.path && <code>{report.selection.path}</code>}
+              {report.selection.pathEntries.map((entry) => (
+                <p key={entry}>
+                  <code>{entry}</code>
+                </p>
+              ))}
+              {report.selection.reason && <p>{report.selection.reason}</p>}
+            </section>
+          </div>
+          <div className="project-env-contexts">
+            <ContextCard title="项目受控上下文" result={report.controlled} stale={state.stale} />
+            <ContextCard
+              title="应用继承 PATH"
+              result={report.applicationPath}
+              stale={state.stale}
+            />
+            <ContextCard title="用户终端与 IDE" result={report.terminal} stale={state.stale} />
+          </div>
+          <p className="project-env-note">
+            受控验证只检查选中的 Node，不加载项目环境表达式、钩子或任务，也不会自动安装。终端和 IDE
+            需单独确认。
+          </p>
           <section aria-label="Node 可用候选">
-            <h4>安装候选 · {matches.length} 个已验证匹配实例</h4>
+            <div className="project-env-heading">
+              <h3>本机实例 · {state.stale ? "待核对" : `${matches.length} 个匹配`}</h3>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPlanning("install")}
+                disabled={!canPlan || report.requirementState === "conflict"}
+              >
+                预览 Node 安装计划
+              </Button>
+            </div>
             {!report.inventoryComplete && <p>部分来源未完整读取，不能据此断言没有安装。</p>}
-            {!matches.length && (
+            {!state.stale && !matches.length && (
               <p>
                 {report.requirementState === "conflict"
                   ? "请先解决声明冲突，再选择安装或绑定。"
@@ -184,21 +226,23 @@ export default function ProjectEnvironmentPanel({
               </p>
             )}
             <ul className="project-env-candidates">
-              {report.candidates.slice(0, 64).map((candidate) => (
+              {report.candidates.slice(0, candidateLimit).map((candidate) => (
                 <li key={candidate.installationId}>
                   <div>
                     <strong>
                       {candidate.providerPackage.providerId} · {candidate.version ?? "未知版本"}
                     </strong>
                     <span>
-                      {MATCH[candidate.requirementMatch]} ·{" "}
-                      {candidate.usable ? "来源已验证" : "来源待确认"}
+                      {state.stale
+                        ? "上次记录"
+                        : `${MATCH[candidate.requirementMatch]} · ${candidate.usable ? "来源已验证" : "来源待确认"}`}
                     </span>
+                    <code>{candidate.locator}</code>
+                    {candidate.reason && <p>{candidate.reason}</p>}
                   </div>
-                  <code>{candidate.locator}</code>
-                  {candidate.reason && <p>{candidate.reason}</p>}
-                  <button
-                    className="btn"
+                  <Button
+                    variant="outline"
+                    size="sm"
                     disabled={
                       !canPlan ||
                       !candidate.usable ||
@@ -208,38 +252,23 @@ export default function ProjectEnvironmentPanel({
                     onClick={() => setPlanning(candidate)}
                   >
                     预览绑定此实例到项目
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
-            {report.candidates.length > 64 && (
-              <p>候选过多，仅展示前 64 条；全部来源记录仍可在本机工具页核对。</p>
+            {report.candidates.length > candidateLimit && (
+              <Button
+                variant="link"
+                size="sm"
+                onClick={() => setCandidateLimit((limit) => limit + 64)}
+              >
+                展示更多实例（剩余 {report.candidates.length - candidateLimit} 个）
+              </Button>
             )}
-            <button
-              className="btn"
-              onClick={() => setPlanning("install")}
-              disabled={!canPlan || report.requirementState === "conflict"}
-            >
-              预览 Node 安装计划
-            </button>
             <p className="project-env-note">
-              mise 支持精确版本；Homebrew 按 formula
-              渠道提供版本。安装完成后仍须显式选择并核对上下文。
+              mise 支持精确版本，Homebrew 由 formula 决定版本。安装后仍需选择实例并核对。
             </p>
           </section>
-          <div className="project-env-contexts">
-            <ContextCard title="项目受控上下文" result={report.controlled} stale={state.stale} />
-            <ContextCard
-              title="应用继承 PATH"
-              result={report.applicationPath}
-              stale={state.stale}
-            />
-            <ContextCard title="用户终端与 IDE" result={report.terminal} stale={state.stale} />
-          </div>
-          <p className="project-env-note">
-            受控验证不加载项目环境表达式、钩子或任务，不自动安装。它只验证当前选择的 Node
-            投影；用户终端、IDE 和完整项目环境仍需分别确认。
-          </p>
           <details>
             <summary>核对证据与范围</summary>
             <p>读取时间：{new Date(report.observedAt).toLocaleString("zh-CN")}</p>
@@ -287,6 +316,84 @@ export default function ProjectEnvironmentPanel({
           />
         </Suspense>
       )}
+    </CheckFrame>
+  );
+}
+
+function CheckFrame({
+  title,
+  state,
+  selector,
+  active = true,
+  busy,
+  dirty,
+  needsReload,
+  children,
+}: Pick<CheckProps, "selector" | "active" | "busy" | "dirty" | "needsReload"> & {
+  title: "Node" | "Python";
+  state: ReturnType<typeof useProjectEnvironment> | ReturnType<typeof usePythonProjectEnvironment>;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      className="project-environment"
+      aria-label={title + " 项目环境核对"}
+      aria-busy={state.loading}
+    >
+      <div className="project-env-heading">
+        <div className="project-env-actions">
+          <h2>项目环境</h2>
+          {selector}
+        </div>
+        <div className="project-env-actions">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void state.refresh()}
+            disabled={!active || state.loading || busy}
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+            刷新来源与声明
+          </Button>
+          {title === "Node" && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void state.probe()}
+              disabled={!active || state.loading || busy || !state.snapshotId}
+            >
+              <ScanLine size={14} aria-hidden="true" />
+              验证受控上下文
+            </Button>
+          )}
+          {state.loading && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void state.cancel()}
+              disabled={state.cancelling}
+            >
+              {state.cancelling ? "等待取消完成…" : "取消项目核对"}
+            </Button>
+          )}
+        </div>
+      </div>
+      {needsReload ? (
+        <p className="project-env-warning">项目配置可能已变化，请重新读取后再操作。</p>
+      ) : (
+        dirty && (
+          <p className="project-env-warning">
+            草稿尚未保存。核对结果仅反映磁盘内容，绑定前请保存或重新读取。
+          </p>
+        )
+      )}
+      {state.error && (
+        <p role="alert" className="project-env-warning">
+          项目核对失败：{state.error}。保留的旧结果不能用于确认环境。
+        </p>
+      )}
+      {state.loading && <p role="status">正在读取来源或核对项目…</p>}
+      {children}
     </section>
   );
 }

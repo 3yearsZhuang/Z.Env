@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkMise, getEnvInfo, systemStats, type SystemStats } from "../api";
 import { clearEnvInfoCache } from "../lib/envInfo";
+import { appendSample, sample } from "../lib/resourceHistory";
+import { open } from "@tauri-apps/plugin-dialog";
 import Dashboard from "./Dashboard";
+import ResourceChart from "./ResourceChart";
 
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("../api", () => ({
   systemStats: vi.fn(),
   checkMise: vi.fn(),
@@ -114,4 +118,143 @@ describe("Dashboard 采样调度", () => {
     await flush();
     expect(vi.mocked(systemStats)).toHaveBeenCalledTimes(2);
   });
+});
+
+const navigate = vi.fn();
+const tick = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
+describe("环境概览", () => {
+  it("暂停或离开概览时停止采样，恢复时补采", async () => {
+    const page = render(<Dashboard onNavigate={navigate} />);
+    await tick(2000);
+    expect(systemStats).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "暂停采样" }));
+    await tick(8000);
+    expect(systemStats).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "继续采样" }));
+    await tick(0);
+    expect(systemStats).toHaveBeenCalledTimes(3);
+    page.rerender(<Dashboard active={false} onNavigate={navigate} />);
+    await tick(10000);
+    expect(systemStats).toHaveBeenCalledTimes(3);
+    page.rerender(<Dashboard active onNavigate={navigate} />);
+    await tick(0);
+    expect(systemStats).toHaveBeenCalledTimes(4);
+  });
+
+  it("刷新失败保留上次数据并去重报错，手动重试强制重读后恢复", async () => {
+    render(<Dashboard onNavigate={navigate} />);
+    await tick(0);
+    vi.mocked(systemStats).mockRejectedValueOnce("设备离线");
+    vi.mocked(checkMise).mockRejectedValueOnce("环境不可用");
+    vi.mocked(getEnvInfo).mockRejectedValueOnce("环境不可用");
+    const button = screen.getByRole("button", { name: "刷新系统和环境信息" });
+    fireEvent.click(button);
+    await tick(0);
+    expect(screen.getByText(/当前显示上次采样数据/)).toBeTruthy();
+    expect(screen.getByText(/部分信息未能更新/).textContent?.match(/环境不可用/g)).toHaveLength(1);
+    expect(screen.getByText("2.45.0")).toBeTruthy();
+    fireEvent.click(button);
+    await tick(0);
+    expect(getEnvInfo).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "检查环境健康状况" }));
+    expect(navigate).toHaveBeenCalledWith("doctor");
+  });
+
+  it("初次读取失败可重试，缺少磁盘、网卡读数时不给出零使用量", async () => {
+    vi.mocked(systemStats)
+      .mockRejectedValueOnce("离线")
+      .mockResolvedValue({ ...stats, disks: [] });
+    render(<Dashboard onNavigate={navigate} />);
+    await tick(0);
+    fireEvent.click(screen.getByRole("button", { name: "重新检测" }));
+    await tick(0);
+    fireEvent.click(screen.getByRole("button", { name: "磁盘" }));
+    expect(screen.getByRole("status").textContent).toContain("未读取到磁盘容量");
+    fireEvent.click(screen.getByRole("button", { name: "网络下行" }));
+    expect(screen.getByRole("status").textContent).toContain("未检测到网卡");
+  });
+
+  it("按时间筛选曲线，缺测处断开，键盘可访问每个时间点和网络双向速率", () => {
+    const history = [0, 2000, 88000, 90000].map((time, index) => ({
+      ...sample(stats, time),
+      cpu: index * 10,
+      rx: 1024,
+      tx: 512,
+    }));
+    const page = render(<ResourceChart metric="cpu" history={history} />);
+    const slider = screen.getByRole("slider");
+    expect(slider.getAttribute("aria-valuemax")).toBe("2");
+    fireEvent.click(screen.getByRole("button", { name: "5 分钟" }));
+    expect(slider.getAttribute("aria-valuemax")).toBe("4");
+    expect(slider.querySelector("path[stroke]")?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+    fireEvent.keyDown(slider, { key: "ArrowLeft" });
+    expect(slider.getAttribute("aria-valuetext")).toContain("20.0%");
+    fireEvent.keyDown(slider, { key: "Home" });
+    expect(slider.getAttribute("aria-valuenow")).toBe("1");
+    page.rerender(<ResourceChart metric="rx" history={history} />);
+    expect(slider.getAttribute("aria-valuetext")).toContain("下行 1.0 KB/s 上行 512 B/s");
+    expect(slider.querySelectorAll("path[stroke]")).toHaveLength(2);
+  });
+
+  it("合并相同时间的读数，移除过期读数和系统回拨后的未来点", () => {
+    const history = [0, 2000, 300001, 400000].map((time) => sample(stats, time));
+    const next = sample({ ...stats, cpuUsage: 75 }, 300001);
+    expect(appendSample(history, next)).toEqual([history[1], next]);
+  });
+});
+
+it("首屏提供安装和切换入口，按需展开曲线，折叠后继续采样", async () => {
+  render(<Dashboard onNavigate={navigate} />);
+  await tick(2000);
+  const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  click("安装软件");
+  expect(navigate).toHaveBeenCalledWith("software");
+  click("切换版本");
+  expect(navigate).toHaveBeenCalledWith("managed");
+  expect(screen.queryByRole("slider")).toBeNull();
+  click("CPU");
+  expect(screen.getByRole("slider")).toBeTruthy();
+  click("收起趋势");
+  expect(screen.queryByRole("slider")).toBeNull();
+  await tick(2000);
+  click("查看趋势");
+  expect(screen.getByRole("slider").getAttribute("aria-valuemax")).toBe("3");
+});
+
+it("首次打开项目可直接选目录，取消不跳转，预览只导航到示例项目", async () => {
+  const projects = { recent: [], openProject: vi.fn(), openAi: vi.fn(), forgetProject: vi.fn() };
+  const page = render(<Dashboard onNavigate={navigate} projects={projects} />);
+  await flush();
+  const pick = () => fireEvent.click(screen.getByRole("button", { name: /打开项目/ }));
+  vi.mocked(open).mockResolvedValueOnce(null).mockResolvedValueOnce("/work/api");
+  pick();
+  await flush();
+  expect(projects.openProject).not.toHaveBeenCalled();
+  pick();
+  await flush();
+  expect(projects.openProject).toHaveBeenCalledWith("/work/api");
+  page.rerender(<Dashboard onNavigate={navigate} projects={projects} initialHistory={[]} />);
+  pick();
+  expect(navigate).toHaveBeenCalledWith("projects");
+  expect(open).toHaveBeenCalledTimes(2);
+});
+
+it("最近项目按路径单独打开配置、进入 AI 或移除记录", async () => {
+  const projects = {
+    recent: ["/work/api", "/other/api"],
+    openProject: vi.fn(),
+    openAi: vi.fn(),
+    forgetProject: vi.fn(),
+  };
+  render(<Dashboard onNavigate={navigate} projects={projects} />);
+  await flush();
+  fireEvent.click(screen.getByTitle("/work/api"));
+  fireEvent.click(screen.getByRole("button", { name: "打开 /other/api 的 AI 配置" }));
+  fireEvent.click(screen.getByRole("button", { name: "从最近项目移除 /work/api" }));
+  expect(projects.openProject).toHaveBeenCalledWith("/work/api");
+  expect(projects.openAi).toHaveBeenCalledWith("/other/api");
+  expect(projects.forgetProject).toHaveBeenCalledWith("/work/api");
+  expect(open).not.toHaveBeenCalled();
 });

@@ -1,5 +1,6 @@
 //! 后端签发计划、单次执行与最小持久记录；Node 写渠道按原生证据逐项开放。
 mod bindings;
+mod docker_containers;
 #[cfg(test)]
 mod fixture_cases;
 mod guards;
@@ -15,6 +16,7 @@ mod python_pyenv;
 mod python_uv;
 mod recipe_contract;
 mod recipe_record;
+pub use docker_containers::ContainerPlan;
 mod runtime_context;
 mod stages;
 mod v2;
@@ -111,6 +113,7 @@ struct State {
     plans: VecDeque<StoredPlan>,
     /// context 切换计划独立存放：它不依赖 inventory 快照，不与工具计划混排。
     context_plans: VecDeque<runtime_context::StoredContextPlan>,
+    container_plans: VecDeque<docker_containers::StoredContainerPlan>,
     sequence: u64,
     /// 显式指定 Docker 配置文件；默认为用户目录下的标准位置。
     /// 测试经此注入，避免修改进程环境变量（并行测试中那是未定义行为）。
@@ -177,6 +180,7 @@ impl OperationPlanService {
             state: Arc::new(Mutex::new(State {
                 plans: VecDeque::new(),
                 context_plans: VecDeque::new(),
+                container_plans: VecDeque::new(),
                 sequence: 0,
                 context_config: None,
                 journal: Journal::new(journal_path),
@@ -189,6 +193,14 @@ impl OperationPlanService {
     /// 用显式路径而不是改 `DOCKER_CONFIG`：进程环境在并行测试里是共享状态。
     pub fn set_context_config(&self, path: PathBuf) {
         lock(&self.state).context_config = Some(path);
+    }
+    pub(crate) fn discard_container_plans(&self) {
+        let mut state = lock(&self.state);
+        state.container_plans.clear();
+        state.context_plans.clear();
+    }
+    pub(crate) fn discard_tool_plans(&self) {
+        lock(&self.state).plans.clear();
     }
     pub(crate) fn journal_failed(&self) -> bool {
         lock(&self.state).journal_failed
@@ -804,6 +816,14 @@ impl OperationPlanService {
     /// 对话框可在线程登记任务之前请求取消；记录只作用于尚未消费的本地计划。
     pub(crate) fn cancel_pending(&self, id: &str) -> bool {
         let mut state = lock(&self.state);
+        if let Some(index) = state
+            .container_plans
+            .iter()
+            .position(|plan| plan.view.plan_id == id)
+        {
+            state.container_plans.remove(index);
+            return true;
+        }
         if let Some(plan) = state
             .plans
             .iter_mut()

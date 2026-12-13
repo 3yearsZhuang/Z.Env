@@ -1,131 +1,121 @@
-/* 设计系统入口：Tailwind v4 + 设计令牌（MiuiX / HyperOS 风格：米白底、悬浮圆角卡片、低饱和蓝）。
- *
- * 这里是**唯一令牌层**：颜色、圆角、字号、间距、字体栈只在 index.css 定义一次。
- * styles.css 与组件 CSS 只消费令牌、不再自己定义——历史上 styles.css 二次定义
- * `--accent`/`--radius` 会晚于本文件生效，导致 Tailwind 语义类（bg-accent / rounded-md）
- * 解析成另一套值。新增视觉数值请先扩展本文件的刻度，不要在组件里写裸值。
- * 明暗切换由 App.tsx 解析（auto 跟随系统）后切换 <html> 上的 .dark 类。 */
 @import "tailwindcss";
 
 @custom-variant dark (&:is(.dark *));
 
+/* Tailwind 和组件共用的视觉语言。三级中性表面，蓝色只表达交互和当前数据。 */
 :root {
-  /* ---------- 颜色 ---------- */
-  --background: #f2f3f5;
-  --foreground: #101114;
-  --card: #ffffff;
-  --card-foreground: #101114;
-  --popover: #ffffff;
-  --popover-foreground: #101114;
-  --primary: #3482ff;
-  --primary-strong: #2f6fe0;
-  --primary-foreground: #ffffff;
-  --primary-soft: color-mix(in srgb, var(--primary) 9%, transparent);
-  --secondary: #f7f8fa;
-  --secondary-foreground: #101114;
-  --muted: #f7f8fa;
-  --muted-foreground: #6b7280;
-  --accent: #e8f1ff;
-  --accent-foreground: #1f6ae0;
-  --destructive: #e34b4b;
-  --destructive-soft: color-mix(in srgb, var(--destructive) 12%, transparent);
-  --success: #14b87a;
-  --success-soft: color-mix(in srgb, var(--success) 14%, transparent);
-  --warning: #e08b1e;
-  --border: #e7e8ec;
-  --input: #f2f3f5;
-  --chart-cpu: #3482ff;
-  --chart-memory: #8b7bf0;
-  --chart-disk: #e0a13a;
-  --chart-network: #17b3a3;
-  --surface-2: #f7f8fa;
-  --surface-3: #eef0f3;
-  --surface-shadow: 0 1px 2px rgb(16 17 20 / 4%), 0 8px 24px rgb(16 17 20 / 6%);
-  --surface-shadow-sm: 0 1px 2px rgb(16 17 20 / 5%), 0 2px 8px rgb(16 17 20 / 4%);
-  --ring: #9cc2ff;
-
-  /* 页头头图渐变 */
-  --hero-from: #4a8cff;
-  --hero-to: #2258d6;
-  --hero-glow: 0 18px 40px rgb(52 130 255 / 26%);
-
-  /* ---------- 圆角刻度 ----------
-   * 组件只允许使用这六档 + 胶囊，不再写 4/9/11/13/15/20/24px 这类一次性数值。 */
-  --r-xs: 6px; /* 微型标记、代码片段、徽标 */
-  --r-sm: 10px; /* 内层小行、证据列表、紧凑输入 */
-  --r-md: 14px; /* 控件：按钮、输入、标签、列表行 */
-  --r-lg: 18px; /* 卡片与内容块 */
-  --r-xl: 22px; /* 面板、工具卡、侧栏 */
-  --r-2xl: 26px; /* 对话框、页头头图 */
+  color-scheme: light;
+  --background: #fff;
+  --foreground: #191919;
+  --card: #fff;
+  --popover: #fff;
+  --sidebar: #f8f8f8;
+  --surface-2: #f5f5f5;
+  --surface-3: #ebebeb;
+  --muted-foreground: #676767;
+  --border: rgb(0 0 0 / 8%);
+  --control-border: rgb(0 0 0 / 14%);
+  --primary: #1767d5;
+  --primary-strong: #1157bb;
+  --primary-foreground: #fff;
+  --destructive: #b13532;
+  --warning: #975709;
+  --success: #197849;
+  --surface-shadow-sm: 0 0 0 1px var(--border);
+  --surface-shadow: var(--surface-shadow-sm), 0 2px 4px rgb(0 0 0 / 3%);
+  --popover-shadow: var(--surface-shadow-sm), 0 12px 48px rgb(0 0 0 / 14%);
+  --code-bg: #181818;
+  --code-text: #e6e6e6;
+  --log-debug: #b8b8b8;
+  --log-warn: #e3bd7d;
+  --log-idle: #aaa;
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 8px;
+  --r-lg: 14px;
+  --r-xl: 16px;
+  --r-2xl: 20px;
   --r-pill: 999px;
-
-  /* ---------- 字号刻度 ---------- */
-  --fs-xs: 11px; /* 说明、徽标、元信息 */
-  --fs-sm: 12px; /* 次要正文、列表副标题 */
-  --fs-base: 13px; /* 正文 */
-  --fs-md: 14px; /* 强调正文、控件 */
-  --fs-lg: 15px; /* 小标题 */
-  --fs-xl: 17px; /* 卡片标题 */
-  --fs-2xl: 20px; /* 区块标题 */
-  --fs-3xl: 26px; /* 页面标题 */
-  --fs-4xl: 32px; /* 关键数值 */
-
-  /* ---------- 间距刻度 ----------
-   * 区块纵向 16px、栅格 12px、卡片内边距 24px、页面内边距 28px；
-   * 窄窗在此统一收缩，避免各页各写一套媒体查询。 */
+  --fs-2xs: 10px;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13px;
+  --fs-md: 14px;
+  --fs-lg: 15px;
+  --fs-xl: 17px;
+  --fs-2xl: 20px;
+  --fs-3xl: 24px;
+  --fs-4xl: 32px;
+  --tracking-wide: 0.4px;
+  --tracking-xs: 0;
+  --tracking-sm: 0;
+  --tracking-base: -0.05px;
+  --tracking-md: -0.1px;
+  --tracking-lg: -0.25px;
+  --tracking-xl: -0.4px;
+  --tracking-2xl: -0.8px;
   --gap-block: 16px;
   --gap-grid: 12px;
-  --pad-card: 24px;
-  --pad-page: 28px;
-
-  /* ---------- 字体栈 ---------- */
-  --font-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
-
-  color-scheme: light;
+  --gap-tight: 8px;
+  --gap-micro: 4px;
+  --pad-card: 20px;
+  --pad-page: 24px;
+  --font-text:
+    Geist, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+  --font-display: var(--font-text);
+  --font-mono: "Geist Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
 }
 
 .dark {
-  --background: #000000;
-  --foreground: #f5f6f8;
-  --card: #17181b;
-  --card-foreground: #f5f6f8;
-  --popover: #202126;
-  --popover-foreground: #f5f6f8;
-  --primary: #4b93ff;
-  --primary-strong: #2a63cc;
-  --primary-foreground: #06121f;
-  --secondary: #202126;
-  --secondary-foreground: #f5f6f8;
-  --muted: #202126;
-  --muted-foreground: #9aa0aa;
-  --accent: #17233a;
-  --accent-foreground: #8fbaff;
-  --destructive: #ff6b6b;
-  --success: #35d39a;
-  --warning: #f0ab4a;
-  --border: #2a2c31;
-  --input: #202126;
-  --ring: #2f6bd8;
-  --chart-cpu: #6ea6ff;
-  --chart-memory: #a99bf5;
-  --chart-disk: #f0b95c;
-  --chart-network: #48d0c0;
-  --surface-2: #202126;
-  --surface-3: #26282e;
-  --surface-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 12px 32px rgb(0 0 0 / 45%);
-  --surface-shadow-sm: 0 1px 2px rgb(0 0 0 / 35%), 0 4px 14px rgb(0 0 0 / 30%);
-  --hero-from: #3568c9;
-  --hero-to: #16224a;
-  --hero-glow: 0 18px 44px rgb(0 0 0 / 55%);
   color-scheme: dark;
+  --background: #141414;
+  --foreground: #f5f5f5;
+  --card: #1c1c1c;
+  --popover: #232323;
+  --sidebar: #191919;
+  --surface-2: #262626;
+  --surface-3: #343434;
+  --muted-foreground: #adadad;
+  --border: rgb(255 255 255 / 8%);
+  --control-border: rgb(255 255 255 / 18%);
+  --primary: #80b6ff;
+  --primary-strong: #a0c8ff;
+  --primary-foreground: #111;
+  --destructive: #fc9189;
+  --warning: #e5b267;
+  --success: #74ce9e;
+  --surface-shadow: var(--surface-shadow-sm);
+  --popover-shadow: var(--surface-shadow-sm), 0 12px 48px rgb(0 0 0 / 36%);
+  --code-bg: #101010;
 }
 
-/* 窄窗：卡片间距与内边距同步收缩，保持等距 */
+:root,
+.dark {
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --muted: var(--surface-2);
+  --secondary: var(--surface-2);
+  --secondary-foreground: var(--foreground);
+  --accent: var(--surface-2);
+  --accent-foreground: var(--primary);
+  --input: var(--control-border);
+  --ring: var(--primary);
+  --primary-soft: color-mix(in srgb, var(--primary) 9%, transparent);
+  --destructive-soft: color-mix(in srgb, var(--destructive) 8%, transparent);
+  --success-soft: color-mix(in srgb, var(--success) 9%, transparent);
+  --warning-soft: color-mix(in srgb, var(--warning) 9%, transparent);
+}
+
+@media (min-width: 1180px) {
+  :root {
+    --pad-page: 32px;
+  }
+}
 @media (max-width: 720px) {
   :root {
     --pad-page: 16px;
-    --pad-card: 18px;
-    --gap-block: 12px;
+    --pad-card: 16px;
   }
 }
 
@@ -164,7 +154,7 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
   }
   html,
   body,
@@ -173,14 +163,68 @@
   }
   body {
     @apply bg-background text-foreground;
-    font-family:
-      "SF Pro Text",
-      -apple-system,
-      BlinkMacSystemFont,
-      "PingFang SC",
-      "Microsoft YaHei",
-      sans-serif;
+    font-family: var(--font-text);
     font-size: var(--fs-md);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: var(--tracking-md);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  button,
+  summary,
+  select,
+  [role="switch"] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  code,
+  kbd,
+  pre,
+  samp {
+    font-family: var(--font-mono);
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font-variant-numeric: inherit;
+  }
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+  h1 {
+    letter-spacing: var(--tracking-2xl);
+  }
+  h2,
+  h3 {
+    letter-spacing: var(--tracking-lg);
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--primary) 20%, transparent);
+  }
+}
+.lucide {
+  stroke-width: 1.5;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
   }
 }

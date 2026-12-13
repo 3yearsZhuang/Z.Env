@@ -52,7 +52,7 @@ fn plan_records_fingerprint_and_refuses_unknown_or_current_target() {
         Err(PlanError::Capability(_))
     ));
     // 注入式名称同样拒绝。
-    for bad in ["../etc", "a b", "a;rm -rf", ""] {
+    for bad in ["../etc", "a b", "a;rm -rf", "--help", ""] {
         assert!(
             matches!(
                 fixture
@@ -78,6 +78,25 @@ fn execute_is_single_use_and_consumed_id_is_rejected() {
 }
 
 #[test]
+fn module_cycle_invalidates_context_plan_before_any_write() {
+    let fixture = Fixture::new(r#"{"currentContext":"default"}"#);
+    let snapshot = fixture.snapshot();
+    let view = stub_view(&snapshot, "ctx-disabled", false);
+    let stored = crate::operation_plan::runtime_context::StoredContextPlan::for_test(
+        view, "orbstack", snapshot,
+    );
+    lock(&fixture.service.state).context_plans.push_back(stored);
+    crate::modules::tests::cycle_module("containers", &fixture.service, &Default::default());
+    assert!(lock(&fixture.service.state).context_plans.is_empty());
+    assert!(matches!(
+        fixture.service.execute_context("ctx-disabled".into()),
+        Err(PlanError::Consumed)
+    ));
+    assert!(!fixture.dir.path().join("journal.json").exists());
+    assert_eq!(fixture.read(), r#"{"currentContext":"default"}"#);
+}
+
+#[test]
 fn expired_plan_is_rejected_before_any_write() {
     let fixture = Fixture::new(r#"{"currentContext":"default"}"#);
     let snapshot = fixture.snapshot();
@@ -100,6 +119,9 @@ fn expired_plan_is_rejected_before_any_write() {
 
 #[test]
 fn config_fingerprint_change_blocks_execution_without_writing() {
+    let _guard = operations::TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new(r#"{"currentContext":"default"}"#);
     let snapshot = fixture.snapshot();
 
@@ -127,33 +149,28 @@ fn config_fingerprint_change_blocks_execution_without_writing() {
     assert!(fixture.read().contains("changed-by-someone-else"));
 }
 
-/// 端到端：真实签发并执行（需要 docker CLI 与可用的 context 元数据）。
-/// 配置与 `contexts/` 都在临时目录里，真实用户配置不受影响。
+/// CLI 只操作临时目录下新建的测试 context，无需引擎或用户的 context 文件。
 #[test]
 fn real_switch_writes_config_and_records_journal() {
     if !docker_available() {
         return;
     }
+    let _guard = operations::TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new(r#"{"currentContext":"default"}"#);
-    // context 元数据也得在临时目录里，CLI 才能解析出可选 context。
-    let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) else {
-        return;
-    };
-    let source = std::path::PathBuf::from(home).join(".docker/contexts");
-    if source.is_dir() {
-        copy_dir(&source, &fixture.dir.path().join("contexts"));
-    }
-
-    // 选一个非当前、且自报可用的 context；没有就跳过。
-    let config_dir = fixture.dir.path().to_path_buf();
-    let Some(target) = crate::runtimes::docker_contexts_in(Some(&config_dir))
-        .into_iter()
-        .find(|c| !c.current && c.error.is_none())
-        .map(|c| c.name)
-    else {
-        return;
-    };
-
+    let target = "zenv-fixture".to_string();
+    let output = runtime_context::docker(&fixture.snapshot())
+        .args([
+            "context",
+            "create",
+            &target,
+            "--docker",
+            "host=unix:///tmp/zenv-fixture.sock",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "临时 context 创建失败");
     let plan = fixture
         .service
         .preview_context_switch(SwitchContextIntent {
@@ -172,6 +189,13 @@ fn real_switch_writes_config_and_records_journal() {
         }
     }
 
+    // 计划必须绑定注入的临时配置。若预览误用真实用户配置，
+    // 这个断言会先失败，避免测试写坏 ~/.docker/config.json。
+    assert_eq!(
+        plan.configuration.path,
+        fixture.path().to_string_lossy(),
+        "计划绑定到了非预期的配置文件"
+    );
     let record = fixture
         .service
         .execute_context(plan.plan_id.clone())
@@ -188,13 +212,6 @@ fn real_switch_writes_config_and_records_journal() {
         .expect("预检步骤必须在记录里");
     assert_eq!(preflight.status, StepStatus::Completed);
 
-    // 计划必须绑定注入的临时配置。若预览误用真实用户配置，
-    // 这个断言会先失败，避免测试写坏 ~/.docker/config.json。
-    assert_eq!(
-        plan.configuration.path,
-        fixture.path().to_string_lossy(),
-        "计划绑定到了非预期的配置文件"
-    );
     // 配置真的被改写到目标 context。
     assert!(
         fixture.read().contains(&format!("\"{target}\"")),
@@ -210,21 +227,37 @@ fn real_switch_writes_config_and_records_journal() {
     let (records, failed) = fixture.service.records();
     assert!(!failed);
     assert!(records.iter().any(|r| r.action == Action::SwitchContext));
-}
 
-fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
-    let Ok(entries) = std::fs::read_dir(from) else {
-        return;
+    // 只改变目标的端点，不更改配置文件，过时的预览必须失效。
+    let cli = |args: &[&str]| {
+        assert!(runtime_context::docker(&fixture.snapshot())
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success());
     };
-    let _ = std::fs::create_dir_all(to);
-    for entry in entries.flatten() {
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_dir(&entry.path(), &target);
-        } else if std::fs::copy(entry.path(), &target).is_err() {
-            return;
-        }
-    }
+    cli(&["context", "use", "default"]);
+    let stale = fixture
+        .service
+        .preview_context_switch(SwitchContextIntent {
+            target: target.clone(),
+        })
+        .unwrap();
+    let before = fixture.read();
+    cli(&[
+        "context",
+        "update",
+        &target,
+        "--docker",
+        "host=unix:///tmp/zenv-fixture-new.sock",
+    ]);
+    assert_eq!(before, fixture.read());
+    assert!(matches!(
+        fixture.service.execute_context(stale.plan_id),
+        Err(PlanError::Preconditions)
+    ));
+    assert_eq!(before, fixture.read());
 }
 
 fn stub_view(

@@ -1,21 +1,40 @@
 import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
-import App from "./App";
+import { isTauri } from "@tauri-apps/api/core";
 import "./index.css";
 import "./styles.css";
+import App from "./App";
+import ModuleHost from "./components/ModuleHost";
 
-// 设计预览入口：`?preview=miuix` 只渲染风格样例，不加载正式界面与后端命令。
-const MiuixPreview = lazy(() => import("./components/MiuixPreview"));
 const preview = new URLSearchParams(window.location.search).get("preview");
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    {preview === "miuix" ? (
-      <Suspense fallback={null}>
-        <MiuixPreview />
-      </Suspense>
-    ) : (
-      <App />
-    )}
-  </React.StrictMode>,
-);
+const MiuixPreview =
+  import.meta.env.DEV && preview === "miuix"
+    ? lazy(() => import("./components/MiuixPreview"))
+    : null;
+
+async function start() {
+  // Vite 将此分支及样本从桌面生产构建移除。真实桥接失败时不替换本机数据。
+  const initialHistory =
+    import.meta.env.DEV &&
+    !isTauri() &&
+    !("__TAURI_INTERNALS__" in window) &&
+    preview !== "miuix" &&
+    preview !== "off"
+      ? (await import("./browserPreview")).startBrowserPreview()
+      : undefined;
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      {MiuixPreview ? (
+        <Suspense fallback={null}>
+          <MiuixPreview />
+        </Suspense>
+      ) : (
+        <ModuleHost preview={!!initialHistory}>
+          <App initialHistory={initialHistory} />
+        </ModuleHost>
+      )}
+    </React.StrictMode>,
+  );
+}
+void start();

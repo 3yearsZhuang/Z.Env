@@ -1,10 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, FileSearch, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ClipboardList, Link2, RefreshCw, X } from "lucide-react";
 import type { Installation, InstallationAlias, ProviderId, ProviderReport } from "../api/inventory";
 import { useInventory } from "../lib/useInventory";
 import type { CatalogReadState } from "../lib/catalogEvidence";
 import type { InventoryInstallRequest, InventoryTool } from "../lib/inventoryNavigation";
+import "./InventoryPanel.css";
 import "./NodeInventoryPanel.css";
+import { Button } from "./ui/button";
 const OperationPlanDialog = lazy(() => import("./OperationPlanDialog"));
 
 interface Props {
@@ -127,42 +129,43 @@ function InstanceRow({
   const version = installation.version ?? "版本未知";
   const architecture = installation.architecture ?? "架构未知";
   return (
-    <li className="node-inventory-instance">
+    <li className="node-inventory-instance inventory-instance">
       <details>
         <summary
           id={summaryId}
           aria-label={`${provider} ${providerPackage.packageId} ${version} ${architecture}，目录 ${installation.locator}`}
         >
-          <span className="node-inventory-instance-main">
-            <span className="node-inventory-instance-title">
+          <span className="inventory-instance-main">
+            <span className="inventory-instance-title">
               <strong>{version}</strong>
               <span className={`node-inventory-tag node-inventory-health-${installation.health}`}>
                 {HEALTH[installation.health]}
               </span>
               {stale && <span className="node-inventory-tag node-inventory-stale">上次结果</span>}
             </span>
-            <span className="node-inventory-instance-meta">
+            <span className="inventory-instance-meta">
               <span>{provider}</span>
               <code>{providerPackage.packageId}</code>
               <span>{architecture}</span>
               <span>{OWNERSHIP[installation.ownership]}</span>
             </span>
-            <code className="node-inventory-location">{installation.locator}</code>
+            <code className="inventory-location">{installation.locator}</code>
           </span>
-          <ChevronDown size={16} aria-hidden="true" className="node-inventory-disclosure" />
+          <ChevronDown size={16} aria-hidden="true" className="inventory-disclosure" />
         </summary>
-        <div className="node-inventory-instance-body">
-          <button
-            className="btn"
+        <div className="inventory-instance-body">
+          <Button
+            variant="secondary"
             disabled={planDisabled}
+            size="sm"
             onClick={() => onPlan(installation.installationId)}
           >
             预览此实例的操作
-          </button>
+          </Button>
           {stale && (
             <p className="node-inventory-stale-note">此记录来自上次结果，最新状态待确认。</p>
           )}
-          <dl className="node-inventory-fields">
+          <dl className="inventory-fields">
             <div>
               <dt>来源与包</dt>
               <dd>
@@ -224,7 +227,7 @@ function InstanceRow({
           })}
           <h3>观测证据</h3>
           {installation.evidence.length > 0 ? (
-            <ul className="node-inventory-evidence">
+            <ul className="inventory-evidence">
               {installation.evidence.map((evidence, index) => (
                 <li key={index}>
                   <code className="node-inventory-evidence-kind">{evidence.kind}</code>
@@ -378,7 +381,7 @@ export default function NodeInventoryPanel({
     if (!active || focusRequest <= 0 || lastFocusRequest.current === focusRequest) return;
     lastFocusRequest.current = focusRequest;
     heading.current?.focus({ preventScroll: true });
-    heading.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    heading.current?.scrollIntoView?.({ block: "start" });
   }, [active, focusRequest]);
 
   useEffect(() => {
@@ -406,37 +409,36 @@ export default function NodeInventoryPanel({
     );
 
   return (
-    <section className="node-inventory" aria-labelledby={`${panelId}-heading`}>
-      <div className="node-inventory-head">
-        <div className="node-inventory-heading">
-          <span className="node-inventory-icon">
-            <FileSearch size={21} aria-hidden="true" />
-          </span>
-          {/* 运行时名称与实例数量已由上方切换卡表达，这里只保留无障碍名称与操作入口 */}
-          <h2 id={`${panelId}-heading`} ref={heading} tabIndex={-1} className="visually-hidden">
-            Node.js 本机清单
-          </h2>
-        </div>
-        <div className="node-inventory-actions">
-          <button
-            className="btn node-inventory-button"
+    <section className="inventory-panel node-inventory" aria-labelledby={`${panelId}-heading`}>
+      <div className="inventory-head">
+        <h2 id={`${panelId}-heading`} ref={heading} tabIndex={-1} aria-label="Node.js 本机清单">
+          安装来源
+        </h2>
+        <div className="inventory-actions">
+          <Button
+            variant="default"
+            size="sm"
             disabled={!active || !ready || Boolean(planning) || foreignPlanning}
             onClick={() => openPlan({ installationId: null })}
           >
+            <ClipboardList size={14} aria-hidden="true" />
             预览 Node 计划
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
             type="button"
-            className="btn node-inventory-button"
             disabled={!active || !ready || Boolean(planning) || foreignPlanning}
             onClick={() => openPlan({ installationId: null, initialAction: "unbind" })}
           >
+            <Link2 size={14} aria-hidden="true" />
             管理 Node 绑定
-          </button>
+          </Button>
           {pending && (
-            <button
+            <Button
+              variant="secondary"
+              size="sm"
               type="button"
-              className="btn node-inventory-button"
               disabled={cancelling}
               onClick={() => {
                 // 丢弃本轮外部刷新请求；安装导航意图保留，等待用户显式重试。
@@ -446,11 +448,12 @@ export default function NodeInventoryPanel({
             >
               <X size={14} aria-hidden="true" />
               {cancelling ? "取消中…" : "取消刷新"}
-            </button>
+            </Button>
           )}
-          <button
+          <Button
+            variant="outline"
+            size="sm"
             type="button"
-            className="btn node-inventory-button"
             aria-label="刷新全部 Node.js 来源"
             disabled={!active || pending || Boolean(planning)}
             onClick={() => void refresh()}
@@ -458,17 +461,17 @@ export default function NodeInventoryPanel({
             <RefreshCw
               size={14}
               aria-hidden="true"
-              className={pending ? "node-inventory-spin" : undefined}
+              className={pending ? "state-spinning" : undefined}
             />
             刷新全部
-          </button>
+          </Button>
         </div>
       </div>
       {pendingInstall && installRequest?.requestId === pendingInstall.request.requestId && (
         <p role="status">
           安装计划请求等待最新清单与当前计划结束。
-          <button
-            className="btn"
+          <Button
+            variant="secondary"
             onClick={() => {
               const id = pendingInstall.request.requestId;
               handledInstalls.current.add(id);
@@ -477,14 +480,13 @@ export default function NodeInventoryPanel({
             }}
           >
             取消安装计划请求
-          </button>
+          </Button>
         </p>
       )}
 
-      <div className="node-inventory-content">
-        <p className="node-inventory-scope">只读发现 · 当前为 macOS 上的 Node.js 试点</p>
+      <div className="inventory-body">
         {pending && (
-          <p className="node-inventory-progress" role="status">
+          <p className="inventory-progress" role="status">
             {cancelling
               ? "正在取消刷新，等待本次读取结束…"
               : waiting
@@ -493,7 +495,7 @@ export default function NodeInventoryPanel({
           </p>
         )}
         {(error || failures.length > 0) && (
-          <div className="node-inventory-feedback" role="alert">
+          <div className="inventory-feedback" role="alert">
             <AlertTriangle size={16} aria-hidden="true" />
             <div>
               <strong>{error ? "本次清单查询未完成" : "部分来源未完成读取"}</strong>
@@ -516,7 +518,7 @@ export default function NodeInventoryPanel({
           </div>
         )}
 
-        <ul className="node-inventory-sources" aria-label="Node.js 来源状态">
+        <ul className="inventory-sources" aria-label="Node.js 来源状态">
           {PROVIDERS.map((provider) => {
             const report = reports.find((item) => item.providerId === provider.id);
             const count = installations.filter(
@@ -528,57 +530,55 @@ export default function NodeInventoryPanel({
             return (
               <li
                 key={provider.id}
-                className="node-inventory-source"
+                className="inventory-source"
                 aria-label={`${provider.name} 来源`}
               >
-                <div className="node-inventory-source-top">
+                <div className="inventory-source-head">
                   <h3 title={provider.description}>{provider.name}</h3>
                   <button
                     type="button"
-                    className="node-inventory-source-refresh"
+                    className="inventory-source-refresh"
                     aria-label={`${sourceReadSucceeded ? "刷新" : "重试"} ${provider.name} 来源`}
+                    title={`${sourceReadSucceeded ? "刷新" : "重试"} ${provider.name} 来源`}
                     disabled={!active || pending || Boolean(planning)}
                     onClick={() => void refresh(provider.id)}
                   >
-                    <RefreshCw size={12} aria-hidden="true" />
-                    {sourceReadSucceeded ? "刷新" : "重试"}
+                    <RefreshCw size={13} aria-hidden="true" />
                   </button>
                 </div>
                 <p
-                  className={`node-inventory-source-status${completeNodeCoverage(report) && !stale ? " node-inventory-source-ok" : ""}`}
+                  className={`inventory-source-status${completeNodeCoverage(report) && !stale ? " is-complete" : ""}`}
                   aria-describedby={report?.error ? `${panelId}-error-${provider.id}` : undefined}
                 >
-                  {reportStatus(report)}
+                  {!report && pending ? "读取中…" : reportStatus(report)}
                 </p>
-                <p className="node-inventory-source-count">
+                <p className="inventory-source-count">
                   {count > 0
                     ? `${count} 条来源记录`
                     : absent
                       ? "未发现 Node.js 记录"
                       : "安装情况未知"}
                 </p>
-                <div className="node-inventory-source-flags">
+                <div className="inventory-source-flags">
                   {report?.coverage.truncated && <span>结果已截断</span>}
                   {report && !report.coverage.complete && <span>扫描范围未完整</span>}
                   {stale && <span>上次结果 · 待刷新</span>}
                   {report?.status === "unsupported" && <span>此发现能力目前仅支持 macOS</span>}
                 </div>
-                <p className="node-inventory-time">
+                <p className="inventory-source-time">
                   {report ? (
                     <>
                       <span>读取于 </span>
                       <ReadTime timestamp={report.observedAt} />
                     </>
-                  ) : (
-                    "尚无读取时间"
-                  )}
+                  ) : null}
                 </p>
               </li>
             );
           })}
         </ul>
 
-        <div className="node-inventory-list-head">
+        <div className="inventory-list-head">
           <h3>
             安装记录 <span>{installations.length}</span>
           </h3>
@@ -590,7 +590,7 @@ export default function NodeInventoryPanel({
           )}
         </div>
         {installations.length > 0 ? (
-          <ul className="node-inventory-instances" aria-label="Node.js 安装实例">
+          <ul className="inventory-instances" aria-label="Node.js 安装实例">
             {installations.map((installation) => (
               <InstanceRow
                 key={installation.installationId}
@@ -618,7 +618,7 @@ export default function NodeInventoryPanel({
             ))}
           </ul>
         ) : (
-          <p className="node-inventory-empty">
+          <p className="inventory-empty">
             {pending
               ? "正在读取 Node.js 安装记录…"
               : complete
@@ -626,9 +626,8 @@ export default function NodeInventoryPanel({
                 : "尚无可展示的 Node.js 安装记录；部分来源情况未知，可按来源重试。"}
           </p>
         )}
-        <p className="node-inventory-footnote">
-          按来源保留文件证据，同版本的不同目录分别展示。版本探针只说明该文件可执行，不代表终端或项目正在使用它。PATH
-          文件观测与来源归属分别记录。
+        <p className="inventory-footnote">
+          同一版本按目录分别列出。验证通过只说明文件可执行，不代表终端或项目正在使用它。
         </p>
       </div>
       {planning && snapshot && (

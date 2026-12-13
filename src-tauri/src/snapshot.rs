@@ -33,6 +33,7 @@ pub struct SnapshotSummary {
     pub env_vars: usize,
     pub brew_packages: usize,
     pub runtime_machines: usize,
+    pub containers_skipped: bool,
     pub path: String,
 }
 
@@ -48,7 +49,11 @@ pub struct SnapshotPlan {
     pub warnings: Vec<String>,
 }
 
-pub fn export(path: &str, include_env: bool) -> Result<SnapshotSummary, AppError> {
+pub fn export(
+    path: &str,
+    include_env: bool,
+    containers: bool,
+) -> Result<SnapshotSummary, AppError> {
     let tools = mise::list_global_tools()?
         .into_iter()
         .filter(|t| !t.active_versions.is_empty())
@@ -87,7 +92,14 @@ pub fn export(path: &str, include_env: bool) -> Result<SnapshotSummary, AppError
         tools,
         global_env,
         brew,
-        runtimes: crate::runtimes::snapshot_runtimes(),
+        runtimes: if containers {
+            crate::runtimes::snapshot_runtimes()
+        } else {
+            crate::runtimes::SnapshotRuntimes {
+                skipped: true,
+                ..Default::default()
+            }
+        },
     };
     validate(&snapshot)?;
     let text = toml::to_string_pretty(&snapshot).map_err(|e| AppError::Parse(e.to_string()))?;
@@ -97,6 +109,7 @@ pub fn export(path: &str, include_env: bool) -> Result<SnapshotSummary, AppError
         env_vars: snapshot.global_env.len(),
         brew_packages: snapshot.brew.len(),
         runtime_machines: snapshot.runtimes.machines.len(),
+        containers_skipped: snapshot.runtimes.skipped,
         path: path.into(),
     })
 }
@@ -195,6 +208,9 @@ pub fn preview(path: &str) -> Result<SnapshotPlan, AppError> {
     }
     if !snapshot.brew.is_empty() {
         warnings.push("brew 软件仅生成 Brewfile，需另行执行 brew bundle".into());
+    }
+    if snapshot.runtimes.skipped {
+        warnings.push("导出时容器管理已停用，未采集引擎、机器和上下文。".into());
     }
     if !snapshot.runtimes.is_empty() {
         warnings.push(
@@ -376,6 +392,7 @@ mod tests {
                 kind: "cask".into(),
             }],
             runtimes: crate::runtimes::SnapshotRuntimes {
+                skipped: false,
                 engines: vec!["OrbStack".into()],
                 machines: vec![crate::runtimes::SnapshotMachine {
                     engine: "OrbStack".into(),
@@ -473,6 +490,21 @@ mod tests {
         assert!(verify_active(&snapshot, &tools).is_ok());
         tools[0].versions[1].installed = Some(false);
         assert!(verify_active(&snapshot, &tools).is_err());
+    }
+
+    #[test]
+    fn skipped_container_collection_survives_export_and_rejects_contradictory_data() {
+        let mut s = sample();
+        s.runtimes.skipped = true;
+        assert!(validate(&s).is_err());
+        s.runtimes = crate::runtimes::SnapshotRuntimes {
+            skipped: true,
+            ..Default::default()
+        };
+        let raw = toml::to_string(&s).unwrap();
+        let decoded = parse(&raw).unwrap();
+        assert!(decoded.runtimes.skipped);
+        assert!(decoded.runtimes.is_empty());
     }
 
     #[test]

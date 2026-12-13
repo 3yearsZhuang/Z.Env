@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { ProviderId, ProviderPackage } from "../api/inventory";
 import { errorMessage, operationCancel } from "../api";
 import {
@@ -16,6 +16,7 @@ import { operationPlanV2 } from "../api/operationPlanV2";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import "./OperationPlanDialog.css";
 import { Notice } from "./ui/notice";
+import { Button } from "./ui/button";
 
 interface Props {
   toolId?: "node" | "python";
@@ -25,6 +26,7 @@ interface Props {
   onFinished: () => void;
   initialAction?: "install" | "unbind" | "bind";
   initialBinding?: BindingOptions;
+  fixedProjectBinding?: { version: string; locator: string };
   initialBindingId?: string;
   initialProviderId?: ProviderId;
   initialPackageId?: string;
@@ -132,11 +134,13 @@ export default function OperationPlanDialog({
   onFinished,
   initialAction,
   initialBinding,
+  fixedProjectBinding,
   initialBindingId,
   initialProviderId,
   initialPackageId,
   openerElement,
 }: Props) {
+  const Details = fixedProjectBinding ? "details" : Fragment;
   const python = toolId === "python";
   const displayName = python ? "Python" : "Node.js";
   const packageName = python ? "python" : "node";
@@ -159,6 +163,11 @@ export default function OperationPlanDialog({
   const [executing, setExecuting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [clock, setClock] = useState(Date.now());
+  const expired = plan !== null && clock >= plan.expiresAt;
+  const previewHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (plan) previewHeading.current?.scrollIntoView?.({ block: "nearest" });
+  }, [plan]);
   useEffect(() => {
     if (python && action === "bind") {
       if (scope === "registration") setScope("project");
@@ -183,9 +192,10 @@ export default function OperationPlanDialog({
     };
   }, []);
   useEffect(() => {
+    if (!plan || expired || executing) return;
     const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [plan, expired, executing]);
   useEffect(() => {
     sequence.current += 1;
     previewing.current = false;
@@ -229,6 +239,18 @@ export default function OperationPlanDialog({
     setLoading(false);
     if (!inFlight.current) setPlan(null);
   }, [snapshotRequestId]);
+
+  // 项目页已选定实例和配置文件。只在打开时预览一次，过期或失败后由用户重试。
+  useEffect(() => {
+    if (!fixedProjectBinding) return;
+    let open = true;
+    queueMicrotask(() => {
+      if (open) void preview();
+    });
+    return () => {
+      open = false;
+    };
+  }, []);
 
   async function preview() {
     if (inFlight.current || previewing.current) return;
@@ -296,6 +318,18 @@ export default function OperationPlanDialog({
               next.target.locator !== null)) ||
           next.snapshotRequestId !== snapshotRequestId ||
           next.action !== intent.action ||
+          (fixedProjectBinding &&
+            (intent.action !== "bind" ||
+              !python ||
+              target.providerId !== "mise" ||
+              next.target.locator !== fixedProjectBinding.locator ||
+              (next.capability.canExecute &&
+                (next.configurationDiff?.length !== 1 ||
+                  next.configurationDiff[0].path !== projectPath ||
+                  !["tools.python", "tools.core:python"].includes(
+                    next.configurationDiff[0].field,
+                  ) ||
+                  next.configurationDiff[0].after !== fixedProjectBinding.version)))) ||
           (intent.action !== "install" &&
             intent.action !== "unbind" &&
             next.target.installationId !== intent.installationId) ||
@@ -385,7 +419,16 @@ export default function OperationPlanDialog({
       }
     }
   }
-  const expired = plan !== null && clock >= plan.expiresAt;
+  const validVersion = (python ? /^3\.(?:[89]|[1-9]\d)\.(?:0|[1-9]\d*)$/ : /^\d+\.\d+\.\d+$/).test(
+    version.trim(),
+  );
+  const invalidVersion = Boolean(version.trim()) && !validVersion;
+  const canPreview =
+    !loading &&
+    !executing &&
+    (action !== "install" || (provider === "brew" ? Boolean(packageId.trim()) : validVersion)) &&
+    (action !== "bind" || scope !== "project" || Boolean(projectPath.trim())) &&
+    (action !== "unbind" || (!bindingsLoading && Boolean(bindingId)));
   return (
     <Dialog
       open
@@ -410,286 +453,248 @@ export default function OperationPlanDialog({
           }
         }}
       >
-        <header>
+        <header className="dialog-head">
           <DialogTitle>{displayName} 操作计划</DialogTitle>
           <DialogDescription>
             {python
-              ? "重新验证只确认所选实例。mise、uv、pyenv 精确安装与 Homebrew core formula 安装/卸载按计划核验；mise 绑定可写入项目或全局选择，实际生效需另行核对。"
+              ? "预览后再执行。验证只针对所选实例，项目与终端使用的版本需另行核对。"
               : "先核对目标、配置差异与来源影响，再执行计划。失败或取消后的补偿单独记录。"}
           </DialogDescription>
         </header>
         <div className="operation-plan-scroll">
-          {installationId ? (
-            <label>
-              操作
-              <select
-                aria-label="计划操作"
-                value={action}
-                disabled={executing}
-                onChange={(e) => setAction(e.target.value as PlanAction)}
-              >
-                {ACTIONS.filter(
-                  (a) =>
-                    !python ||
-                    a.value === "verify" ||
-                    a.value === "uninstall" ||
-                    a.value === "bind" ||
-                    (a.value === "unbind" && Boolean(initialBindingId)),
-                ).map((a) => (
-                  <option key={a.value} value={a.value}>
-                    {a.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <label>
-              操作
-              <select
-                aria-label="计划操作"
-                value={action}
-                disabled={executing}
-                onChange={(e) => setAction(e.target.value as PlanAction)}
-              >
-                <option value="install">安装 {displayName}</option>
-                {!python && <option value="unbind">解除已有绑定</option>}
-              </select>
-            </label>
-          )}
-          {action === "unbind" && (
-            <>
-              {!python && (
+          <div className="operation-plan-fields">
+            {fixedProjectBinding ? (
+              <div className="operation-project-target">
+                <strong>绑定 Python {fixedProjectBinding.version} 到当前项目</strong>
+                <code>{projectPath}</code>
+                <small>将 Python 精确版本写入项目的 mise 配置，保留虚拟环境与全局设置。</small>
+              </div>
+            ) : installationId ? (
+              <label>
+                操作
+                <select
+                  aria-label="计划操作"
+                  value={action}
+                  disabled={executing}
+                  onChange={(e) => setAction(e.target.value as PlanAction)}
+                >
+                  {ACTIONS.filter(
+                    (a) =>
+                      !python ||
+                      a.value === "verify" ||
+                      a.value === "uninstall" ||
+                      a.value === "bind" ||
+                      (a.value === "unbind" && Boolean(initialBindingId)),
+                  ).map((a) => (
+                    <option key={a.value} value={a.value}>
+                      {a.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label>
+                操作
+                <select
+                  aria-label="计划操作"
+                  value={action}
+                  disabled={executing}
+                  onChange={(e) => setAction(e.target.value as PlanAction)}
+                >
+                  <option value="install">安装 {displayName}</option>
+                  {!python && <option value="unbind">解除已有绑定</option>}
+                </select>
+              </label>
+            )}
+            {action === "unbind" && (
+              <>
+                {!python && (
+                  <label>
+                    已有绑定
+                    <select
+                      aria-label="已有 Node 绑定"
+                      value={bindingId}
+                      disabled={executing || bindingsLoading}
+                      onChange={(e) => {
+                        setBindingId(e.target.value);
+                        sequence.current += 1;
+                        previewing.current = false;
+                        setLoading(false);
+                        setPlan(null);
+                        setError("");
+                        setMessage("");
+                      }}
+                    >
+                      {bindings.map((b) => (
+                        <option key={b.bindingId} value={b.bindingId}>
+                          {b.providerPackage.providerId} · {b.version} · {b.strategy} / {b.scope} ·{" "}
+                          {b.state === "bound" ? "已确认" : "中断或待确认"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {python && initialBindingId && (
+                  <p>将解除本应用写入的绑定并恢复原配置；外部修改会停止。</p>
+                )}
+                {!python &&
+                  (bindingsLoading ? (
+                    <p role="status">正在读取绑定记录…</p>
+                  ) : bindings.length === 0 ? (
+                    <p>没有可解除的 Node 绑定记录。</p>
+                  ) : (
+                    <p>
+                      原安装：
+                      <code>{bindings.find((b) => b.bindingId === bindingId)?.locator}</code>
+                    </p>
+                  ))}
+              </>
+            )}
+            {action === "bind" && !fixedProjectBinding && (
+              <>
                 <label>
-                  已有绑定
+                  绑定方式
                   <select
-                    aria-label="已有 Node 绑定"
-                    value={bindingId}
-                    disabled={executing || bindingsLoading}
+                    aria-label="绑定方式"
+                    value={strategy}
+                    disabled={executing}
                     onChange={(e) => {
-                      setBindingId(e.target.value);
-                      sequence.current += 1;
-                      previewing.current = false;
-                      setLoading(false);
-                      setPlan(null);
-                      setError("");
-                      setMessage("");
+                      const value = e.target.value as BindingStrategy;
+                      setStrategy(value);
+                      if (value === "projectPath") setScope("project");
                     }}
                   >
-                    {bindings.map((b) => (
-                      <option key={b.bindingId} value={b.bindingId}>
-                        {b.providerPackage.providerId} · {b.version} · {b.strategy} / {b.scope} ·{" "}
-                        {b.state === "bound" ? "已确认" : "中断或待确认"}
-                      </option>
-                    ))}
+                    <option value="direct">
+                      {python ? "直连 mise 精确实例" : "直连原生 mise / nvm 精确实例"}
+                    </option>
+                    {!python && <option value="managed">Homebrew 托管链接</option>}
+                    {!python && <option value="projectPath">仅项目 PATH</option>}
                   </select>
                 </label>
-              )}
-              {python && initialBindingId && (
-                <p>将解除本应用写入的绑定并恢复原配置；外部修改会停止。</p>
-              )}
-              {!python &&
-                (bindingsLoading ? (
-                  <p role="status">正在读取绑定记录…</p>
-                ) : bindings.length === 0 ? (
-                  <p>没有可解除的 Node 绑定记录。</p>
+                <label>
+                  作用范围
+                  <select
+                    aria-label="绑定作用范围"
+                    value={scope}
+                    disabled={executing || strategy === "projectPath"}
+                    onChange={(e) => setScope(e.target.value as BindingScope)}
+                  >
+                    {!python && <option value="registration">仅注册到 mise</option>}
+                    <option value="global">注册并写入全局选择</option>
+                    <option value="project">注册并写入项目选择</option>
+                  </select>
+                </label>
+                {scope === "project" && (
+                  <label>
+                    项目目录或配置文件
+                    <input
+                      aria-label="绑定项目路径"
+                      value={projectPath}
+                      disabled={executing}
+                      placeholder="项目绝对路径或 mise.toml"
+                      onChange={(e) => setProjectPath(e.target.value)}
+                    />
+                  </label>
+                )}
+                <small>
+                  注册、配置选择和受控验证需分别确认。不会修改 shell 配置或原安装所有权。
+                </small>
+              </>
+            )}
+            {action === "install" && (
+              <>
+                <label>
+                  安装来源
+                  <select
+                    aria-label="安装来源"
+                    value={provider}
+                    disabled={executing}
+                    onChange={(e) => {
+                      setProvider(e.target.value as ProviderId);
+                      setPackageId(packageName);
+                    }}
+                  >
+                    <option value="mise">mise</option>
+                    <option value="brew">Homebrew</option>
+                    {python && <option value="pyenv">pyenv</option>}
+                    {python && <option value="uv">uv</option>}
+                  </select>
+                </label>
+                {provider !== "brew" ? (
+                  <label>
+                    精确版本
+                    <input
+                      aria-label={`${python ? "Python" : "Node"} 精确版本`}
+                      placeholder={python ? "例如 3.13.15" : "例如 22.1.0"}
+                      value={version}
+                      aria-invalid={invalidVersion}
+                      aria-describedby={invalidVersion ? "plan-version-error" : undefined}
+                      disabled={executing}
+                      onChange={(e) => setVersion(e.target.value)}
+                    />
+                    {invalidVersion && (
+                      <small className="operation-plan-invalid" id="plan-version-error">
+                        {python
+                          ? "请输入 3.8 起的 Python 3 完整版本，如 3.13.15。"
+                          : "请输入完整版本号，如 22.1.0。"}
+                      </small>
+                    )}
+                  </label>
                 ) : (
-                  <p>
-                    原安装：<code>{bindings.find((b) => b.bindingId === bindingId)?.locator}</code>
-                  </p>
-                ))}
-            </>
+                  <label>
+                    原生 formula
+                    <input
+                      aria-label={`${displayName === "Node.js" ? "Node" : displayName} formula`}
+                      value={packageId}
+                      disabled={executing}
+                      onChange={(e) => setPackageId(e.target.value)}
+                    />
+                    <small>
+                      {python
+                        ? "例如 python@3.13。仅支持 core formula，不能保证精确补丁版。"
+                        : "例如 node 或 node@22。安装时由 formula 决定具体版本。"}
+                    </small>
+                  </label>
+                )}
+              </>
+            )}
+          </div>
+          {fixedProjectBinding && !plan && !error && !message && (
+            <p role="status">正在核对绑定目标…</p>
           )}
-          {action === "bind" && (
-            <>
-              <label>
-                绑定方式
-                <select
-                  aria-label="绑定方式"
-                  value={strategy}
-                  disabled={executing}
-                  onChange={(e) => {
-                    const value = e.target.value as BindingStrategy;
-                    setStrategy(value);
-                    if (value === "projectPath") setScope("project");
-                  }}
-                >
-                  <option value="direct">直连原生 mise / nvm 精确实例</option>
-                  {!python && <option value="managed">Homebrew 托管链接</option>}
-                  {!python && <option value="projectPath">仅项目 PATH</option>}
-                </select>
-              </label>
-              <label>
-                作用范围
-                <select
-                  aria-label="绑定作用范围"
-                  value={scope}
-                  disabled={executing || strategy === "projectPath"}
-                  onChange={(e) => setScope(e.target.value as BindingScope)}
-                >
-                  {!python && <option value="registration">仅注册到 mise</option>}
-                  <option value="global">注册并写入全局选择</option>
-                  <option value="project">注册并写入项目选择</option>
-                </select>
-              </label>
-              {scope === "project" && (
-                <label>
-                  项目目录或配置文件
-                  <input
-                    aria-label="绑定项目路径"
-                    value={projectPath}
-                    disabled={executing}
-                    placeholder="项目绝对路径或 mise.toml"
-                    onChange={(e) => setProjectPath(e.target.value)}
-                  />
-                </label>
-              )}
-              <small>注册、配置选择和受控验证分别确认；不会修改 shell 配置或原安装所有权。</small>
-            </>
+          {(!fixedProjectBinding || expired || (error && !plan)) && (
+            <div className="operation-plan-preview">
+              <Button
+                variant={plan && !expired ? "outline" : "default"}
+                disabled={!canPreview}
+                onClick={() => void preview()}
+              >
+                {loading ? "生成计划中…" : "生成预览"}
+              </Button>
+            </div>
           )}
-          {action === "install" && (
-            <>
-              <label>
-                安装来源
-                <select
-                  aria-label="安装来源"
-                  value={provider}
-                  disabled={executing}
-                  onChange={(e) => {
-                    setProvider(e.target.value as ProviderId);
-                    setPackageId(packageName);
-                  }}
-                >
-                  <option value="mise">mise</option>
-                  <option value="brew">Homebrew</option>
-                  {python && <option value="pyenv">pyenv</option>}
-                  {python && <option value="uv">uv</option>}
-                </select>
-              </label>
-              {provider !== "brew" ? (
-                <label>
-                  精确版本
-                  <input
-                    aria-label={`${python ? "Python" : "Node"} 精确版本`}
-                    placeholder={python ? "例如 3.13.15" : "例如 22.1.0"}
-                    value={version}
-                    disabled={executing}
-                    onChange={(e) => setVersion(e.target.value)}
-                  />
-                </label>
-              ) : (
-                <label>
-                  原生 formula
-                  <input
-                    aria-label={`${displayName === "Node.js" ? "Node" : displayName} formula`}
-                    value={packageId}
-                    disabled={executing}
-                    onChange={(e) => setPackageId(e.target.value)}
-                  />
-                  <small>
-                    {python
-                      ? "例如 python@3.13；仅预览 core formula，不能保证精确补丁版。"
-                      : "例如 node 或 node@22；安装执行时的公式版本，无法保证精确补丁版。"}
-                  </small>
-                </label>
-              )}
-            </>
-          )}
-          <button
-            className="btn"
-            disabled={
-              loading ||
-              executing ||
-              (action === "install" &&
-                provider !== "brew" &&
-                !(python ? /^3\.(?:[89]|[1-9]\d)\.(?:0|[1-9]\d*)$/ : /^\d+\.\d+\.\d+$/).test(
-                  version.trim(),
-                )) ||
-              (action === "bind" && scope === "project" && !projectPath.trim()) ||
-              (action === "unbind" && (bindingsLoading || !bindingId))
-            }
-            onClick={() => void preview()}
-          >
-            {loading ? "生成计划中…" : "生成预览"}
-          </button>
           {error && <Notice tone="error">{error}</Notice>}
           {message && <p role="status">{message}</p>}
           {plan && (
-            <section aria-label="后端操作计划">
+            <section className="operation-plan-result" aria-label="后端操作计划">
+              <h3 ref={previewHeading}>{fixedProjectBinding ? "项目配置差异" : "计划预览"}</h3>
               {plan.capability.reason && (
                 <p className="operation-plan-warning" role="status">
                   {plan.capability.reason}
                 </p>
               )}
-              <dl>
-                <div>
-                  <dt>目标来源与包</dt>
-                  <dd>
-                    {plan.target.providerPackage.providerId} ·{" "}
-                    <code>{plan.target.providerPackage.packageId}</code>
-                  </dd>
-                </div>
-                {plan.target.locator && (
-                  <div>
-                    <dt>目标目录</dt>
-                    <dd>
-                      <code>{plan.target.locator}</code>
-                    </dd>
-                  </div>
-                )}
-                <div>
-                  <dt>版本承诺</dt>
-                  <dd>{plan.versionPromise}</dd>
-                </div>
-                <div>
-                  <dt>配置影响</dt>
-                  <dd>{plan.configurationChange}</dd>
-                </div>
-                <div>
-                  <dt>配置原文指纹</dt>
-                  <dd>
-                    <code>{plan.configuration.path}</code>
-                    <br />
-                    {plan.configuration.exists ? (
-                      <code>SHA-256 {plan.configuration.sha256}</code>
-                    ) : (
-                      "文件尚不存在"
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt>权限</dt>
-                  <dd>{plan.permission}</dd>
-                </div>
-                <div>
-                  <dt>恢复边界</dt>
-                  <dd>{plan.rollback}</dd>
-                </div>
-                <div>
-                  <dt>有效期</dt>
-                  <dd>
-                    {expired
-                      ? "已过期，请重新生成预览"
-                      : `${Math.max(0, Math.ceil((plan.expiresAt - clock) / 1000))} 秒；清单、目标或配置变化也会使其失效`}
-                  </dd>
-                </div>
-              </dl>
-              {(plan.impact ?? []).length > 0 && (
-                <section aria-label="操作影响">
-                  <h3>操作影响</h3>
-                  <ul>
-                    {plan.impact.map((item, index) => (
-                      <li key={index}>{item}</li>
-                    ))}
-                  </ul>
-                </section>
-              )}
               {(plan.configurationDiff ?? []).length > 0 && (
                 <section aria-label="配置差异">
-                  <h3>配置差异</h3>
+                  {!fixedProjectBinding && <h3>配置差异</h3>}
                   {plan.configurationDiff!.map((diff, index) => (
                     <div key={index}>
                       <p>
-                        <code>{diff.path}</code> · <code>{diff.field}</code>
+                        {(!fixedProjectBinding || diff.path !== projectPath) && (
+                          <>
+                            <code>{diff.path}</code> ·{" "}
+                          </>
+                        )}
+                        <code>{diff.field}</code>
                       </p>
                       <p>
                         修改前：<code>{diff.before ?? "未声明"}</code>
@@ -701,48 +706,130 @@ export default function OperationPlanDialog({
                   ))}
                 </section>
               )}
-              <ol>
-                {plan.steps.map((step, index) => (
-                  <li key={index}>
-                    <strong>{step.title}</strong>
-                    {step.program && (
-                      <>
-                        <p>
-                          程序：<code>{step.program}</code>
-                        </p>
-                        <p>
-                          参数：<code>{JSON.stringify(step.argv)}</code>
-                        </p>
-                      </>
-                    )}
-                    <p>
-                      工作目录：<code>{step.cwd}</code>
-                    </p>
-                    <p>允许的环境键：{step.environmentKeys.join("、")}</p>
-                  </li>
-                ))}
-              </ol>
+              {(plan.impact ?? []).length > 0 && (
+                <section aria-label="操作影响">
+                  <h3>操作影响</h3>
+                  <ul>
+                    {plan.impact.map((item, index) => (
+                      <li key={index}>{item}</li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {fixedProjectBinding && expired && <p role="status">预览已过期，请重新生成。</p>}
+              <Details>
+                {fixedProjectBinding && <summary>来源、执行步骤与恢复范围</summary>}
+                <dl>
+                  <div>
+                    <dt>目标来源与包</dt>
+                    <dd>
+                      {plan.target.providerPackage.providerId} ·{" "}
+                      <code>{plan.target.providerPackage.packageId}</code>
+                    </dd>
+                  </div>
+                  {plan.target.locator && (
+                    <div>
+                      <dt>目标目录</dt>
+                      <dd>
+                        <code>{plan.target.locator}</code>
+                      </dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>版本范围</dt>
+                    <dd>{plan.versionPromise}</dd>
+                  </div>
+                  <div>
+                    <dt>配置影响</dt>
+                    <dd>{plan.configurationChange}</dd>
+                  </div>
+                  <div>
+                    <dt>
+                      {fixedProjectBinding && plan.configuration.path !== projectPath
+                        ? "全局配置指纹"
+                        : "配置原文指纹"}
+                    </dt>
+                    <dd>
+                      <code>{plan.configuration.path}</code>
+                      <br />
+                      {!plan.configuration.exists ? (
+                        "文件尚不存在"
+                      ) : plan.configuration.sha256 ? (
+                        <code>SHA-256 {plan.configuration.sha256}</code>
+                      ) : (
+                        "未提供指纹"
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>权限</dt>
+                    <dd>{plan.permission}</dd>
+                  </div>
+                  <div>
+                    <dt>恢复范围</dt>
+                    <dd>{plan.rollback}</dd>
+                  </div>
+                  <div>
+                    <dt>有效期</dt>
+                    <dd>
+                      {executing
+                        ? "已提交执行"
+                        : expired
+                          ? "已过期，请重新生成预览"
+                          : `${Math.max(0, Math.ceil((plan.expiresAt - clock) / 1000))} 秒。清单、目标或配置变化时需重新生成`}
+                    </dd>
+                  </div>
+                </dl>
+                {plan.steps.length > 0 && <h3>执行步骤</h3>}
+                <ol>
+                  {plan.steps.map((step, index) => (
+                    <li key={index}>
+                      <strong>{step.title}</strong>
+                      {step.program && (
+                        <>
+                          <p>
+                            程序：<code>{step.program}</code>
+                          </p>
+                          <p>
+                            参数：<code>{JSON.stringify(step.argv)}</code>
+                          </p>
+                        </>
+                      )}
+                      <p>
+                        工作目录：<code>{step.cwd}</code>
+                      </p>
+                      <p>允许的环境键：{step.environmentKeys.join("、")}</p>
+                    </li>
+                  ))}
+                </ol>
+              </Details>
               {plan.capability.canExecute &&
                 !expired &&
                 (executing || plan.snapshotRequestId === snapshotRequestId) && (
-                  <button className="btn" disabled={executing} onClick={() => void execute()}>
+                  <Button
+                    variant={plan.action === "uninstall" ? "danger" : "default"}
+                    disabled={executing}
+                    onClick={() => void execute()}
+                  >
                     {executing ? "执行中…" : EXECUTE_LABELS[plan.action]}
-                  </button>
+                  </Button>
                 )}
-              {!plan.capability.canExecute && <p>此计划当前不能执行；现有管理入口继续保留。</p>}
+              {!plan.capability.canExecute && (!fixedProjectBinding || !plan.capability.reason) && (
+                <p>此计划仅供预览，无法执行。</p>
+              )}
             </section>
           )}
-          {executing && (
-            <button className="btn" disabled={cancelling} onClick={() => void cancel()}>
-              {cancelling ? "等待取消完成…" : "请求取消"}
-            </button>
-          )}
         </div>
-        <footer>
-          <button className="btn-ghost" onClick={onClose}>
+        <footer className="dialog-foot">
+          {executing && <span>关闭后任务继续，可从任务面板查看与取消。</span>}
+          {executing && (
+            <Button variant="secondary" disabled={cancelling} onClick={() => void cancel()}>
+              {cancelling ? "等待取消完成…" : "请求取消"}
+            </Button>
+          )}
+          <Button variant="outline" onClick={onClose}>
             关闭
-          </button>
-          {executing && <span>关闭后任务继续，可从全局任务面板查看与取消。</span>}
+          </Button>
         </footer>
       </DialogContent>
     </Dialog>

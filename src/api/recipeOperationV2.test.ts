@@ -80,3 +80,46 @@ describe("配方 v2 共享契约", () => {
     expect(() => readRecipePlanV2(plan)).toThrow("计划");
   });
 });
+
+it("配方复用支持真实清单的长度编码，严格区分工具、版本、目录和短请求 ID", async () => {
+  const { installations } = (await import("../../fixtures/python-inventory/contract-v1.json"))
+    .default;
+  const item = installations[0];
+  expect(item.installationId.length).toBeGreaterThan(128);
+  const request = structuredClone(contract.requests.pythonReuse);
+  request.request.items[0].version = item.version!;
+  request.request.items[0].selection.installationId = item.installationId;
+  expect(readRecipeRequestV2(request)).toBe(request);
+  request.request.items[0].snapshotRequestId = item.installationId;
+  expect(() => readRecipeRequestV2(request)).toThrow();
+  const plan = structuredClone(contract.plans.mixed);
+  const target = plan.plan.items[1].target;
+  const locator = "/tmp/中文:路径;python";
+  const identity =
+    "installation:v1:6:python;4:mise;6:python;7:runtime;5:macos;" +
+    new TextEncoder().encode(locator).length +
+    ":" +
+    locator +
+    ";-;-;7:3.13.15;5:arm64;";
+  target.installationId = identity;
+  target.locator = locator;
+  expect(readRecipePlanV2(plan)).toBe(plan);
+  target.locator = "/different";
+  expect(() => readRecipePlanV2(plan)).toThrow();
+  target.locator = locator;
+  for (const bad of [
+    identity.replace("4:mise", "5:pyenv"),
+    identity.replace("3.13.15", "3.13.14"),
+    identity.replace("6:python", "4:node"),
+    identity.replace("6:python", "06:python"),
+    identity.replace("中文", "中"),
+    identity.replace("5:macos", "5:linux"),
+    identity.replace("arm64", "a\nm64"),
+    identity + ";",
+    identity + "x".repeat(16384),
+    identity.slice(0, -1),
+  ]) {
+    target.installationId = bad;
+    expect(() => readRecipePlanV2(plan)).toThrow();
+  }
+});

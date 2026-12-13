@@ -157,3 +157,56 @@ it("拒绝未来版本、跨作用域和缺失字段的 Python 绑定", () => {
     expect(() => validatePythonBindings(value)).toThrow();
   }
 });
+
+it("真实 Python 清单实例也能进入项目候选与绑定列表，路径或版本不一致时拒绝", async () => {
+  const { installations } = (await import("../../fixtures/python-inventory/contract-v1.json"))
+    .default;
+  const value = report();
+  const instance = installations[0];
+  const { installationId, locator, version } = instance;
+  Object.assign(value.candidates[0], { installationId, locator, version });
+  expect(validatePythonProject(value)).toBe(value);
+  const record = {
+    installationId,
+    locator,
+    version,
+    bindingId: "binding-1",
+    configPath: "/project/mise.toml",
+    scope: "project",
+    state: "bound",
+  };
+  expect(validatePythonBindings([record])).toEqual([record]);
+  expect(() => validatePythonBindings([{ ...record, locator: "/other" }])).toThrow();
+  value.candidates[0].version = "3.10.8";
+  expect(() => validatePythonProject(value)).toThrow();
+});
+
+it("虚拟环境只接受明确状态、完整的基础解释器和可识别的来源", () => {
+  const linked = {
+    state: "linked",
+    providerId: "mise",
+    baseExecutable: "/work/bin/python3",
+    version: "3.12.13",
+    requirementMatch: "satisfied",
+  };
+  for (const env of [
+    linked,
+    { state: "absent" },
+    ...["mismatch", "broken", "unknown"].map((state) => ({ state, reason: "核对失败" })),
+  ])
+    expect(
+      validatePythonProject({ ...report(), virtualEnvironment: env }).virtualEnvironment,
+    ).toEqual(env);
+  for (const env of [
+    null,
+    { state: "broken" },
+    { state: "active" },
+    { ...linked, version: "3.12" },
+    { ...linked, providerId: "path" },
+    { ...linked, baseExecutable: null },
+    { ...linked, requirementMatch: "ok" },
+  ])
+    expect(() => validatePythonProject({ ...report(), virtualEnvironment: env })).toThrow(
+      /虚拟环境/,
+    );
+});

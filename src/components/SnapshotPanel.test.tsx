@@ -9,6 +9,7 @@ import {
   type SnapshotPlan,
 } from "../api";
 import SnapshotPanel from "./SnapshotPanel";
+import { allModules, Modules } from "../lib/modules";
 import { confirmWrite } from "../lib/confirm";
 
 vi.mock("../lib/confirm", () => ({ confirmWrite: vi.fn() }));
@@ -79,6 +80,50 @@ describe("SnapshotPanel", () => {
       expect(snapshotExport).toHaveBeenCalledWith("/tmp/zenv-snapshot.toml", true),
     );
     expect(await screen.findByText(/mise 工具 3 个 · 全局 env 1 个 · brew 软件 2 个/)).toBeTruthy();
+  });
+
+  it("停用容器时导出明确显示未采集，而非零台机器；重新启用后显示实际数量", async () => {
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const path = "/tmp/zenv-snapshot.toml";
+    vi.mocked(save).mockResolvedValue(path);
+    const summary = { path, tools: 1, envVars: 0, brewPackages: 2 };
+    vi.mocked(snapshotExport)
+      .mockResolvedValueOnce({ ...summary, containersSkipped: true, runtimeMachines: 0 })
+      .mockResolvedValueOnce({ ...summary, containersSkipped: false, runtimeMachines: 1 });
+    const panel = (containers: boolean) => (
+      <Modules.Provider value={{ enabled: { ...allModules, containers } }}>
+        <SnapshotPanel />
+      </Modules.Provider>
+    );
+    const { rerender } = render(panel(false));
+    expect(screen.getByText(/导出时跳过容器信息/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "导出快照" }));
+    expect(await screen.findByText(/未采集容器信息/)).toBeTruthy();
+    expect(screen.queryByText(/Linux 机器/)).toBeNull();
+    expect(snapshotExport).toHaveBeenCalledWith(path, false);
+    rerender(panel(true));
+    expect(screen.queryByText(/导出时跳过容器信息/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "导出快照" }));
+    expect(await screen.findByText(/Linux 机器 1 台（仅记录）/)).toBeTruthy();
+    expect(screen.queryByText(/未采集容器信息/)).toBeNull();
+  });
+
+  it("恢复停用容器时导出的快照，确认框保留未采集提示，不臆造机器", async () => {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    vi.mocked(open).mockResolvedValue("/tmp/snap.toml");
+    vi.mocked(snapshotPreview).mockResolvedValueOnce({
+      ...plan,
+      runtimes: { skipped: true },
+      warnings: ["导出时容器管理已停用，未采集引擎、机器和上下文。"],
+    });
+    vi.mocked(confirmWrite).mockResolvedValue(false);
+    render(<SnapshotPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "从快照重建" }));
+    await waitFor(() => expect(confirmWrite).toHaveBeenCalledOnce());
+    const message = vi.mocked(confirmWrite).mock.calls[0][0];
+    expect(message).toContain("未采集引擎、机器和上下文");
+    expect(message).not.toContain("容器运行时（仅记录，不会恢复）");
+    expect(snapshotRestore).not.toHaveBeenCalled();
   });
 
   it("导出取消时不调用后端", async () => {

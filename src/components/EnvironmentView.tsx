@@ -1,8 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import {
   detectSystemVersions,
   detectToolSources,
   envCenterList,
+  envCenterConflictCount,
   errorMessage,
   listTools,
   managedAdopt,
@@ -13,6 +14,8 @@ import {
   ToolInfo,
   type EnvCenterSnapshot,
 } from "../api";
+import { Check, ChevronDown, Layers, Plus, RefreshCw, Download } from "lucide-react";
+import { confirmWrite } from "../lib/confirm";
 import InstallDialog from "./InstallDialog";
 import { readEnvInfo } from "../lib/envInfo";
 import DoctorPanel from "./DoctorPanel";
@@ -28,12 +31,16 @@ import type {
 } from "../lib/inventoryNavigation";
 const PythonInventoryPanel = lazy(() => import("./PythonInventoryPanel"));
 const SoftwareView = lazy(() => import("./SoftwareView"));
-import type { Navigate } from "../lib/nav";
+import { pageOf, type Navigate, type ToolRequest } from "../lib/nav";
 import { useMachineInstall } from "../lib/useMachineInstall";
 import { KNOWN_RUNTIMES, TOOL_ICON_PATHS } from "../data/catalog";
 import "./EnvironmentView.css";
 import { Notice } from "./ui/notice";
 import { StateBlock } from "./ui/state-block";
+import { Button } from "./ui/button";
+import { PageHeader } from "./ui/page-header";
+import { pageTitle } from "./Navigation";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
 
 /** 工具徽标：先走显式映射，再按 /tools/{name}.svg 通用查找，都没有则回退名称缩写 */
 function ToolBadge({ name }: { name: string }) {
@@ -66,10 +73,10 @@ function adoptable(s: ToolSource): boolean {
 }
 
 interface Props {
+  toolRequest?: ToolRequest;
   active?: boolean;
-  nodeDetailsRequest?: number;
+  onConflictCount?: (count: number) => void;
   inventoryChange?: number;
-  compatibilityRequest?: number;
   /** 切到别的 tab（预设区块里给出「装到某个项目」的出口） */
   onNavigate?: Navigate;
 }
@@ -83,15 +90,12 @@ function runtimeSummary(read: CatalogReadState): string {
   return count > 0 ? `${count} 个安装实例` : "未发现安装实例";
 }
 
-/** 环境页顶部三个区块的顺序（tablist 键盘导航按此环绕） */
-const PANE_ORDER = ["runtime", "vars", "preset"] as const;
-
 export default function EnvironmentView({
   onNavigate,
+  toolRequest,
   active = true,
-  nodeDetailsRequest = 0,
+  onConflictCount,
   inventoryChange = 0,
-  compatibilityRequest = 0,
 }: Props) {
   const [catalogRead, setCatalogRead] = useState<CatalogReadState>({
     snapshot: null,
@@ -103,11 +107,15 @@ export default function EnvironmentView({
     loading: false,
     error: null,
   });
-  const [detailTool, setDetailTool] = useState<"node" | "python">("node");
+  const target = toolRequest?.pane ?? "runtime";
+  const pane = pageOf(target);
+  const [detailTool, setDetailTool] = useState<"node" | "python" | "managed">(
+    target === "python" || target === "managed" ? target : "node",
+  );
+  const [softwareVisited, setSoftwareVisited] = useState(pane === "software");
+  const [doctorVisited, setDoctorVisited] = useState(pane === "doctor");
   const [pythonVisited, setPythonVisited] = useState(false);
   const [pythonFocus, setPythonFocus] = useState(0);
-  const [healthOpen, setHealthOpen] = useState(false);
-  const [compatibilityVisited, setCompatibilityVisited] = useState(false);
   const [catalogNodeFocus, setCatalogNodeFocus] = useState(0);
   const installSequence = useRef(0);
   const dialogSequence = useRef(0);
@@ -116,15 +124,14 @@ export default function EnvironmentView({
   const [pendingInstall, setPendingInstall] = useState<
     (InventoryInstallRequest & { toolId: InventoryTool }) | null
   >(null);
-  const consumedCompatibility = useRef(0);
+  const consumedToolIntent = useRef<number | null>(null);
   const [tools, setTools] = useState<ToolInfo[]>([]);
   const [sources, setSources] = useState<ToolSource[]>([]);
   const [systemSources, setSystemSources] = useState<ToolSource[]>([]);
   const [loading, setLoading] = useState(false);
-  const [managedExpanded, setManagedExpanded] = useState(false);
+  const managedExpanded = detailTool === "managed";
   const [inventoryRevision, setInventoryRevision] = useState(0);
   const refreshGeneration = useRef(0);
-  const consumedNodeIntent = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -132,42 +139,39 @@ export default function EnvironmentView({
   const [installFor, setInstallFor] = useState<ToolInfo | null>(null);
   // 全局环境变量快照：供环境变量区块使用；快照重建会改写 [env]，需重新加载
   const [envSnap, setEnvSnap] = useState<EnvCenterSnapshot | null>(null);
-  // 顶部区块切换：三块常驻挂载、按需显隐，避免切换时丢掉进行中的安装日志与流式进度
-  const [pane, setPane] = useState<"runtime" | "vars" | "preset">("runtime");
-  useEffect(() => {
-    if (active && nodeDetailsRequest > consumedNodeIntent.current) {
-      consumedNodeIntent.current = nodeDetailsRequest;
-      setPane("runtime");
-      setDetailTool("node");
+  const showInventory = useCallback(
+    (toolId: InventoryTool, focus = true) => {
       setPendingInstall(null);
-    }
-  }, [active, nodeDetailsRequest]);
+      if (pane === "software") onNavigate?.("runtime");
+      setDetailTool(toolId);
+      if (toolId === "python") {
+        setPythonVisited(true);
+        if (focus) setPythonFocus((value) => value + 1);
+      } else if (focus) {
+        setCatalogNodeFocus((value) => value + 1);
+      }
+    },
+    [pane, onNavigate],
+  );
+
+  // 菜单与搜索共享目的地。新请求才改变清单选择，离开页面时保留各工具会话。
   useEffect(() => {
-    if (active && compatibilityRequest > consumedCompatibility.current) {
-      consumedCompatibility.current = compatibilityRequest;
-      setPane("runtime");
-      setManagedExpanded(true);
-      setCompatibilityVisited(true);
-    }
-  }, [active, compatibilityRequest]);
-  const showInventory = useCallback((toolId: InventoryTool) => {
-    setPendingInstall(null);
-    setPane("runtime");
-    setDetailTool(toolId);
-    if (toolId === "python") {
-      setPythonVisited(true);
-      setPythonFocus((value) => value + 1);
-    } else {
-      setCatalogNodeFocus((value) => value + 1);
-    }
-  }, []);
+    if (!active || !toolRequest || consumedToolIntent.current === toolRequest.id) return;
+    consumedToolIntent.current = toolRequest.id;
+    if (target === "node" || target === "python") showInventory(target, false);
+    if (target === "managed") setDetailTool("managed");
+    if (target === "software") setSoftwareVisited(true);
+    if (target === "doctor") setDoctorVisited(true);
+    if (target !== "runtime") setPendingInstall(null);
+  }, [active, target, toolRequest, showInventory]);
+
   const previewInstall = useCallback(
     (target: InventoryInstallTarget, openerElement?: HTMLElement) => {
       const opener =
         openerElement ??
         (document.activeElement instanceof HTMLElement ? document.activeElement : null);
       setPendingInstall({ ...target, requestId: ++installSequence.current, opener });
-      setPane("runtime");
+      if (pane === "software") onNavigate?.("runtime");
       setDetailTool(target.toolId);
       if (target.toolId === "python") {
         setPythonVisited(true);
@@ -176,7 +180,7 @@ export default function EnvironmentView({
         setCatalogNodeFocus((value) => value + 1);
       }
     },
-    [],
+    [pane, onNavigate],
   );
   const installRequestHandled = useCallback((requestId: number) => {
     setPendingInstall((current) => (current?.requestId === requestId ? null : current));
@@ -199,32 +203,42 @@ export default function EnvironmentView({
   const machineInstall = useMachineInstall();
   // 快照重建占用安装通道中（由 SnapshotPanel 上报）
   const [restoreBusy, setRestoreBusy] = useState(false);
-  // tablist roving tabindex：只有激活 tab 在 Tab 序列里，方向键/Home/End 切换并移动焦点
-  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-
-  function onTabKeyDown(
-    e: React.KeyboardEvent<HTMLButtonElement>,
-    key: (typeof PANE_ORDER)[number],
-  ) {
-    const idx = PANE_ORDER.indexOf(key);
-    let next: (typeof PANE_ORDER)[number] | undefined;
-    if (e.key === "ArrowRight" || e.key === "ArrowDown")
-      next = PANE_ORDER[(idx + 1) % PANE_ORDER.length];
-    else if (e.key === "ArrowLeft" || e.key === "ArrowUp")
-      next = PANE_ORDER[(idx + PANE_ORDER.length - 1) % PANE_ORDER.length];
-    else if (e.key === "Home") next = PANE_ORDER[0];
-    else if (e.key === "End") next = PANE_ORDER[PANE_ORDER.length - 1];
-    if (!next) return;
-    e.preventDefault();
-    setPane(next);
-    tabRefs.current[next]?.focus();
-  }
-
-  const loadEnvSnap = useCallback(() => {
-    envCenterList()
-      .then(setEnvSnap)
-      .catch((e) => setError(errorMessage(e)));
-  }, []);
+  const [envError, setEnvError] = useState("");
+  const [envPending, setEnvPending] = useState(false);
+  // 重建或保存可能在切页后才完成，由当前页面决定重新读取详情还是只更新冲突数。
+  const [envRevision, reloadEnv] = useReducer((value: number) => value + 1, 0);
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    const details = pane === "env";
+    async function readEnv() {
+      setEnvPending(details);
+      setEnvError("");
+      try {
+        if (!details) {
+          const count = await envCenterConflictCount();
+          if (!cancelled) onConflictCount?.(count);
+          return;
+        }
+        const snapshot = await envCenterList();
+        if (!cancelled) {
+          setEnvSnap(snapshot);
+          onConflictCount?.(snapshot.conflicts.length);
+        }
+      } catch (e) {
+        if (!cancelled) {
+          onConflictCount?.(0);
+          setEnvError(errorMessage(e));
+        }
+      } finally {
+        if (!cancelled) setEnvPending(false);
+      }
+    }
+    void readEnv();
+    return () => {
+      cancelled = true;
+    };
+  }, [active, pane, envRevision, onConflictCount]);
 
   const refresh = useCallback(async () => {
     const generation = ++refreshGeneration.current;
@@ -295,10 +309,6 @@ export default function EnvironmentView({
     };
   }, [refresh, active, pane, managedExpanded]);
 
-  useEffect(() => {
-    if (active) void loadEnvSnap();
-  }, [loadEnvSnap, active]);
-
   async function handleActivate(tool: string, version: string, global: boolean) {
     setBusy(`${tool}@${version}`);
     setNotice(null);
@@ -318,6 +328,13 @@ export default function EnvironmentView({
     setBusy(`${tool}@${version}`);
     setNotice(null);
     try {
+      if (
+        !(await confirmWrite(`将从 mise 卸载 ${tool}@${version}，依赖此版本的项目可能无法启动。`, {
+          title: "卸载版本",
+          okLabel: "卸载",
+        }))
+      )
+        return;
       await uninstallVersion(tool, version);
       setInventoryRevision((revision) => revision + 1);
       setNotice("卸载完成");
@@ -329,14 +346,18 @@ export default function EnvironmentView({
     }
   }
 
-  // "卸载"二次确认：保存待删除键
-  const [confirmUninstall, setConfirmUninstall] = useState<string | null>(null);
-
   /** 一键接管：外部渠道（nvm/pyenv/asdf/brew 等）版本直接接入 mise，后端自动选策略并校验回滚 */
   async function handleAdopt(s: ToolSource) {
     setBusy(`${s.tool}@${s.version}`);
     setNotice(null);
     try {
+      if (
+        !(await confirmWrite(
+          `将 ${s.manager} 的 ${s.tool}@${s.version} 接入 mise。\n来源目录 ${s.path}`,
+          { title: "接管版本", okLabel: "接管" },
+        ))
+      )
+        return;
       await managedAdopt(s.tool, s.version, s.manager, s.path);
       setInventoryRevision((revision) => revision + 1);
       setNotice(
@@ -352,16 +373,18 @@ export default function EnvironmentView({
 
   /** 原生卸载其他渠道（brew/系统包管理器）安装的环境 */
   async function uninstallExternal(tool: string, s: ToolSource) {
-    const key = `${s.manager}::${tool}::${s.version}`;
-    if (confirmUninstall !== key) {
-      setConfirmUninstall(key); // 第一次点击进入确认态
-      return;
-    }
-    setConfirmUninstall(null);
     setBusy(`${tool}@${s.version}`);
     setNotice(null);
     try {
-      await uninstallSystemPackage(s.manager, s.packageId ?? s.tool);
+      const packageId = s.packageId ?? s.tool;
+      if (
+        !(await confirmWrite(
+          `将通过 ${s.manager} 卸载整个软件包 ${packageId}，依赖此软件包的项目可能无法启动。`,
+          { title: "卸载软件包", okLabel: "卸载" },
+        ))
+      )
+        return;
+      await uninstallSystemPackage(s.manager, packageId);
       setInventoryRevision((revision) => revision + 1);
       setNotice(`已卸载 ${tool}（${s.manager}）`);
       await refresh();
@@ -392,84 +415,73 @@ export default function EnvironmentView({
   });
 
   return (
-    <div className="view">
-      <div className="view-head">
-        <div>
-          <div className="view-eyebrow">TOOLCHAIN</div>
-          <h1>本机工具</h1>
-          <p className="view-sub">先看实机装了什么，再核对来源与能否生效——装好不等于已生效。</p>
-        </div>
-      </div>
+    <div className="view tools-view">
+      <PageHeader
+        title={pageTitle(pane)}
+        description={
+          pane === "doctor"
+            ? "检查 mise、Shell、PATH 与容器环境。修复前请先核对检查结果。"
+            : undefined
+        }
+        actions={
+          pane === "runtime" ? (
+            <Button variant="outline" size="sm" onClick={() => onNavigate?.("software")}>
+              <Download size={15} />
+              安装软件
+            </Button>
+          ) : undefined
+        }
+      />
 
-      {/* 顶部切换：三个区块互斥显示，切换时互不干扰 */}
-      <div className="tab-bar" role="tablist" aria-label="环境页区块">
-        {(
-          [
-            ["runtime", "安装实例"],
-            ["vars", "全局变量"],
-            ["preset", "预设与快照"],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            ref={(el) => {
-              tabRefs.current[key] = el;
-            }}
-            className={`tab-btn${pane === key ? " active" : ""}`}
-            role="tab"
-            id={`env-tab-${key}`}
-            aria-selected={pane === key}
-            aria-controls={`env-pane-${key}`}
-            tabIndex={pane === key ? 0 : -1}
-            onKeyDown={(e) => onTabKeyDown(e, key)}
-            onClick={() => setPane(key)}
-          >
-            {label}
-            {key === "vars" && (envSnap?.conflicts.length ?? 0) > 0 && (
-              <span
-                className="tab-badge"
-                aria-label={`${envSnap?.conflicts.length} 个环境变量冲突`}
-              >
-                {envSnap?.conflicts.length}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-
-      {/* 运行时：摘要 + 环境健康 + 已装清单。三块都常驻挂载、按需显隐——
-          条件渲染会在切换时卸载组件，进行中的预设安装日志与流式进度会一起丢掉 */}
-      <div
-        role="tabpanel"
-        id="env-pane-runtime"
-        aria-labelledby="env-tab-runtime"
-        style={{ display: pane === "runtime" ? undefined : "none" }}
-      >
+      <div className="tools-pane" hidden={pane !== "runtime"}>
         {/* 实例优先：先用工具切换器选择运行时，再看下方实机清单 */}
         <div className="runtime-switch" role="group" aria-label="选择运行时清单">
+          {(["node", "python"] as const).map((tool) => (
+            <button
+              key={tool}
+              className="runtime-switch-btn"
+              data-runtime-switch={tool}
+              aria-pressed={detailTool === tool}
+              onClick={() => showInventory(tool, false)}
+            >
+              <img
+                width={24}
+                height={24}
+                alt=""
+                src={tool === "node" ? "/tools/nodejs.svg" : "/tools/python.svg"}
+              />
+              <span className="runtime-switch-name">{tool === "node" ? "Node.js" : "Python"}</span>
+              <span className="runtime-switch-meta">
+                {runtimeSummary(tool === "node" ? catalogRead : pythonRead)}
+              </span>
+              {detailTool === tool && <Check size={16} aria-hidden="true" />}
+            </button>
+          ))}
           <button
-            className={`runtime-switch-btn ${detailTool === "node" ? "active" : ""}`}
-            data-runtime-switch="node"
-            aria-pressed={detailTool === "node"}
-            onClick={() => showInventory("node")}
+            className="runtime-switch-btn"
+            type="button"
+            aria-pressed={managedExpanded}
+            onClick={() => {
+              setPendingInstall(null);
+              setDetailTool("managed");
+            }}
           >
-            <span className="runtime-switch-name">Node.js</span>
-            <span className="runtime-switch-meta">{runtimeSummary(catalogRead)}</span>
-          </button>
-          <button
-            className={`runtime-switch-btn ${detailTool === "python" ? "active" : ""}`}
-            data-runtime-switch="python"
-            aria-pressed={detailTool === "python"}
-            onClick={() => showInventory("python")}
-          >
-            <span className="runtime-switch-name">Python</span>
-            <span className="runtime-switch-meta">{runtimeSummary(pythonRead)}</span>
+            <Layers size={20} className="runtime-switch-icon" aria-hidden="true" />
+            <span className="runtime-switch-name">切换与接管</span>
+            <span className="runtime-switch-meta">
+              {loading && managedExpanded
+                ? "读取中…"
+                : cards.length
+                  ? cards.length + " 个运行时"
+                  : "mise 与外部来源"}
+            </span>
+            {managedExpanded && <Check size={16} aria-hidden="true" />}
           </button>
         </div>
         <div hidden={detailTool !== "node"}>
           <NodeInventoryPanel
             active={active && pane === "runtime" && detailTool === "node"}
-            focusRequest={nodeDetailsRequest + catalogNodeFocus}
+            focusRequest={catalogNodeFocus}
             onReadState={setCatalogRead}
             refreshRequest={inventoryRevision + inventoryChange}
             installRequest={pendingInstall?.toolId === "node" ? pendingInstall : undefined}
@@ -496,43 +508,7 @@ export default function EnvironmentView({
             </Suspense>
           </div>
         )}
-        {/* 装好 ≠ 生效：健康巡检放在实例清单正下方，不再埋进旧版折叠区 */}
-        <details
-          className="runtime-management runtime-health"
-          open={healthOpen}
-          onToggle={(event) => setHealthOpen(event.currentTarget.open)}
-        >
-          <summary>环境健康巡检 · 装好不等于生效</summary>
-          <p className="runtime-management-note">
-            mise 可用性、shell 接入、PATH 重复与托管接入在这里一并检查；可修复项可就地处理。
-          </p>
-          {healthOpen && (
-            <DoctorPanel
-              onFixed={() => {
-                setInventoryRevision((revision) => revision + 1);
-                void refresh();
-              }}
-            />
-          )}
-        </details>
-        <details
-          className="runtime-management"
-          open={managedExpanded}
-          onToggle={(event) => {
-            setManagedExpanded(event.currentTarget.open);
-            // 访问过就常驻挂载：收起折叠区不应丢掉渠道会话与进行中的流式进度
-            if (event.currentTarget.open) setCompatibilityVisited(true);
-          }}
-        >
-          <summary>
-            其他工具与旧版渠道
-            {cards.length > 0 ? `（${cards.length} 个运行时）` : ""}
-          </summary>
-          <p className="runtime-management-note">
-            尚未接入统一来源与计划的旧入口：这里保留其他运行时的版本管理与系统软件渠道； Node/Python
-            的实机状态以上方清单为准。
-          </p>
-
+        <section className="runtime-management" hidden={!managedExpanded} aria-label="版本管理">
           {error && (
             <Notice tone="error" onDismiss={() => setError(null)}>
               {error}
@@ -544,11 +520,17 @@ export default function EnvironmentView({
             </Notice>
           )}
 
-          <h3 className="runtime-subsection">其他运行时与版本管理</h3>
           <div className="runtime-management-toolbar">
-            <button className="btn-ghost" disabled={loading} onClick={() => void refresh()}>
-              {loading ? "读取旧版数据中…" : "刷新旧版数据"}
-            </button>
+            <h3 className="runtime-subsection">已安装的运行时</h3>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={loading || !!busy}
+              onClick={() => void refresh()}
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              {loading ? "读取中…" : "刷新运行时"}
+            </Button>
           </div>
           {loading && cards.length === 0 ? (
             <StateBlock size="md">正在读取环境…</StateBlock>
@@ -556,7 +538,7 @@ export default function EnvironmentView({
             <StateBlock size="md">
               {error
                 ? "读取未完成，安装情况未知。可重试读取管理列表。"
-                : "未从这些管理入口发现运行时记录。可在下方「系统软件与兼容渠道」核对其他来源。"}
+                : "没有发现已安装的运行时。可从「软件安装」选择工具和渠道。"}
             </StateBlock>
           ) : (
             <div className="tool-grid">
@@ -573,10 +555,10 @@ export default function EnvironmentView({
                 const quickAdopt = !isInstalled && adoptableExt.length === 1;
                 return (
                   <div className={`tool-card ${isOpen ? "open" : ""}`} key={tool.name}>
-                    <div style={{ display: "flex", alignItems: "stretch" }}>
+                    <div className="managed-tool-row">
                       <button
                         className="tool-card-head"
-                        style={{ flex: 1, minWidth: 0 }}
+                        aria-expanded={isOpen}
                         onClick={() => setExpanded(isOpen ? null : tool.name)}
                       >
                         <ToolBadge name={tool.name} />
@@ -587,32 +569,34 @@ export default function EnvironmentView({
                           {isInstalled ? "已安装" : isManaged ? "仅托管" : "未安装"}
                         </span>
                         {tool.active_versions.length > 0 && (
-                          <span className="pill active">▲ {tool.active_versions.join(", ")}</span>
+                          <span className="pill active">
+                            当前 {tool.active_versions.join(", ")}
+                          </span>
                         )}
                         <span className="tool-count">{tool.versions.length} 个版本</span>
-                        <span className="chevron">{isOpen ? "▾" : "▸"}</span>
+                        <ChevronDown size={16} className="chevron" aria-hidden="true" />
                       </button>
                       {quickSetGlobal && (
-                        <button
-                          className="btn xs primary"
-                          style={{ margin: "auto 8px" }}
-                          disabled={busy === `${tool.name}@${tool.versions[0].version}`}
+                        <Button
+                          variant="default"
+                          size="xs"
+                          disabled={!!busy}
                           onClick={() => handleActivate(tool.name, tool.versions[0].version, true)}
                           title="把唯一已装版本设为全局默认"
                         >
                           设为全局
-                        </button>
+                        </Button>
                       )}
                       {quickAdopt && (
-                        <button
-                          className="btn xs"
-                          style={{ margin: "auto 8px" }}
-                          disabled={busy === `${tool.name}@${adoptableExt[0].version}`}
+                        <Button
+                          variant="secondary"
+                          size="xs"
+                          disabled={!!busy}
                           onClick={() => handleAdopt(adoptableExt[0])}
                           title={`${adoptableExt[0].manager} 的 ${tool.name}@${adoptableExt[0].version} 接入 mise`}
                         >
                           一键接管
-                        </button>
+                        </Button>
                       )}
                     </div>
 
@@ -632,7 +616,6 @@ export default function EnvironmentView({
                           )}
                           {tool.versions.map((v) => {
                             const isActive = activeSet.has(v.version);
-                            const busyKey = `${tool.name}@${v.version}`;
                             return (
                               <div className="version-row" key={v.version}>
                                 <div className="version-info">
@@ -643,21 +626,23 @@ export default function EnvironmentView({
                                   )}
                                 </div>
                                 <div className="version-actions">
-                                  <button
-                                    className={`btn xs ${!isActive ? "primary" : ""}`}
-                                    disabled={busy === busyKey}
+                                  <Button
+                                    size="xs"
+                                    variant="secondary"
+                                    disabled={!!busy || isActive}
                                     onClick={() => handleActivate(tool.name, v.version, true)}
                                     title={isActive ? "此版本已是全局默认" : "设为全局默认版本"}
                                   >
                                     {isActive ? "全局" : "设为全局"}
-                                  </button>
-                                  <button
-                                    className="btn xs danger"
-                                    disabled={busy === busyKey && tool.versions.length === 1}
+                                  </Button>
+                                  <Button
+                                    variant="danger"
+                                    size="xs"
+                                    disabled={!!busy}
                                     onClick={() => handleUninstall(tool.name, v.version)}
                                   >
                                     卸载
-                                  </button>
+                                  </Button>
                                 </div>
                               </div>
                             );
@@ -676,7 +661,6 @@ export default function EnvironmentView({
                             })().entries(),
                           ].map(([version, list]) => {
                             const adoptTargets = list.filter(adoptable);
-                            const busyKey = `${tool.name}@${version}`;
                             const uniqUninstall = [
                               ...new Map(
                                 list
@@ -699,47 +683,44 @@ export default function EnvironmentView({
                                 </div>
                                 <div className="version-actions">
                                   {adoptTargets.map((s) => (
-                                    <button
-                                      className="btn xs"
+                                    <Button
+                                      variant="secondary"
+                                      size="xs"
                                       key={`adopt-${s.manager}`}
-                                      disabled={busy === busyKey}
+                                      disabled={!!busy}
                                       onClick={() => handleAdopt(s)}
                                       title={`把 ${s.manager} 的该版本接入 mise（自动选策略并校验）`}
                                     >
                                       一键接管
-                                    </button>
+                                    </Button>
                                   ))}
-                                  {uniqUninstall.map((s) => {
-                                    const ukey = `${s.manager}::${tool.name}::${s.version}`;
-                                    return (
-                                      <button
-                                        className="btn xs danger"
-                                        key={s.manager}
-                                        disabled={busy === busyKey}
-                                        onClick={() => uninstallExternal(tool.name, s)}
-                                        title={
-                                          confirmUninstall === ukey
-                                            ? "再次点击确认卸载"
-                                            : `通过 ${s.manager} 卸载`
-                                        }
-                                      >
-                                        {confirmUninstall === ukey
-                                          ? "确认卸载？"
-                                          : s.manager === "brew"
-                                            ? "卸载"
-                                            : `卸载(${s.manager})`}
-                                      </button>
-                                    );
-                                  })}
+                                  {uniqUninstall.map((s) => (
+                                    <Button
+                                      variant="danger"
+                                      size="xs"
+                                      key={s.manager}
+                                      disabled={!!busy}
+                                      onClick={() => uninstallExternal(tool.name, s)}
+                                      title={`通过 ${s.manager} 卸载 ${s.packageId ?? s.tool}`}
+                                    >
+                                      卸载（{s.manager}）
+                                    </Button>
+                                  ))}
                                 </div>
                               </div>
                             );
                           })}
                         </div>
                         {KNOWN_RUNTIMES.includes(tool.name) && (
-                          <button className="btn add" onClick={() => setInstallFor(tool)}>
-                            + 安装其他版本
-                          </button>
+                          <Button
+                            variant="secondary"
+                            className="w-full"
+                            disabled={!!busy}
+                            onClick={() => setInstallFor(tool)}
+                          >
+                            <Plus size={14} aria-hidden="true" />
+                            安装其他版本
+                          </Button>
                         )}
                       </div>
                     )}
@@ -748,55 +729,72 @@ export default function EnvironmentView({
               })}
             </div>
           )}
-
-          <h3 className="runtime-subsection">系统软件与兼容渠道</h3>
-          <p className="runtime-management-note">
-            旧版系统软件渠道，尚未全部接入统一来源与项目验证；渠道信息不代表当前版本可安装或项目已生效。
-          </p>
-          {(compatibilityVisited || managedExpanded) && (
-            <Suspense fallback={<p role="status">正在加载兼容渠道…</p>}>
-              <SoftwareView
-                active={active && pane === "runtime" && managedExpanded}
-                onInventoryChanged={() => setInventoryRevision((n) => n + 1)}
-                onShowInventory={showInventory}
-                onPreviewInstall={previewInstall}
-              />
-            </Suspense>
-          )}
-        </details>
+        </section>
+      </div>
+      <div hidden={pane !== "doctor"}>
+        {(doctorVisited || pane === "doctor") && (
+          <DoctorPanel
+            active={active && pane === "doctor"}
+            onFixed={() => setInventoryRevision((n) => n + 1)}
+          />
+        )}
+      </div>
+      <div className="tools-pane" hidden={pane !== "software"}>
+        {(softwareVisited || pane === "software") && (
+          <Suspense fallback={<p role="status">正在加载软件目录…</p>}>
+            <SoftwareView
+              searchRequest={toolRequest}
+              active={active && pane === "software"}
+              onInventoryChanged={() => setInventoryRevision((n) => n + 1)}
+              onShowInventory={showInventory}
+              onPreviewInstall={previewInstall}
+            />
+          </Suspense>
+        )}
+      </div>
+      <div className="tools-pane" hidden={pane !== "env"}>
+        <EnvPanel snap={envSnap} reload={reloadEnv} readError={envError} loading={envPending} />
       </div>
 
-      <div
-        role="tabpanel"
-        id="env-pane-vars"
-        aria-labelledby="env-tab-vars"
-        style={{ display: pane === "vars" ? undefined : "none" }}
-      >
-        <EnvPanel snap={envSnap} reload={loadEnvSnap} />
-      </div>
-
-      <div
-        role="tabpanel"
-        id="env-pane-preset"
-        aria-labelledby="env-tab-preset"
-        style={{ display: pane === "preset" ? undefined : "none" }}
-      >
-        {/* 整机搭建：选一套配方装到整机，不依赖任何项目 */}
-        <MachinePresetSection
-          onNavigate={onNavigate}
-          installApi={machineInstall}
-          channelBusy={restoreBusy}
-        />
-        {/* 整机迁移：本机现状的打包与还原（含全局 env 与 brew 清单） */}
-        <SnapshotPanel
-          onRestored={() => {
-            setInventoryRevision((revision) => revision + 1);
-            loadEnvSnap();
-            void refresh();
-          }}
-          machineInstallBusy={machineInstall.installBusy}
-          onRestoreBusyChange={setRestoreBusy}
-        />
+      <div hidden={pane !== "preset"}>
+        <Tabs
+          className="preset-sections"
+          value={target === "snapshot" ? "snapshot" : "preset"}
+          onValueChange={(value) => onNavigate?.(value === "snapshot" ? "snapshot" : "preset")}
+        >
+          <TabsList variant="line" aria-label="预设与快照">
+            <TabsTrigger value="preset">环境预设</TabsTrigger>
+            <TabsTrigger value="snapshot">整机快照</TabsTrigger>
+          </TabsList>
+          <TabsContent
+            forceMount
+            value="preset"
+            className="tools-pane"
+            hidden={target === "snapshot"}
+          >
+            {/* 整机搭建：选一套配方装到整机，不依赖任何项目 */}
+            <MachinePresetSection
+              onNavigate={onNavigate}
+              installApi={machineInstall}
+              channelBusy={restoreBusy}
+            />
+          </TabsContent>
+          <TabsContent
+            forceMount
+            value="snapshot"
+            className="tools-pane"
+            hidden={target !== "snapshot"}
+          >
+            <SnapshotPanel
+              onRestored={() => {
+                setInventoryRevision((revision) => revision + 1);
+                reloadEnv();
+              }}
+              machineInstallBusy={machineInstall.installBusy}
+              onRestoreBusyChange={setRestoreBusy}
+            />
+          </TabsContent>
+        </Tabs>
       </div>
 
       {installFor && (
@@ -804,10 +802,10 @@ export default function EnvironmentView({
           tool={installFor}
           external={externalByTool.get(installFor.name)}
           onClose={() => setInstallFor(null)}
-          onDone={async () => {
+          onDone={async (message) => {
             setInventoryRevision((revision) => revision + 1);
             await refresh();
-            setNotice("安装完成");
+            setNotice(message);
           }}
         />
       )}

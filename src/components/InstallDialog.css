@@ -1,0 +1,44 @@
+.install-field {
+  display: grid;
+  gap: var(--gap-tight);
+}
+.install-dialog .field-label,
+.install-field .field-label {
+  margin: 0;
+}
+.install-choice-head,
+.adopt-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-tight);
+}
+.adopt-row {
+  padding-block: var(--gap-tight);
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.install-dialog .cli-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-tight);
+}
+.install-dialog .cli-toggle[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+.install-dialog .dialog-foot button {
+  height: auto;
+  min-height: 36px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.install-dialog .dialog-body > * {
+  flex-shrink: 0;
+}
+.adopt-path {
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+  color: var(--muted-foreground);
+}

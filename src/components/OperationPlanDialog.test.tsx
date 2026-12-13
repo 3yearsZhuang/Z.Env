@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1112,3 +1113,59 @@ it.each(["node", "python"] as const)("%s 不接受未知平台的只读安装回
   expect(screen.queryByText("平台未开放")).toBeNull();
   expect(screen.queryByRole("button", { name: "执行安装" })).toBeNull();
 });
+
+it.each(["正确", "目录", "版本", "字段", "实例", "缺失差异"])(
+  "从项目页锁定 Python 绑定计划并核对目标 · %s",
+  async (variant) => {
+    const preview = pythonPlan();
+    const projectPath = "/project/mise.toml";
+    const locator = "/fixture/mise/3.13.15";
+    preview.action = "bind";
+    preview.target.locator = variant === "实例" ? "/other" : locator;
+    preview.configurationDiff =
+      variant === "缺失差异"
+        ? []
+        : [
+            {
+              path: variant === "目录" ? "/else/mise.toml" : projectPath,
+              field: variant === "字段" ? "tools.node" : "tools.python",
+              before: "3.13",
+              after: variant === "版本" ? "3.13.16" : "3.13.15",
+            },
+          ];
+    vi.mocked(operationPlan).mockResolvedValue(preview);
+    const binding = { strategy: "direct" as const, scope: "project" as const, projectPath };
+    render(
+      <StrictMode>
+        <OperationPlanDialog
+          toolId="python"
+          snapshotRequestId="snapshot"
+          installationId="instance"
+          initialAction="bind"
+          initialBinding={binding}
+          fixedProjectBinding={{ version: "3.13.15", locator }}
+          onClose={vi.fn()}
+          onFinished={finished}
+        />
+      </StrictMode>,
+    );
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByText(/绑定 Python 3.13.15 到当前项目/)).toBeTruthy();
+    await waitFor(() => expect(operationPlan).toHaveBeenCalledOnce());
+    expect(operationPlan).toHaveBeenCalledExactlyOnceWith(
+      {
+        snapshotRequestId: "snapshot",
+        intent: { action: "bind", installationId: "instance", binding },
+      },
+      "python",
+    );
+    if (variant === "正确") {
+      expect(await screen.findByRole("region", { name: "配置差异" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "执行绑定" })).toBeTruthy();
+    } else {
+      expect(await screen.findByText(/计划与当前请求不匹配/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "执行绑定" })).toBeNull();
+    }
+    expect(operationExecute).not.toHaveBeenCalled();
+  },
+);

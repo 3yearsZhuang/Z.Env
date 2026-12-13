@@ -17,6 +17,8 @@ import { clearEnvInfoCache } from "../lib/envInfo";
 import { clearToolCatalogCache } from "../lib/toolCatalogCache";
 import type { ToolCatalog } from "../api/toolCatalog";
 import SoftwareView from "./SoftwareView";
+import { confirmWrite } from "../lib/confirm";
+vi.mock("../lib/confirm", () => ({ confirmWrite: vi.fn() }));
 import type { InventoryInstallTarget } from "../lib/inventoryNavigation";
 
 vi.mock("../api/toolCatalog", async (importOriginal) => ({
@@ -136,6 +138,7 @@ beforeEach(() => {
   clearEnvInfoCache();
   clearToolCatalogCache();
   vi.resetAllMocks();
+  vi.mocked(confirmWrite).mockResolvedValue(true);
   vi.mocked(toolCatalog).mockResolvedValue(catalog);
   vi.mocked(packageCatalog).mockResolvedValue(packages);
   vi.mocked(listTools).mockResolvedValue([]);
@@ -201,6 +204,22 @@ describe("支持列表的安装与状态反馈", () => {
     expect(installSystemPackage).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(container.querySelector("button button")).toBeNull();
+  });
+
+  it("直接安装在确认前不发起命令，取消后保留当前筛选", async () => {
+    const user = userEvent.setup();
+    vi.mocked(confirmWrite).mockResolvedValue(false);
+    render(<SoftwareView />);
+    await ready();
+    await user.selectOptions(screen.getByRole("combobox", { name: "工具分类" }), "编辑器");
+    await user.click(screen.getByRole("button", { name: "winget 安装 visual-studio-code" }));
+    expect(confirmWrite).toHaveBeenCalledWith(
+      expect.stringContaining("Microsoft.VisualStudioCode"),
+      expect.anything(),
+    );
+    expect(installSystemPackage).not.toHaveBeenCalled();
+    expect(onSysInstallProgress).not.toHaveBeenCalled();
+    expect(screen.getByRole("combobox", { name: "工具分类" })).toHaveProperty("value", "编辑器");
   });
 
   it("安装只提交一次规范包 ID，任务期间禁用冲突入口并在结束后重新检测", async () => {
@@ -738,7 +757,7 @@ describe("统一目录能力标注", () => {
     expect(within(vscode).queryByText("可计划安装")).toBeNull();
   });
 
-  it("目录里只读的渠道标注「只读，未接入计划」并带出原因", async () => {
+  it("直接安装的渠道标注「未接入计划」并带出原因", async () => {
     vi.mocked(packageCatalog).mockResolvedValue([nodePackages[0]]);
     vi.mocked(toolCatalog).mockResolvedValue({
       ...catalog,
@@ -757,7 +776,7 @@ describe("统一目录能力标注", () => {
     render(<SoftwareView />);
     await screen.findByRole("button", { name: "brew 安装 node" });
 
-    const label = screen.getByText("只读，未接入计划");
+    const label = screen.getByText("未接入计划");
     expect(label.getAttribute("title")).toContain("brew 渠道尚未接入安装计划");
   });
 
@@ -895,4 +914,41 @@ describe("统一目录能力标注", () => {
     expect(within(node).getByText("nvm 不提供卸载计划")).toBeTruthy();
     expect(within(node).getByText("nvm 只提供只读观测")).toBeTruthy();
   });
+});
+
+it("快捷搜索仅在收到新请求时重置过滤条件，不触发安装或计划", async () => {
+  const onPreviewInstall = vi.fn();
+  const page = render(<SoftwareView onPreviewInstall={onPreviewInstall} />);
+  await ready();
+  const search = screen.getByRole("searchbox");
+  fireEvent.change(screen.getByLabelText("工具类型"), { target: { value: "download" } });
+  fireEvent.change(screen.getByLabelText("工具分类"), { target: { value: "编辑器" } });
+  const request = { pane: "software" as const, id: 1, search: "Node.js" };
+  page.rerender(<SoftwareView onPreviewInstall={onPreviewInstall} searchRequest={request} />);
+  expect(search).toHaveProperty("value", "Node.js");
+  expect(screen.getByRole("article", { name: "node" })).toBeTruthy();
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(document.activeElement).toBe(search);
+  fireEvent.change(search, { target: { value: "ruby" } });
+  page.rerender(
+    <SoftwareView onPreviewInstall={onPreviewInstall} active={false} searchRequest={request} />,
+  );
+  page.rerender(
+    <SoftwareView onPreviewInstall={onPreviewInstall} searchRequest={{ ...request }} />,
+  );
+  expect(search).toHaveProperty("value", "ruby");
+  page.rerender(
+    <SoftwareView
+      onPreviewInstall={onPreviewInstall}
+      searchRequest={{ pane: "software", id: 2 }}
+    />,
+  );
+  expect(search).toHaveProperty("value", "ruby");
+  page.rerender(
+    <SoftwareView onPreviewInstall={onPreviewInstall} searchRequest={{ ...request, id: 3 }} />,
+  );
+  expect(search).toHaveProperty("value", "Node.js");
+  expect(onPreviewInstall).not.toHaveBeenCalled();
+  expect(installSystemPackage).not.toHaveBeenCalled();
+  expect(confirmWrite).not.toHaveBeenCalled();
 });

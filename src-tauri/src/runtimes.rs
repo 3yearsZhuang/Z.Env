@@ -316,6 +316,9 @@ pub struct SnapshotMachine {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SnapshotRuntimes {
+    /// 用户停用容器模块时显式记录，区别于读取成功但清单为空。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skipped: bool,
     /// 已安装引擎的名字（OrbStack / Docker / Podman / WSL）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub engines: Vec<String>,
@@ -367,6 +370,7 @@ pub fn snapshot_runtimes() -> SnapshotRuntimes {
         .map(|context| context.name);
 
     SnapshotRuntimes {
+        skipped: false,
         engines,
         machines,
         current_context,
@@ -391,6 +395,9 @@ fn to_snapshot_machine(machine: MachineInfo) -> Option<SnapshotMachine> {
 
 /// 校验快照里的运行时声明：只允许已知引擎，名字不能是任意串，防止把快照当脚本用。
 pub fn validate_snapshot_runtimes(runtimes: &SnapshotRuntimes) -> Result<(), String> {
+    if runtimes.skipped && !runtimes.is_empty() {
+        return Err("未采集的容器层不能同时包含运行时声明".into());
+    }
     const ENGINES: [&str; 4] = ["OrbStack", "Docker", "Podman", "WSL"];
     for engine in &runtimes.engines {
         if !ENGINES.contains(&engine.as_str()) {
@@ -497,7 +504,7 @@ fn parse_wsl_version(text: &str) -> Option<String> {
 }
 
 /// 解析 `docker context ls --format '{{json .}}'`：每行一个 JSON 对象。
-fn parse_docker_contexts(text: &str) -> Vec<ContextInfo> {
+pub(crate) fn parse_docker_contexts(text: &str) -> Vec<ContextInfo> {
     text.lines()
         .filter_map(|line| {
             let value: serde_json::Value = serde_json::from_str(line.trim()).ok()?;

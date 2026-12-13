@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ask, open } from "@tauri-apps/plugin-dialog";
+import { presetImport } from "../api";
 import type { UserPresetsApi } from "../lib/useUserPresets";
 import PresetLibrary, { type PresetChoice } from "./PresetLibrary";
 
@@ -13,6 +15,7 @@ vi.mock("../api", () => ({
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn(),
+  ask: vi.fn(),
 }));
 
 function presets(overrides: Partial<UserPresetsApi> = {}): UserPresetsApi {
@@ -64,7 +67,30 @@ describe("PresetLibrary", () => {
     expect(card?.title).toBe("快照重建进行中");
   });
 
-  it("我的预设可导出与删除", () => {
+  it("取消同名覆盖后不会应用导入的配置", async () => {
+    const remember = vi.fn().mockResolvedValue(false);
+    vi.mocked(open).mockResolvedValueOnce("/work/example.toml");
+    vi.mocked(presetImport).mockResolvedValueOnce({
+      path: "/work/example.toml",
+      name: "已存在",
+      tools: [],
+      description: null,
+    });
+    const { props } = renderLibrary({ presets: presets({ remember }) });
+    fireEvent.click(screen.getByRole("button", { name: "导入预设" }));
+    await waitFor(() => expect(remember).toHaveBeenCalledOnce());
+    expect(props.onImported).not.toHaveBeenCalled();
+  });
+
+  it("文件选择器失败时显示错误，允许重试", async () => {
+    vi.mocked(open).mockRejectedValueOnce(new Error("无法选择文件"));
+    const { props } = renderLibrary();
+    fireEvent.click(screen.getByRole("button", { name: "导入预设" }));
+    await waitFor(() => expect(props.onError).toHaveBeenCalledWith("无法选择文件"));
+    expect(screen.getByRole("button", { name: "导入预设" })).toHaveProperty("disabled", false);
+  });
+
+  it("我的预设可导出，删除需要确认", async () => {
     const remove = vi.fn();
     const { onExport } = renderLibrary({
       presets: presets({
@@ -81,7 +107,11 @@ describe("PresetLibrary", () => {
     expect(onExport).toHaveBeenCalledTimes(1);
     expect((onExport.mock.calls[0][0] as PresetChoice).toml).toContain("node");
 
+    vi.mocked(ask).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     fireEvent.click(screen.getByTitle("删除该预设"));
-    expect(remove).toHaveBeenCalledWith("工作环境");
+    await waitFor(() => expect(ask).toHaveBeenCalledOnce());
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTitle("删除该预设"));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("工作环境"));
   });
 });

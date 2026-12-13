@@ -7,6 +7,9 @@ import {
   listRemoteVersionsAsdf,
   listRemoteVersionsGithub,
   listRemoteVersionsOfficial,
+  managedAdopt,
+  managedList,
+  managedUnadopt,
   onInstallProgress,
   type ToolInfo,
 } from "../api";
@@ -21,6 +24,8 @@ vi.mock("../api", () => ({
   onInstallProgress: vi.fn(),
   operationCancel: vi.fn(),
   managedAdopt: vi.fn(),
+  managedList: vi.fn(),
+  managedUnadopt: vi.fn(),
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
 
@@ -29,10 +34,13 @@ const tool: ToolInfo = {
   versions: [],
   active_versions: [],
 };
+const nvm = { tool: "node", manager: "nvm", version: "18.20.4", path: "/nvm/v18.20.4" };
+const entry = { ...nvm, target: nvm.path, healthy: true };
 
 beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
+  vi.mocked(managedList).mockResolvedValue([]);
   vi.mocked(listRemoteVersions).mockResolvedValue(["22.23.2", "20.20.2"]);
   vi.mocked(listRemoteVersionsAsdf).mockResolvedValue([]);
   vi.mocked(listRemoteVersionsGithub).mockResolvedValue([]);
@@ -44,6 +52,60 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("InstallDialog", () => {
+  it("忽略过期的接管缓存，确认来源后才接管，并按后端记录更新状态", async () => {
+    localStorage.setItem("zenv:adopted", JSON.stringify(["node::nvm::18.20.4"]));
+    vi.mocked(managedList).mockResolvedValueOnce([]).mockResolvedValue([entry]);
+    const done = vi.fn();
+    render(<InstallDialog tool={tool} external={[nvm]} onClose={vi.fn()} onDone={done} />);
+    fireEvent.click(await screen.findByRole("button", { name: "接管" }));
+    const dialog = screen.getByRole("dialog", { name: "确认调整接管关系" });
+    expect(dialog.textContent).toContain(nvm.path);
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    expect(managedAdopt).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "接管" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认" }));
+    await screen.findByRole("button", { name: "解除接管" });
+    expect(managedAdopt).toHaveBeenCalledWith("node", nvm.version, nvm.manager, nvm.path);
+    expect(done).toHaveBeenCalledWith("已接管 node@18.20.4");
+  });
+
+  it("接管清单读取失败允许重试，确认期间来源改变时阻止解除接管", async () => {
+    vi.mocked(managedList)
+      .mockRejectedValueOnce("读取超时")
+      .mockResolvedValueOnce([entry])
+      .mockResolvedValue([{ ...entry, target: "/changed" }]);
+    render(<InstallDialog tool={tool} external={[nvm]} onClose={vi.fn()} onDone={vi.fn()} />);
+    expect(await screen.findByRole("button", { name: "状态未知" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "重新读取" }));
+    fireEvent.click(await screen.findByRole("button", { name: "解除接管" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认" }));
+    await screen.findByText(/接管来源已变化/);
+    expect(managedUnadopt).not.toHaveBeenCalled();
+    expect(await screen.findByRole("button", { name: "已接管其他来源" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  });
+
+  it("默认跳过已安装版本，切源期间不允许提交前一个列表的版本", async () => {
+    vi.mocked(listRemoteVersionsOfficial).mockResolvedValue(["23.0.0"]);
+    render(
+      <InstallDialog
+        tool={{ ...tool, versions: [{ version: "22.23.2" }] }}
+        onClose={vi.fn()}
+        onDone={vi.fn()}
+      />,
+    );
+    await screen.findByRole("button", { name: "安装 20.20.2" });
+    fireEvent.change(screen.getByLabelText("远程源"), { target: { value: "official" } });
+    expect(screen.getByRole("button", { name: "安装" })).toHaveProperty("disabled", true);
+    await screen.findByRole("button", { name: "安装 23.0.0" });
+    expect(installVersionStreaming).not.toHaveBeenCalled();
+  });
+
   it("远程版本加载完成后可选中并安装", async () => {
     render(<InstallDialog tool={tool} onClose={vi.fn()} onDone={vi.fn()} />);
     await waitFor(() => expect(listRemoteVersions).toHaveBeenCalledWith("node"));

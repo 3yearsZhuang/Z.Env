@@ -1,20 +1,33 @@
 import { useEffect, useRef, useState } from "react";
+import {
+  ArrowUpRight,
+  ChevronDown,
+  Download,
+  History,
+  LoaderCircle,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+} from "lucide-react";
 import { getVersion } from "@tauri-apps/api/app";
-import { check, Update } from "@tauri-apps/plugin-updater";
+import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import {
   enable as enableAutostart,
   disable as disableAutostart,
   isEnabled as isAutostartEnabled,
 } from "@tauri-apps/plugin-autostart";
-import { errorMessage, historyList, HistoryEntry } from "../api";
+import { version as packageVersion } from "../../package.json";
+import { errorMessage, historyList, type HistoryEntry } from "../api";
 import { StateBlock } from "./ui/state-block";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Panel } from "./ui/panel";
+import { Switch } from "./ui/switch";
+import { PageHeader } from "./ui/page-header";
+import ModuleCenter from "./ModuleCenter";
+import "./SettingsView.css";
 
-const APP_NAME = "Z.Env";
-const APP_TAGLINE = "整机环境管理中心";
-const FALLBACK_VERSION = "0.7.0";
-
-/** 操作历史 kind → 中文标签 */
 const OP_KINDS: Record<string, string> = {
   install: "安装",
   "install-all": "项目安装",
@@ -22,7 +35,7 @@ const OP_KINDS: Record<string, string> = {
   use: "切换",
   adopt: "接入",
   unadopt: "解除接入",
-  reconcile: "对账自愈",
+  reconcile: "修复配置",
   "doctor-fix": "体检修复",
   "env-set": "环境写入",
   "env-remove": "环境移除",
@@ -36,267 +49,408 @@ const OP_KINDS: Record<string, string> = {
   "preset-import": "预设导入",
 };
 
-const STACK = [
-  "Tauri 2",
-  "React + TypeScript",
-  "Rust",
-  "CSS (亚克力 / 液态玻璃)",
-  "mise · asdf · GitHub Releases · 官方生态源",
+const LINKS = [
+  { label: "项目主页", url: "https://github.com/3yearsZhuang/Z.Env" },
+  { label: "作者主页", url: "https://github.com/3yearsZhuang" },
+  { label: "mise 文档", url: "https://mise.jdx.dev" },
+  { label: "安装 mise", url: "https://mise.jdx.dev/getting-started.html" },
+  { label: "mise 源码", url: "https://github.com/jdx/mise" },
 ];
 
-const LINKS: { label: string; url: string }[] = [
-  { label: "GitHub: 3yearsZhuang", url: "https://github.com/3yearsZhuang" },
-  { label: "mise 官方文档", url: "https://mise.jdx.dev" },
-  { label: "mise install", url: "https://mise.jdx.dev/getting-started.html" },
-  { label: "GitHub: mise", url: "https://github.com/jdx/mise" },
-];
-
-/** 触发彩蛋的连续点击次数 */
 const EASTER_CLICKS = 6;
+const PAGE_SIZE = 8;
+const dateFormat = new Intl.DateTimeFormat("zh-CN", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
 
-interface Props {
-  onEaster: () => void;
-}
+function StartupSetting() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState("");
 
-type UpState = "idle" | "checking" | "downloading" | "none" | "error";
+  const readId = useRef(0);
 
-export default function SettingsView({ onEaster }: Props) {
-  const clickCount = useRef(0);
-  const [version, setVersion] = useState(FALLBACK_VERSION);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  // 应用更新
-  const [update, setUpdate] = useState<Update | null>(null);
-  const [upState, setUpState] = useState<UpState>("idle");
-  const [upMsg, setUpMsg] = useState("");
-  const [upProgress, setUpProgress] = useState(0);
-
-  // 开机自启
-  const [autoStart, setAutoStart] = useState(false);
-
-  // 操作历史
-  const [history, setHistory] = useState<HistoryEntry[] | null>(null);
-
-  function loadHistory() {
-    historyList()
-      .then(setHistory)
-      .catch(() => {});
+  // 初次读取失败时不能显示「已关闭」，也不能基于未知值写回系统。
+  async function read() {
+    const request = ++readId.current;
+    setPending(true);
+    setFailure("");
+    try {
+      const next = await isAutostartEnabled();
+      if (request === readId.current) setEnabled(next);
+    } catch (error) {
+      if (request === readId.current) setFailure(`无法读取开机自启设置：${errorMessage(error)}`);
+    } finally {
+      if (request === readId.current) setPending(false);
+    }
   }
 
   useEffect(() => {
+    void read();
+  }, []);
+
+  async function change(next: boolean) {
+    if (pending || enabled === null) return;
+    setPending(true);
+    setFailure("");
+    try {
+      await (next ? enableAutostart() : disableAutostart());
+      setEnabled(next);
+    } catch (error) {
+      setFailure(`设置开机自启失败：${errorMessage(error)}`);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="preferences-row">
+      <div className="preferences-text">
+        <h3>开机自启</h3>
+        <p>登录系统时自动启动 Z.Env 并常驻托盘。</p>
+        {failure && <p role="alert">{failure}</p>}
+      </div>
+      <div className="preferences-actions">
+        {enabled === null ? (
+          failure ? (
+            <Button variant="outline" size="sm" onClick={read}>
+              重新读取
+            </Button>
+          ) : (
+            <span role="status">读取中…</span>
+          )
+        ) : (
+          <>
+            <span role="status">{pending ? "保存中…" : enabled ? "已开启" : "已关闭"}</span>
+            <Switch
+              checked={enabled}
+              disabled={pending}
+              onCheckedChange={change}
+              aria-label="开机自启"
+            />
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+type UpdateStatus =
+  | "idle"
+  | "checking"
+  | "available"
+  | "downloading"
+  | "installing"
+  | "current"
+  | "failed"
+  | "installed";
+
+function UpdateSetting({ onEaster }: { onEaster: () => void }) {
+  const [version, setVersion] = useState(packageVersion);
+  const [status, setStatus] = useState<UpdateStatus>("idle");
+  const [availableVersion, setAvailableVersion] = useState("");
+  const [progress, setProgress] = useState<number | null>(null);
+  const [failure, setFailure] = useState("");
+  const clickCount = useRef(0);
+  const update = useRef<Update | null>(null);
+  const mounted = useRef(false);
+  const installing = useRef(false);
+
+  function releaseUpdate() {
+    const resource = update.current;
+    update.current = null;
+    if (resource) void resource.close().catch(() => {});
+  }
+
+  useEffect(() => {
+    mounted.current = true;
     getVersion()
       .then(setVersion)
       .catch(() => {});
-    isAutostartEnabled()
-      .then(setAutoStart)
-      .catch(() => {});
-    loadHistory();
+    return () => {
+      mounted.current = false;
+      if (!installing.current) releaseUpdate();
+    };
   }, []);
 
-  const handleVersionClick = () => {
+  function handleVersionClick() {
     clickCount.current += 1;
     if (clickCount.current >= EASTER_CLICKS) {
       clickCount.current = 0;
       onEaster();
     }
-  };
+  }
 
-  async function handleCheckUpdate() {
-    setUpState("checking");
-    setUpMsg("正在检查更新…");
-    setUpdate(null);
+  async function handleCheck() {
+    setStatus("checking");
+    setFailure("");
+    releaseUpdate();
     try {
-      const u = await check();
-      if (u) {
-        setUpdate(u);
-        setUpMsg(`发现新版本 ${u.version}（当前 ${version}）`);
-      } else {
-        setUpState("none");
-        setUpMsg("已是最新版本");
-      }
-    } catch (e) {
-      setUpState("error");
-      setUpMsg(errorMessage(e));
+      update.current = await check();
+      if (!mounted.current) return releaseUpdate();
+      setAvailableVersion(update.current?.version ?? "");
+      setStatus(update.current ? "available" : "current");
+    } catch (error) {
+      setStatus("failed");
+      setFailure(`检查更新失败：${errorMessage(error)}`);
     }
   }
 
-  async function handleInstallUpdate() {
-    if (!update) return;
-    setUpState("downloading");
-    setUpProgress(0);
+  async function handleInstall() {
+    if (!update.current || installing.current) return;
+    installing.current = true;
+    setStatus("downloading");
+    setProgress(null);
+    setFailure("");
     let total = 0;
     let received = 0;
     try {
-      await update.downloadAndInstall((event) => {
+      await update.current.downloadAndInstall((event) => {
         if (event.event === "Started") {
           total = event.data.contentLength ?? 0;
         } else if (event.event === "Progress") {
           received += event.data.chunkLength;
-          if (total > 0) {
-            setUpProgress(Math.min(100, Math.round((received / total) * 100)));
-          }
+          if (total > 0) setProgress(Math.min(100, Math.round((received / total) * 100)));
         } else if (event.event === "Finished") {
-          setUpMsg("下载完成，即将重启应用…");
+          setStatus("installing");
         }
       });
+    } catch (error) {
+      setStatus("failed");
+      setFailure(`安装失败：${errorMessage(error)}`);
+      return;
+    } finally {
+      installing.current = false;
+      releaseUpdate();
+    }
+    setStatus("installed");
+    try {
       await relaunch();
-    } catch (e) {
-      setUpState("error");
-      setUpMsg(errorMessage(e));
+    } catch (error) {
+      setFailure(`请手动重启 Z.Env：${errorMessage(error)}`);
     }
   }
 
-  async function toggleAutoStart() {
+  const busy = status === "checking" || status === "downloading" || status === "installing";
+  return (
+    <div className="preferences-row">
+      <div className="preferences-text">
+        <h3>应用更新</h3>
+        <p>
+          当前版本{" "}
+          <button className="preferences-version" onClick={handleVersionClick}>
+            {version}
+          </button>
+        </p>
+        <p role="status">
+          {status === "available" &&
+            `发现新版本 ${availableVersion}。安装后将自动重启，请先保存工作。`}
+          {status === "current" && "已是最新版本"}
+          {status === "downloading" && `正在下载更新${progress === null ? "…" : ` ${progress}%`}`}
+          {status === "installing" && "下载完成，正在安装…"}
+          {status === "installed" && "更新已安装。"}
+        </p>
+        {failure && <p role="alert">{failure}</p>}
+      </div>
+      <div className="preferences-actions">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handleCheck}
+          disabled={busy || status === "installed"}
+        >
+          {busy && <LoaderCircle size={14} className="state-spinning" aria-hidden="true" />}
+          {status === "checking" ? "检查中…" : "检查更新"}
+        </Button>
+        {status === "available" && (
+          <Button size="sm" onClick={handleInstall}>
+            <Download size={14} aria-hidden="true" />
+            下载并安装
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function kindLabel(kind: string) {
+  const label = OP_KINDS[kind];
+  return typeof label === "string" ? label : kind;
+}
+
+function historyTime(seconds: number) {
+  const date = new Date(seconds * 1000);
+  return Number.isNaN(date.getTime()) ? "时间未知" : dateFormat.format(date);
+}
+
+export function HistoryView() {
+  return (
+    <div className="view preferences-view">
+      <PageHeader
+        title="操作历史"
+        description="查看本机最近 200 条管理记录，按操作类型或内容搜索。"
+      />
+      <HistoryPanel />
+    </div>
+  );
+}
+
+function HistoryPanel() {
+  const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
+  const [failure, setFailure] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const generation = useRef(0);
+
+  async function reload() {
+    const request = ++generation.current;
+    setLoading(true);
+    setFailure("");
     try {
-      if (autoStart) {
-        await disableAutostart();
-        setAutoStart(false);
-        setNotice("已关闭开机自启");
-      } else {
-        await enableAutostart();
-        setAutoStart(true);
-        setNotice("已开启开机自启");
-      }
-    } catch (e) {
-      setNotice(`设置开机自启失败：${errorMessage(e)}`);
+      const data = await historyList();
+      if (generation.current === request) setEntries(data);
+    } catch (error) {
+      if (generation.current === request) setFailure(errorMessage(error));
+    } finally {
+      if (generation.current === request) setLoading(false);
     }
   }
+
+  useEffect(() => {
+    void reload();
+  }, []);
+
+  const term = query.trim().toLowerCase();
+  const matches = (entries ?? []).filter(({ kind, detail }) =>
+    [kind, kindLabel(kind), detail].some((field) => field.toLowerCase().includes(term)),
+  );
 
   return (
-    <div className="view">
-      <div className="view-head">
-        <div>
-          <div className="view-eyebrow">PREFERENCES</div>
-          <h1>设置</h1>
-          <p className="view-sub">关于与偏好</p>
+    <Panel
+      variant="flush"
+      spacing="none"
+      className="preferences-history"
+      aria-labelledby="preferences-history-title"
+    >
+      <div className="preferences-head">
+        <h2 id="preferences-history-title">
+          <History size={17} aria-hidden="true" />
+          最近操作
+        </h2>
+        <div className="preferences-actions">
+          {!!entries?.length && (
+            <label className="preferences-search">
+              <Search size={14} aria-hidden="true" />
+              <Input
+                type="search"
+                value={query}
+                aria-label="搜索历史"
+                placeholder="搜索历史"
+                onChange={(e) => {
+                  setQuery(e.currentTarget.value);
+                  setLimit(PAGE_SIZE);
+                }}
+              />
+            </label>
+          )}
+          <Button variant="outline" size="sm" disabled={loading} onClick={reload}>
+            <RefreshCw
+              size={14}
+              aria-hidden="true"
+              className={loading ? "state-spinning" : undefined}
+            />
+            {failure ? "重试" : "刷新"}
+          </Button>
         </div>
       </div>
-
-      {notice && (
-        <div className="banner info" onClick={() => setNotice(null)}>
-          {notice}
-        </div>
-      )}
-
-      <section className="about-hero">
-        <div className="about-mark">
-          <img src="/zenv-icon.svg" alt={APP_NAME} draggable={false} />
-        </div>
-        <div className="about-title">{APP_NAME}</div>
-        <div className="about-version">
-          版本{" "}
-          <code onClick={handleVersionClick} title="?">
-            {version}
-          </code>
-        </div>
-        <p className="about-desc">
-          {APP_TAGLINE}。将 <strong>mise</strong> 包装为可视化界面，统合系统资源监控、
-          运行时工具管理与项目环境预设。
+      {failure && (
+        <p role="alert">
+          读取历史失败：{failure}
+          {entries && "。下方保留上次读取的结果。"}
         </p>
-      </section>
-
-      <section className="panel">
-        <h2 className="panel-title">通用</h2>
-        <div className="setting-list">
-          <button
-            className="setting-row"
-            onClick={toggleAutoStart}
-            title="登录系统时自动启动 Z.Env"
-          >
-            <span className="setting-info" style={{ flex: 1 }}>
-              <span className="setting-name">开机自启</span>
-              <span className="setting-desc">登录系统时自动启动 Z.Env 并常驻托盘</span>
-            </span>
-            <span className={`pill ${autoStart ? "active" : "muted"}`}>
-              {autoStart ? "已开启" : "已关闭"}
-            </span>
-          </button>
-        </div>
-      </section>
-
-      <section className="panel">
-        <h2 className="panel-title">应用更新</h2>
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
-          <button
-            className="btn primary"
-            onClick={handleCheckUpdate}
-            disabled={upState === "checking" || upState === "downloading"}
-          >
-            {upState === "checking" ? "检查中…" : "检查更新"}
-          </button>
-          {upMsg && (
-            <span className="setting-desc">
-              {upMsg}
-              {upState === "downloading" ? ` ${upProgress}%` : ""}
-            </span>
-          )}
-          {update && upState !== "downloading" && (
-            <button className="btn primary" onClick={handleInstallUpdate}>
-              下载并安装
-            </button>
-          )}
-        </div>
-      </section>
-
-      <section className="panel">
-        <h2 className="panel-title">操作历史</h2>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8 }}>
-          <span className="setting-desc">本机管理动作留痕（~/.zenv/history.jsonl，不上传）</span>
-          <span style={{ flex: 1 }} />
-          <button className="btn" onClick={loadHistory}>
-            刷新
-          </button>
-        </div>
-        {history && history.length === 0 && (
-          <StateBlock size="sm">
-            还没有管理动作记录。安装、接入、修复等操作都会留痕于此。
-          </StateBlock>
+      )}
+      {loading && !entries && <StateBlock size="sm">正在读取操作历史…</StateBlock>}
+      {entries?.length === 0 && (
+        <StateBlock size="sm">
+          还没有管理动作记录。安装、接入或修复工具后，记录会显示在这里。
+        </StateBlock>
+      )}
+      {entries && entries.length > 0 && matches.length === 0 && (
+        <StateBlock size="sm">
+          没有匹配的操作。
+          <Button size="xs" variant="link" onClick={() => setQuery("")}>
+            清空搜索
+          </Button>
+        </StateBlock>
+      )}
+      {matches.length > 0 && (
+        <ol aria-label="操作历史" aria-busy={loading}>
+          {matches.slice(0, limit).map(({ time, kind, detail }, i) => (
+            <li key={`${time}-${i}`}>
+              <span>{kindLabel(kind)}</span>
+              <span>{detail}</span>
+              <time>{historyTime(time)}</time>
+            </li>
+          ))}
+        </ol>
+      )}
+      <footer>
+        <p>
+          仅保存在本机 · <code>~/.zenv/history.jsonl</code>
+        </p>
+        {matches.length > 0 && (
+          <span>
+            已显示 {Math.min(limit, matches.length)} / {matches.length} 条
+          </span>
         )}
-        <div className="setting-list">
-          {(history ?? []).slice(0, 50).map((h, i) => (
-            <div key={`${h.time}-${i}`} className="setting-row" style={{ cursor: "default" }}>
-              <span className="setting-info" style={{ flex: 1, minWidth: 0 }}>
-                <span
-                  className="setting-name"
-                  style={{ display: "flex", alignItems: "center", gap: 8 }}
-                >
-                  <span className="pill muted">{OP_KINDS[h.kind] ?? h.kind}</span>
-                  <span className="setting-desc">{new Date(h.time * 1000).toLocaleString()}</span>
-                </span>
-                <span className="setting-desc" style={{ wordBreak: "break-all" }}>
-                  {h.detail}
-                </span>
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
+        {matches.length > limit && (
+          <Button variant="ghost" size="xs" onClick={() => setLimit(limit + PAGE_SIZE)}>
+            显示更多
+          </Button>
+        )}
+      </footer>
+    </Panel>
+  );
+}
 
-      <section className="panel">
-        <h2 className="panel-title">技术栈</h2>
-        <div className="about-tags">
-          {STACK.map((s) => (
-            <span className="pill muted" key={s}>
-              {s}
-            </span>
-          ))}
+export default function SettingsView({ onEaster }: { onEaster: () => void }) {
+  return (
+    <div className="view preferences-view">
+      <PageHeader title="设置" />
+      <ModuleCenter />
+      <Panel spacing="none" variant="flush" aria-labelledby="preferences-title">
+        <div className="preferences-head">
+          <h2 id="preferences-title">
+            <SlidersHorizontal size={17} aria-hidden="true" />
+            通用
+          </h2>
         </div>
-      </section>
-
-      <section className="panel">
-        <h2 className="panel-title">相关链接</h2>
-        <div className="about-links">
-          {LINKS.map((l) => (
-            <a key={l.url} href={l.url} target="_blank" rel="noreferrer">
-              {l.label} ↔
-            </a>
-          ))}
-        </div>
-      </section>
-
-      <p className="about-foot">
-        CC BY-NC-SA 4.0 · 用 <strong>mise</strong> 管理你的运行时，让环境回归简单。
-      </p>
+        <StartupSetting />
+        <UpdateSetting onEaster={onEaster} />
+        <details className="preferences-about">
+          <summary>
+            关于 Z.Env
+            <ChevronDown size={16} aria-hidden="true" />
+          </summary>
+          <p>Z.Env 使用 mise 管理运行时和项目环境。基于 Tauri 2、Rust 和 React 构建。</p>
+          <div>
+            {LINKS.map(({ label, url }) => (
+              <a key={url} href={url} target="_blank" rel="noreferrer">
+                {label}
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </a>
+            ))}
+          </div>
+          <span>CC BY-NC-SA 4.0</span>
+        </details>
+      </Panel>
     </div>
   );
 }

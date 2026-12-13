@@ -360,7 +360,7 @@ export function stableBinPath(manager: string, name: string, path: string): Prom
 export interface DoctorCheck {
   id: string;
   title: string;
-  level: "ok" | "warn" | "fail";
+  level: "ok" | "warn" | "fail" | "skipped";
   detail: string;
   hint: string;
   fixable: boolean;
@@ -401,6 +401,7 @@ export interface SystemEnvVar {
 /** 环境变量中心快照 */
 export interface EnvCenterSnapshot {
   configPath: string;
+  revision: string;
   exists: boolean;
   entries: GlobalEnvEntry[];
   conflicts: EnvConflict[];
@@ -412,14 +413,18 @@ export function envCenterList(): Promise<EnvCenterSnapshot> {
   return invoke("env_center_list");
 }
 
+export function envCenterConflictCount(): Promise<number> {
+  return invoke("env_center_conflict_count");
+}
+
 /** 设置一个全局 env（写入全局 mise config 的 [env] 段） */
-export function envCenterSet(key: string, value: string): Promise<string> {
-  return invoke("env_center_set", { key, value });
+export function envCenterSet(key: string, value: string, revision: string): Promise<string> {
+  return invoke("env_center_set", { key, value, revision });
 }
 
 /** 移除一个全局 env */
-export function envCenterRemove(key: string): Promise<string> {
-  return invoke("env_center_remove", { key });
+export function envCenterRemove(key: string, revision: string): Promise<string> {
+  return invoke("env_center_remove", { key, revision });
 }
 
 // ---------- 项目发现 ----------
@@ -553,6 +558,7 @@ export interface SnapshotMachine {
 
 /** 快照的容器运行时层：**只记录不重建**，恢复时不会创建引擎、机器、镜像或卷 */
 export interface SnapshotRuntimes {
+  skipped?: boolean;
   engines?: string[];
   machines?: SnapshotMachine[];
   currentContext?: string;
@@ -586,6 +592,7 @@ export interface SnapshotSummary {
   brewPackages: number;
   /** 记录到的 Linux 机器数量；仅记录，恢复时不会重建 */
   runtimeMachines: number;
+  containersSkipped?: boolean;
   path: string;
 }
 
@@ -677,6 +684,14 @@ export function recipePreview(
 
 /** 通用错误信息提取 */
 export function errorMessage(e: unknown): string {
+  if (
+    e instanceof TypeError &&
+    typeof window !== "undefined" &&
+    !("__TAURI_INTERNALS__" in window) &&
+    /undefined.*invoke|invoke.*undefined/.test(e.message)
+  ) {
+    return "请在 Z.Env 桌面应用中连接本机。";
+  }
   if (typeof e === "string") return e;
   if (e instanceof Error) return e.message;
   return String(e);

@@ -1,0 +1,77 @@
+.preset-library {
+  container: presets / inline-size;
+  min-width: 0;
+  border-radius: var(--r-lg);
+  padding: var(--pad-card);
+  background: var(--card);
+  box-shadow: var(--surface-shadow);
+}
+.project-preset-content .preset-library {
+  padding: var(--gap-block) 0 0;
+  box-shadow: none;
+}
+.preset-library h2 {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+.preset-library-head,
+.preset-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-tight);
+}
+.preset-library-head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.preset-library-head p,
+.preset-card :is(span, code) {
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+}
+.preset-entries {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--gap-block);
+  margin-block: var(--gap-block);
+}
+.preset-entries:last-of-type {
+  margin-bottom: 0;
+}
+.preset-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--gap-tight);
+  padding-block: var(--gap-tight);
+  border-top: 1px solid var(--border);
+}
+.preset-entry > .preset-actions {
+  gap: 0;
+  padding-top: var(--gap-micro);
+}
+.preset-card {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-micro);
+  padding: var(--gap-tight);
+  margin-left: calc(-1 * var(--gap-tight));
+  text-align: left;
+  border-radius: var(--r-sm);
+  overflow-wrap: anywhere;
+}
+.preset-card strong {
+  font-weight: 500;
+}
+.preset-card:hover:enabled {
+  background: var(--surface-2);
+}
+.preset-card:hover:enabled strong {
+  color: var(--primary);
+}
+@container presets (max-width: 560px) {
+  .preset-entries {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

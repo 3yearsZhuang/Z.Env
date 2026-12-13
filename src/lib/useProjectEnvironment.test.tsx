@@ -5,12 +5,16 @@ import fixture from "../../fixtures/project-environment/contract-v1.json";
 import { projectEnvironment, type ProjectEnvironment } from "../api/projectEnvironment";
 import { inventoryCancel } from "../api/inventoryQuery";
 import { useInventory } from "./useInventory";
-import { useProjectEnvironment } from "./useProjectEnvironment";
+import { useProjectEnvironment, usePythonProjectEnvironment } from "./useProjectEnvironment";
+import { pythonProject, type PythonProjectEnvironment } from "../api/pythonProject";
+import pythonFixture from "../../fixtures/project-environment/python-project-v1.json";
+vi.mock("../api/pythonProject", () => ({ pythonProject: vi.fn() }));
 vi.mock("./useInventory", () => ({ useInventory: vi.fn() }));
 vi.mock("../api/inventoryQuery", () => ({ inventoryCancel: vi.fn() }));
 vi.mock("../api/projectEnvironment", () => ({ projectEnvironment: vi.fn() }));
 const scan = {
   snapshot: { requestId: "inventory-contract" },
+  ready: true,
   loading: false,
   cancelling: false,
   error: null,
@@ -110,3 +114,78 @@ it("身份不符和清单刷新均撤销旧结果的有效状态", async () => {
   rerender({ active: false });
   expect(result.current.stale).toBe(true);
 });
+
+function setupPython() {
+  const report = structuredClone(pythonFixture) as PythonProjectEnvironment;
+  report.virtualEnvironment = {
+    state: "linked",
+    baseExecutable: "/fixture/bin/python",
+    providerId: "mise",
+    version: "3.13.15",
+    requirementMatch: "satisfied",
+  };
+  const snapshot = {
+    requestId: report.snapshotRequestId,
+    providers: [
+      {
+        providerId: "mise",
+        status: "ok",
+        stale: false,
+        error: null,
+        coverage: { complete: true, truncated: false, toolIds: ["python"] },
+      },
+    ],
+    installations: report.candidates.map(({ installationId, providerId, locator, version }) => ({
+      installationId,
+      toolId: "python",
+      providerPackage: { providerId },
+      locator,
+      version,
+      health: "healthy",
+      stale: false,
+      canonicalExecutablePath: providerId === "mise" ? "/fixture/bin/python" : null,
+    })),
+  };
+  const data = { ...scan, snapshot };
+  vi.mocked(useInventory).mockReturnValue(data as unknown as ReturnType<typeof useInventory>);
+  vi.mocked(pythonProject).mockImplementation(async (r) => ({ ...report, requestId: r.requestId }));
+  return { data, report };
+}
+it("等清单就绪后只发送 Python 目录和两项请求身份", async () => {
+  const { data } = setupPython();
+  data.ready = false;
+  const { result, rerender } = renderHook(() =>
+    usePythonProjectEnvironment("/fixture/project", true),
+  );
+  expect(pythonProject).not.toHaveBeenCalled();
+  data.ready = true;
+  rerender();
+  await waitFor(() => expect(result.current.stale).toBe(false));
+  expect(useInventory).toHaveBeenCalledWith(true, "python");
+  expect(pythonProject).toHaveBeenCalledExactlyOnceWith({
+    path: "/fixture/project",
+    requestId: expect.any(String),
+    snapshotRequestId: pythonFixture.snapshotRequestId,
+  });
+  expect(result.current.report?.virtualEnvironment?.state).toBe("linked");
+});
+it.each(["项目目录", "重复候选", "缺少候选", "清单过期", "基础解释器", "来源截断", "重复清单"])(
+  "拒绝 Python %s 异常的核对报告",
+  async (reason) => {
+    const {
+      data: { snapshot },
+      report,
+    } = setupPython();
+    if (reason === "项目目录") report.projectDirectory = "/other";
+    if (reason === "重复候选") report.candidates.push(report.candidates[0]);
+    if (reason === "缺少候选") report.candidates.pop();
+    if (reason === "清单过期") snapshot.installations[0].stale = true;
+    if (reason === "基础解释器") snapshot.installations[0].canonicalExecutablePath = "/different";
+    if (reason === "来源截断") snapshot.providers[0].coverage.truncated = true;
+    if (reason === "重复清单") snapshot.installations.push(snapshot.installations[0]);
+    const { result } = renderHook(() => usePythonProjectEnvironment("/fixture/project", true));
+    await waitFor(() => expect(result.current.error).toBeTruthy());
+    expect(result.current.stale).toBe(true);
+    expect(result.current.report).toBeNull();
+  },
+);

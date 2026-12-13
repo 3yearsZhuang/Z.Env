@@ -65,7 +65,7 @@ it("Python 读取不复用 Node 范围，来源和隔离探针分开，绑定与
   const dialog = await screen.findByRole("dialog", { name: "测试计划" });
   expect(dialog.textContent).toContain("bind");
   fireEvent.click(screen.getByRole("button", { name: "关闭测试计划" }));
-  fireEvent.click(screen.getByRole("button", { name: "重试 pyenv Python 来源" }));
+  fireEvent.click(screen.getByRole("button", { name: "刷新 pyenv Python 来源" }));
   expect(state.refresh).toHaveBeenCalledWith("pyenv");
 });
 it("来源失败空结果不能被报告为未安装，过期结果不显示已验证", () => {

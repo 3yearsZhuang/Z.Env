@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { envCenterRemove, envCenterSet, type EnvCenterSnapshot } from "../api";
 import EnvPanel from "./EnvPanel";
+import { confirmWrite } from "../lib/confirm";
+vi.mock("../lib/confirm", () => ({ confirmWrite: vi.fn() }));
 
 vi.mock("../api", () => ({
   envCenterSet: vi.fn(),
@@ -11,6 +13,7 @@ vi.mock("../api", () => ({
 }));
 
 const snap: EnvCenterSnapshot = {
+  revision: "test",
   configPath: "/Users/me/.config/mise/config.toml",
   exists: true,
   entries: [
@@ -26,6 +29,7 @@ const snap: EnvCenterSnapshot = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(confirmWrite).mockResolvedValue(true);
   vi.mocked(envCenterSet).mockResolvedValue("已写入");
   vi.mocked(envCenterRemove).mockResolvedValue("已移除");
 });
@@ -55,7 +59,11 @@ describe("EnvPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "添加" }));
 
     await waitFor(() =>
-      expect(envCenterSet).toHaveBeenCalledWith("NODE_OPTIONS", "--max-old-space-size=4096"),
+      expect(envCenterSet).toHaveBeenCalledWith(
+        "NODE_OPTIONS",
+        "--max-old-space-size=4096",
+        snap.revision,
+      ),
     );
     expect(reload).toHaveBeenCalledTimes(1);
     expect(screen.getByText("已写入")).toBeTruthy();
@@ -83,8 +91,43 @@ describe("EnvPanel", () => {
     const reload = vi.fn();
     render(<EnvPanel snap={snap} reload={reload} />);
     fireEvent.click(screen.getByRole("button", { name: "删除" }));
-    await waitFor(() => expect(envCenterRemove).toHaveBeenCalledWith("HTTP_PROXY"));
+    await waitFor(() => expect(envCenterRemove).toHaveBeenCalledWith("HTTP_PROXY", snap.revision));
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("刷新产生新版本时不能把旧草稿写回，允许放弃并重新编辑", () => {
+    const view = render(<EnvPanel snap={snap} reload={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+    fireEvent.change(screen.getByLabelText("修改 HTTP_PROXY"), { target: { value: "draft" } });
+    view.rerender(<EnvPanel snap={{ ...snap, revision: "next" }} reload={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "保存" })).toHaveProperty("disabled", true);
+    fireEvent.keyDown(screen.getByLabelText("修改 HTTP_PROXY"), { key: "Enter" });
+    expect(envCenterSet).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "结束本次编辑" }));
+    expect(screen.getByRole("button", { name: "编辑" })).toHaveProperty("disabled", false);
+  });
+
+  it("删除取消不写入，添加同名变量也不覆盖原有配置", async () => {
+    vi.mocked(confirmWrite).mockResolvedValueOnce(false);
+    render(<EnvPanel snap={snap} reload={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "删除" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "删除" })).toHaveProperty("disabled", false),
+    );
+    expect(confirmWrite).toHaveBeenCalledTimes(1);
+    expect(envCenterRemove).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("变量名"), { target: { value: " HTTP_PROXY " } });
+    expect(screen.getByRole("button", { name: "添加" })).toHaveProperty("disabled", true);
+    expect(envCenterSet).not.toHaveBeenCalled();
+  });
+
+  it("读取失败时只能重试，不能基于旧值写入", () => {
+    const reload = vi.fn();
+    render(<EnvPanel snap={snap} reload={reload} readError="权限不足" />);
+    expect(screen.getByRole("alert").textContent).toContain("权限不足");
+    expect(screen.getByRole("button", { name: "编辑" })).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    expect(reload).toHaveBeenCalledOnce();
   });
 
   it("系统变量默认折叠，展开后可搜索过滤", () => {

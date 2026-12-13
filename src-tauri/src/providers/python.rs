@@ -152,7 +152,7 @@ fn known_mise_alias(base: &Path, locator: &Path, name: &str) -> bool {
         return false;
     };
     let minor = target.rsplit_once('.').map(|(v, _)| v).unwrap_or("");
-    if name != "latest" && name != "3" && name != minor {
+    if !matches!(name, "latest" | "global" | "3") && name != minor {
         return false;
     }
     let exact = base.join(target);
@@ -260,10 +260,19 @@ fn collect_directories(run: &mut ScanRun<'_>, base: &Path, uv: bool) {
         };
         let trusted =
             version.is_some_and(stable) && (!uv || name.split('-').nth(2) == Some("macos"));
+        // macOS 的系统项直接链接到可执行文件，不能在它下面再寻找 bin/python3。
+        // 只识别指向系统 Python 的明确链接，不执行、不声明所有权。
+        let system_link = run.provider == ProviderId::Mise
+            && name
+                .strip_prefix("system (")
+                .and_then(|s| s.strip_suffix(')'))
+                .is_some_and(stable)
+            && fs::read_link(&locator).is_ok_and(|path| path == Path::new("/usr/bin/python3"));
         let known_alias = if uv {
             known_uv_alias(base, &locator, name)
         } else {
-            run.provider == ProviderId::Mise && known_mise_alias(base, &locator, name)
+            system_link
+                || (run.provider == ProviderId::Mise && known_mise_alias(base, &locator, name))
         };
         if !trusted && !known_alias {
             run.problem(
@@ -272,7 +281,11 @@ fn collect_directories(run: &mut ScanRun<'_>, base: &Path, uv: bool) {
                 "部分 Python 版本别名或构建变体保持未验证",
             );
         }
-        let executable = executable(run, &locator);
+        let executable = if system_link {
+            locator.clone()
+        } else {
+            executable(run, &locator)
+        };
         run.observe(Candidate {
             provider_package: ProviderPackage {
                 provider_id: run.provider,
@@ -284,9 +297,17 @@ fn collect_directories(run: &mut ScanRun<'_>, base: &Path, uv: bool) {
             declared_version: version.map(str::to_owned),
             ownership: Ownership::Observed,
             evidence: vec![evidence(
-                "pythonInstallDirectory",
+                if system_link {
+                    "pythonSystemLink"
+                } else {
+                    "pythonInstallDirectory"
+                },
                 &locator,
-                "仅观察来源目录，不授予删除或接管权限",
+                if system_link {
+                    "系统 Python 链接，仅记录路径，不执行或接管"
+                } else {
+                    "仅观察来源目录，不授予删除或接管权限"
+                },
             )],
             locator,
             trusted,
