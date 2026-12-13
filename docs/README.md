@@ -16,6 +16,7 @@
 | 文档 | 用途 |
 | --- | --- |
 | [跨平台实施方案](./cross-platform-implementation.md) | 七类工具、三平台完成线、十二个工作包与验收门槛（当前实施契约） |
+| [功能模块：选择、停用与验收](./feature-modules.md) | 首次选择、升级兼容、停用边界、项目体检和隔离验收 |
 | [重构规划](./refactor-plan.md) | 从 mise 图形界面转向本机工具中心的领域模型与六阶段路线 |
 | [发布 Runbook](./release.md) | 版本、标签、三平台打包、更新元数据与历次踩坑 |
 
@@ -23,6 +24,7 @@
 
 | 文档 | 覆盖范围 |
 | --- | --- |
+| [AI 工作区与功能核查 2026-12-13](./ai-workspace-2026-12-13.md) | 项目级 MCP、Skills、提示词分发与恢复，变量外改保护和已有功能缺口 |
 | [P9 / 38 审计修复](./audit-fixes.md) | 项目绑定、TOML 配置、任务互斥、包 ID、Linux、快照、托管与日志脱敏 |
 | [P10 / 39 前端优化](./frontend-polish.md) | 项目搜索分页、状态反馈、键盘操作、任务取消、按需加载 |
 | [前端体系收敛与开销优化](./frontend-optimization.md) | 死规则与覆盖规则清理、令牌与刻度统一、采样/编辑器开销、提示与空态统一、无障碍与组件测试 |
@@ -53,7 +55,8 @@
 | [跨平台执行底座](./cross-platform-foundation.md) | Windows 有界探针、Job 对象、稳定文件身份与显式环境策略 |
 | [原生 launcher](./cross-platform-launcher.md) | 按实例启动、显式环境与 shim/桌面接入边界 |
 | [统一操作计划 v2](./operation-plan-v2.md) | tagged subject、步骤图投影、v1 兼容与执行边界 |
-| [容器运行时只读观察 2026-11-20](./runtime-observation-2026-11-20.md) | 引擎/机器/context 只读探测、稀疏磁盘实测、状态语义与未开工的写操作边界 |
+| [Docker 容器管理](./docker-containers.md) | Compose 分组、端口搜索、日志、资源采样和单容器启停 |
+| [容器运行时观察与 context 切换 2026-11-20](./runtime-observation-2026-11-20.md) | 引擎与机器探测、稀疏磁盘实测、快照记录与 Docker context 切换 |
 
 ## 历史档案（只增不改）
 

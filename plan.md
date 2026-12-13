@@ -5,7 +5,12 @@
 > 文档导航见 [docs/README.md](./docs/README.md)，历史状态见 [2026-11-06 快照](./docs/archive/plan-status-2026-11-06.md)，
 > P0–P8 条目 17 / 24 / 37 等仍指 [原开发志](./docs/archive/devlog-P0-P8.md)。
 
-## 当前状态（2026-11-07）
+## 当前状态（2026-12-14）
+
+- [Docker 容器管理](./docs/docker-containers.md)已接入「服务与容器」。本地容器的运行状态、Compose 分组、资源采样和日志与引擎管理分开展示。单容器启停、重启使用应用写锁与一次性计划。
+- 项目页已接入 [Python 声明和虚拟环境核对](./src/components/PythonProjectReport.tsx)。[原生检查](./src-tauri/src/project_environment/venv.rs)只读核对基础解释器引用。配方复用与 Python 报告已兼容真实清单身份，配方执行仍关闭。
+
+- 本地工作区新增[项目级 AI 工作区和功能核查](./docs/ai-workspace-2026-12-13.md)，并修复全局变量外改覆盖风险。基线为 `feat/runtime-observation` 的 `9886902`。以下较早的 PR、CI 和版本记录只代表各自验收时点。
 
 - 本切片主线基线 `c6214837b1ec3920349ca4316feb0bb76d99d410`：第 48–50 项、[Python 补偿安全 PR #11](https://github.com/3yearsZhuang/Z.Env/pull/11)、[Recipe 契约 PR #12](https://github.com/3yearsZhuang/Z.Env/pull/12) 和 [父作用域 PR #13](https://github.com/3yearsZhuang/Z.Env/pull/13) 已合并，[基线主线 CI](https://github.com/3yearsZhuang/Z.Env/actions/runs/42278461417) 全部通过。
   [第 50 项主线 CI](https://github.com/3yearsZhuang/Z.Env/actions/runs/42255298931) 全部通过；[PR #10](https://github.com/3yearsZhuang/Z.Env/pull/10) 的本地前端 44 文件 / 370 项、18 项浏览器模拟交互和 12 组布局检查通过。真实 WebView 交互仍未完成；确认桌面解锁并重建捕获会话后，macOS ScreenCaptureKit 仍返回内部错误 `-3811`。
@@ -28,14 +33,15 @@
 
 | 范围 | 实现 | 自动验证 | 实机验证 | 发布 |
 | --- | --- | --- | --- | --- |
+| 项目级 AI 工作区 | 三工具的 MCP、单文件 Skills、提示词和分发目标，含冲突保护与单步撤销 | 临时目录测试、前端组件测试与浏览器示例 | macOS 隔离 WebView 调用已验证，完整交互与各端实际加载待补 | 未发布 |
 | macOS Node 清单、计划、绑定与项目核对 | 限定范围已接入 | 当前 CI / 本地门禁通过 | mise 安装卸载与三种绑定已有隔离证据；Homebrew 写入/托管、打包 IPC 待补 | 新流程未发布 |
 | macOS Python 五来源及四渠道安装/卸载 | 已接入 | 当前 CI / 本地门禁通过 | mise/uv 闭环、brew 可丢弃前缀、pyenv 受控编译已有证据；更多 formula/失败取消与 IPC 待补 | 未发布 |
-| Python 声明、mise 绑定/解绑与补偿 | 已接入 `mise which` 核验 | 执行器补偿与冲突测试已有覆盖 | 临时项目与真实 mise 绑定/解绑已有证据；已有 `.venv`、终端/IDE 与其他平台待补 | 未发布 |
+| Python 声明、mise 绑定/解绑与补偿 | 已接入 `mise which` 核验 | 执行器补偿与冲突测试已有覆盖 | 临时项目与真实 mise 绑定/解绑已有证据。本轮核对真实 `.venv` 及生成绑定差异，终端/IDE 与其他平台待补 | 未发布 |
 | 工具目录与前端收敛 | 七工具登记、目录重试、全来源能力展开与旧渠道入口已接入 | 前端回归及 Python 目录三平台契约通过；CI 见 PR | 打包桌面 IPC 待补 | 未发布 |
 | 项目配方 | 分工具快照、请求版本/项目要求与既有安装门禁只读汇总；真实计划缓存隔离 | 生产入口与真实查询扫描、声明/失效/缓存回归及前端 IPC 参数验证；远端结果见 PR | 打包 WebView IPC 与执行闭环待验收 | 未发布 |
 | 执行底座 / v2 / launcher | Windows probe 与文件保护、Node/Python v2、原生 launcher 已接入 | 三平台完整 CI 通过 | macOS 原生 Node 启动已有证据；Windows launcher、shim、provider 环境及 IPC 待补 | 未发布 |
 | Java/Go/Rust/Git/uv 与 Windows/Linux 新流程 | 目录登记或旧兼容入口；新适配待实施 | 现有 CI 不代表新渠道验证完成 | 七工具三平台闭环未完成 | 未发布 |
-| 容器运行时只读观察（路线 A） | 引擎/机器/context/磁盘占用探测与 doctor 项已接入；**无任何启停写操作** | Rust 410 项（含 runtimes 14 + doctor 2）、前端 580 项（含 RuntimeSection 9）通过 | 仅 macOS 真实 CLI 比对；Windows/Linux、Podman、Colima 无实机证据，打包 WebView 待补 | 未发布 |
+| 容器运行时只读观察（路线 A） | 引擎/机器/context/磁盘占用探测与 doctor 项已接入。引擎本身的启停未开放，单容器管理见第 64 项 | Rust 410 项（含 runtimes 14 + doctor 2）、前端 580 项（含 RuntimeSection 9）通过 | 仅 macOS 真实 CLI 比对；Windows/Linux、Podman、Colima 无实机证据，打包 WebView 待补 | 未发布 |
 
 以上实机证据来自各工作包实施记录，保留当时工具版本与范围；本轮未重新执行这些真实写入。
 Python 能力账本已校准至现有实现；第 49 项已修正配方默认 Node 快照和项目要求判断，详情见 [配方记录](./docs/p14-project-recipes.md)。
@@ -50,6 +56,11 @@ Python 能力账本已校准至现有实现；第 49 项已修正配方默认 No
 | 🚧 已合并，实机验收待补 / 50 | [PR #10](https://github.com/3yearsZhuang/Z.Env/pull/10)：Node/Python 卡片对称连接本机实例与现有操作计划；保留工具/渠道/原生包身份 | 当前激活成功读取才消费意图；单份跨工具弹窗协调、键盘/焦点、失败重试与窄窗验证分别记录在 [实施记录](./docs/tool-card-actions-2026-11-06.md) |
 | 🚧 本地完成，待审核 / 58 | 容器运行时只读观察（路线 A）：`runtimes` 域、`runtime_overview` 命令、doctor `container-runtime` 项、服务与缓存页区块、**快照容器层（只记录不重建）**；不含任何启停/创建/删除 | 本地 Rust 413 / 前端 581 项与全部门禁通过；macOS 真实 CLI 与快照采集比对一致；详见 [实施记录](./docs/runtime-observation-2026-11-20.md)。退出条件：Windows/Linux 与 Podman/Colima 实机解析核对、打包 WebView IPC 通过 |
 | 🚧 本地完成，待审核 / 59 | Docker context 切换（路线 B 首个写操作）：独立 `SwitchContext` 目标、`runtime_context_plan` / `runtime_context_execute`、配置指纹重验、单次消费、CLI 优先回滚；**同时修复全应用的 `window.confirm` 失效**（打包 WKWebView 里静默按"确定"返回 true，改用 Tauri 原生对话框） | 本地 Rust 427 / 前端 587 项与全部门禁通过；打包 WebView 中已验证原生确认框、取消不写入、执行后 journal 三步 completed；真实 `~/.docker/config.json` 全程未变。未验证：切换后界面刷新仅有 jsdom 集成测试（已确认移除接线即失败）；Windows/Linux 路径与权限语义仍未实机核对。详见 [实施记录](./docs/runtime-observation-2026-11-20.md) |
+| 🚧 本地实现 / 60 | [AI 工作区](./docs/ai-workspace-2026-12-13.md)支持项目内 Codex、Claude Code、Gemini CLI 配置的维护、预览和确认。全局变量延迟加载并校验编辑版本。 | 隔离 macOS WebView 实际写入 8 个项目文件并验证拒绝重放、撤销和变量冲突。仍需跨平台与真实客户端加载验证。现有外部配置导入、密钥引用、进程中断恢复需单独设计。 |
+| 🚧 本地实现 / 61 | [侧栏分组与快速跳转](./DESIGN.md)按本机环境、配置管理、系统维护组织功能，独立软件安装、环境体检和操作历史入口，保留编辑与任务会话。 | 本地前端 632 项、Node 3 项、Rust 439 项通过。浏览器示例检查 31 个页面与窗口状态。macOS arm64 调试包构建与本地签名校验通过，未发布。 |
+| 🚧 本地实现 / 62 | [环境概览和任务分组](./DESIGN.md)调整为本机环境、项目与 AI、系统维护。可按目录重开最近项目、往返项目编辑器与 AI 配置、通过快捷搜索筛选软件。缓存清理单列，维护页面按需读取。 | 本地前端 649 项和 Node 3 项通过。浏览器示例检查 44 个页面与窗口状态，覆盖草稿保护、项目跳转、软件检索、深浅主题和窄窗口。macOS arm64 调试包构建及本地签名校验通过，尚未实机验收新版交互或发布。 |
+| 🚧 本地实现 / 63 | 项目编辑器支持切换 Node.js 和 Python，分开显示项目声明、已有 `.venv` 的基础解释器与匹配实例。锁定当前项目与 mise 实例，点击即可预览配置差异。修正系统 Python 链接及真实清单 ID 校验。 | 本地前端 674 项、Node 3 项、Rust 443 项通过。浏览器示例 44 个状态通过。macOS 临时项目的真实 `.venv` 关联到 Python 3.13.15，生成并在浏览器回放实际绑定预览，未执行写入。macOS arm64 调试包构建和本地签名校验通过，打包版原生交互和发布待验收。 |
+| 🚧 本地实现 / 64 | [Docker 容器](./docs/docker-containers.md)支持按项目和状态筛选、日志、资源采样、单容器启动/停止/重启。执行前重验引擎和容器，切换 context 时重验目标端点。 | 本地前端 694 项、Node 3 项、Rust 452 项通过。浏览器验证 Docker 11 个状态和通用 35 个状态。本机 OrbStack 完成清单、资源和预览读取。隔离 macOS WebView 通过真实 CLI 在模拟引擎完成日志、启停和重放拒绝。实际引擎写入、确认框交互和其他平台待验收，未发布。 |
 
 48–50 分别以独立 PR 推进，按各项实现、本地与远端验证记录状态。主视图换位与后续工具扩展依赖现有能力/动作一致。
 
@@ -57,8 +68,8 @@ Python 能力账本已校准至现有实现；第 49 项已修正配方默认 No
 
 | 顺序 / 条目 | 交付 | 退出条件 |
 | --- | --- | --- |
-| 51，准备/签发底座已实现 | macOS Node/Python 配方最小执行；限定显式单项目、原生 mise、各一个精确版本与 project/direct；[未签发准备](./docs/recipe-unissued-preparation-2026-11-07.md) 之后接父批准、提交扫描凭证、唯一实际实例、NoChange 与混合 journal | 依赖 49 与真实 WebView 验收；一个后端写任务串接安装→配置→验证，成功项保留；失败/未执行项重扫重签；部分失败、取消、外改、补偿冲突、重启中断及真实 WebView IPC 通过 |
-| 52，与 49–51 的只读工作可并行 | Python 已有虚拟环境与现有渠道验收 | `.venv` 基础解释器引用、全局作用域与终端/IDE分别核对；Node Homebrew 写入/托管、更多 formula 和真实失败取消证据补齐 |
+| 51，准备/签发底座及真实安装 ID 解码已实现 | macOS Node/Python 配方最小执行；限定显式单项目、原生 mise、各一个精确版本与 project/direct；[未签发准备](./docs/recipe-unissued-preparation-2026-11-07.md) 之后接父批准、提交扫描凭证、唯一实际实例、NoChange 与混合 journal | 依赖 49 与真实 WebView 验收；一个后端写任务串接安装→配置→验证，成功项保留；失败/未执行项重扫重签；部分失败、取消、外改、补偿冲突、重启中断及真实 WebView IPC 通过 |
+| 52，基础解释器引用已接入 | Python 已有虚拟环境与现有渠道验收 | 补齐打包版 `.venv` 场景，分别核对全局作用域、终端和 IDE。补齐 Node Homebrew 写入/托管、更多 formula 和真实失败取消证据 |
 | 53，可独立推进底座 | launcher shim 与 Windows provider 环境 | 自有收据/文件指纹/安装删除闭环；Windows 原生 argv/cwd/env/退出码及回收验证通过；新增入口纳入统一任务 |
 | 54 | Node Windows/Linux 纵向推广 | 依赖 53 相关底座；逐平台安装、绑定、解除、卸载、实际路径、失败/取消与桌面 IPC 通过 |
 | 55 | 其余工具逐个适配 | Java/Go→Rust→Git/uv；固定既定渠道、身份、作用域和副作用，逐工具记录三平台实现/自动/实机/发布 |
@@ -73,7 +84,7 @@ Python 能力账本已校准至现有实现；第 49 项已修正配方默认 No
 | --- | --- | --- |
 | 🚧 | P11 / 40 多来源只读清单 | Windows/Linux 与其余工具的实际来源逐项接入 |
 | 🚧 | P12 / 41 统一操作与验证 | Homebrew Node 真实写入/托管与打包 IPC；三平台执行、取消和实际结果核验 |
-| 🚧 | P13 / 42 项目环境 | Python 已有 `.venv`、作用域/终端核对；其余工具与平台扩展 |
+| 🚧 | P13 / 42 项目环境 | Python 已有 `.venv` 静态核对已接入。待核对全局作用域、终端与 IDE，扩展其他工具及平台 |
 | 🚧 | P14 / 43 工具目录与配方 | 能力账本校准、实例/计划导航、配方正确输入及执行、其余工具适配 |
 | ⬜ | P15 / 44 诊断与运维 | doctor v2、PATH 治理、服务/缓存归属与统一计划；Windows 服务先只读 |
 | ⬜ | P16 / 45 快照迁移与收口 | 迁移意图、旧格式读取、旧入口替代、Intel Mac 与三平台发布产物验收 |
