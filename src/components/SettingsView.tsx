@@ -448,7 +448,7 @@ export default function SettingsView({ onEaster }: { onEaster: () => void }) {
               </a>
             ))}
           </div>
-          <span>CC BY-NC-SA 4.0</span>
+          <span>MIT 许可</span>
         </details>
       </Panel>
     </div>

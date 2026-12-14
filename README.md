@@ -111,4 +111,4 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 
 ## 许可
 
-Z.Env 使用 [CC BY-NC-SA 4.0](./LICENSE)。部分运行时图标来自 [Devicon](https://devicon.dev/)、[Simple Icons](https://simpleicons.org/) 和 [Iconify](https://iconify.design/)，权利归各自作者。
+Z.Env 的项目原创代码和技术文档使用 [MIT 许可](./LICENSE)。第三方依赖、图标、商标和其他外部素材沿用各自条款。部分运行时图标来自 [Devicon](https://devicon.dev/)、[Simple Icons](https://simpleicons.org/) 和 [Iconify](https://iconify.design/)，权利归各自作者。

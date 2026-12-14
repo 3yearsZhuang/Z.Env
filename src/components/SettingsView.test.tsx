@@ -31,6 +31,12 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("SettingsView", () => {
+  it("在关于中显示项目许可", () => {
+    render(<SettingsView onEaster={vi.fn()} />);
+    fireEvent.click(screen.getByText("关于 Z.Env"));
+    expect(screen.getByText("MIT 许可")).toBeTruthy();
+  });
+
   it("显示应用版本与操作历史（kind 映射为中文）", async () => {
     render(<SettingsView onEaster={vi.fn()} />);
     await waitFor(() => expect(screen.getByText("0.7.1")).toBeTruthy());

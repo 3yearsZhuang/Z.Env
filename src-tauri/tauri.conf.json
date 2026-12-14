@@ -35,6 +35,7 @@
   },
   "bundle": {
     "active": true,
+    "license": "MIT",
     "targets": "all",
     "createUpdaterArtifacts": true,
     "macOS": {
