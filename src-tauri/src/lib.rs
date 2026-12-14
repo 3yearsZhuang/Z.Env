@@ -340,8 +340,53 @@ fn unlink_version(
 
 /// 仅解析项目本地声明和固定文件名，不调用管理器、脚本或容器引擎。
 #[tauri::command(async)]
-fn project_readiness(path: String) -> Result<project_environment::ProjectReadiness, String> {
-    project_environment::project_readiness(&path).map_err(String::from)
+fn project_readiness(
+    path: String,
+    registry: tauri::State<'_, modules::Registry>,
+) -> Result<project_environment::ReadinessReport, String> {
+    let project = project_environment::project_readiness(&path)?;
+    Ok(project.summarize(registry.selection()?))
+}
+
+/// 项目载入不触发此命令。只在用户选择打开工具时核对目标和本地 HEAD。
+#[tauri::command(async)]
+fn project_launch_plan(
+    _access: modules::Access,
+    state: tauri::State<'_, operation_plan::OperationPlanService>,
+    path: String,
+) -> Result<operation_plan::LaunchPreview, String> {
+    state.preview_launch(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn project_launch_execute(
+    _access: modules::Access,
+    state: tauri::State<'_, operation_plan::OperationPlanService>,
+    plan_id: String,
+    target: operation_plan::LaunchTarget,
+) -> Result<operation_plan::LaunchReceipt, String> {
+    state
+        .execute_launch(&plan_id, target)
+        .map_err(|e| e.to_string())
+}
+
+/// 仅在用户要求核对 npm 时读取锁文件和本机依赖，不启动进程。
+#[tauri::command(async)]
+fn project_npm_plan(
+    _access: modules::Access,
+    state: tauri::State<'_, operation_plan::OperationPlanService>,
+    path: String,
+) -> Result<operation_plan::NpmPreview, String> {
+    state.preview_npm(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn project_npm_execute(
+    _access: modules::Access,
+    state: tauri::State<'_, operation_plan::OperationPlanService>,
+    plan_id: String,
+) -> Result<operation_plan::ExecutionRecord, String> {
+    state.execute_npm(&plan_id).map_err(|e| e.to_string())
 }
 
 /// 读取项目根目录的 mise 配置文件内容。
@@ -1164,6 +1209,10 @@ pub fn run() {
             link_version,
             unlink_version,
             project_readiness,
+            project_launch_plan,
+            project_launch_execute,
+            project_npm_plan,
+            project_npm_execute,
             read_project_config,
             config_bind_path,
             config_replace_tools,

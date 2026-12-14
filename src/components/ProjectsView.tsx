@@ -36,6 +36,7 @@ import type { Navigate } from "../lib/nav";
 import { exportPresetFile } from "../lib/presetFileIO";
 import { useProjectEditor } from "../lib/useProjectEditor";
 import ProjectReadiness from "./ProjectReadiness";
+import ProjectLaunch from "./ProjectLaunch";
 import { useModules } from "../lib/modules";
 import { projectDirectory } from "../lib/recentProjects";
 import { useUserPresets } from "../lib/useUserPresets";
@@ -108,11 +109,16 @@ export default function ProjectsView({
   const dirty = loaded && (original === null || content !== original);
   const hasEdits = dirty && (original !== null || content.length > 0);
   const directory = target ? projectDirectory(target) : "";
+  const [launchOpen, setLaunchOpen] = useState(false);
+  const canLaunch = !!directory && enabled.development;
+  useEffect(() => {
+    if (!canLaunch || !active) setLaunchOpen(false);
+  }, [active, canLaunch]);
   const checksSection = useRef<HTMLDivElement>(null);
-  const [checking, setChecking] = useState(false);
+  const [checking, setChecking] = useState<"node" | "python">();
   const [declaredTool, setDeclaredTool] = useState<"node" | "python">();
   useEffect(() => {
-    if (!enabled.development || !active) setChecking(false);
+    if (!enabled.development || !active) setChecking(undefined);
   }, [enabled.development, active]);
   function focusChecks() {
     checksSection.current?.focus({ preventScroll: true });
@@ -193,12 +199,13 @@ export default function ProjectsView({
 
   async function readProjectAt(projectPath: string) {
     // 先解除旧保存目标：读取新目录失败时，保留草稿但不能误写回旧项目。
+    setLaunchOpen(false);
     setPath(projectPath);
     setLoadingPath(projectPath);
     setOperation("loading");
     try {
       if (!(await editor.load(projectPath))) return;
-      setChecking(false);
+      setChecking(undefined);
       setSession((value) => value + 1);
       setEnvironmentChanged(false);
     } catch (e) {
@@ -389,27 +396,29 @@ export default function ProjectsView({
         title="项目配置"
         actions={
           <>
-            {directory && openAi && (
-              <Button variant="outline" disabled={busy} onClick={() => openAi(directory)}>
-                <Blocks size={15} aria-hidden="true" /> 项目 AI 配置
-              </Button>
-            )}
-            <Button variant="outline" onClick={() => void rescan()} disabled={scanning}>
-              <RefreshCw
-                size={15}
-                className={scanning ? "state-spinning" : undefined}
-                aria-hidden="true"
-              />
-              {scanning ? "扫描中…" : "重新扫描"}
-            </Button>
             <Button
-              variant={loaded ? "secondary" : "default"}
+              variant={directory ? "outline" : "default"}
               onClick={handlePickDir}
               disabled={busy}
             >
               <FolderOpen size={16} aria-hidden="true" />
               {operation === "picking" ? "选择中…" : "选择文件夹"}
             </Button>
+            {directory && openAi && (
+              <Button variant="outline" disabled={busy} onClick={() => openAi(directory)}>
+                <Blocks size={15} aria-hidden="true" /> 项目 AI 配置
+              </Button>
+            )}
+            {canLaunch && (
+              <ProjectLaunch
+                key={session}
+                directory={directory}
+                dirty={hasEdits}
+                busy={busy}
+                open={launchOpen && active}
+                onOpenChange={setLaunchOpen}
+              />
+            )}
           </>
         }
       />
@@ -464,7 +473,10 @@ export default function ProjectsView({
           directory={directory}
           active={active}
           dirty={hasEdits}
+          busy={busy}
+          onCheck={(tool) => (checking === tool ? focusChecks() : setChecking(tool))}
           onPreferredTool={setDeclaredTool}
+          onLaunch={canLaunch && active && !busy ? () => setLaunchOpen(true) : undefined}
           navigate={onNavigate}
           openAi={openAi}
         />
@@ -481,21 +493,38 @@ export default function ProjectsView({
               发现的项目
               {discovered !== null && <Badge variant="muted">{discovered.length}</Badge>}
             </h2>
-            {!!discovered?.length && (
-              <div className="project-search">
-                <Search size={15} aria-hidden="true" />
-                <Input
-                  type="search"
-                  aria-label="搜索项目名称或路径"
-                  placeholder="搜索名称或路径"
-                  value={search}
-                  onChange={(event) => {
-                    setSearch(event.target.value);
-                    setPage(0);
-                  }}
+            <div className="project-picker-tools">
+              {!!discovered?.length && (
+                <div className="project-search">
+                  <Search size={15} aria-hidden="true" />
+                  <Input
+                    type="search"
+                    aria-label="搜索项目名称或路径"
+                    placeholder="搜索名称或路径"
+                    value={search}
+                    onChange={(event) => {
+                      setSearch(event.target.value);
+                      setPage(0);
+                    }}
+                  />
+                </div>
+              )}
+              <Button
+                size={discovered?.length ? "icon-sm" : "sm"}
+                variant="ghost"
+                aria-label={scanning ? "扫描中…" : "重新扫描"}
+                title="重新扫描"
+                onClick={() => void rescan()}
+                disabled={scanning}
+              >
+                <RefreshCw
+                  size={15}
+                  className={scanning ? "state-spinning" : undefined}
+                  aria-hidden
                 />
-              </div>
-            )}
+                {!discovered?.length && (scanning ? "扫描中…" : "重新扫描")}
+              </Button>
+            </div>
           </div>
           {scanError && (
             <div className="project-scan-error" role="alert">
@@ -730,7 +759,11 @@ export default function ProjectsView({
                     variant="link"
                     size="sm"
                     className="project-check-link"
-                    onClick={() => (checking ? focusChecks() : setChecking(true))}
+                    onClick={() =>
+                      checking
+                        ? focusChecks()
+                        : setChecking(declaredTool ?? (prefersPython ? "python" : "node"))
+                    }
                   >
                     <ScanLine size={15} />
                     核对环境
@@ -794,7 +827,8 @@ export default function ProjectsView({
             <Suspense fallback={<p role="status">正在加载项目环境核对…</p>}>
               <ProjectEnvironmentPanel
                 key={session}
-                preferredTool={declaredTool ?? (prefersPython ? "python" : "node")}
+                preferredTool={checking}
+                onSelectTool={setChecking}
                 path={target}
                 active={active}
                 dirty={hasEdits}

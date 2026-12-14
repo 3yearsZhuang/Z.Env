@@ -24,9 +24,9 @@ const ALL: [Module; 4] = [Development, Ai, Containers, Maintenance];
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Selection {
-    development: bool,
-    ai: bool,
-    containers: bool,
+    pub(crate) development: bool,
+    pub(crate) ai: bool,
+    pub(crate) containers: bool,
     maintenance: bool,
 }
 impl Selection {
@@ -102,6 +102,28 @@ struct State {
     loaded: Option<Settings>,
     active: BTreeMap<Module, usize>,
 }
+
+struct SettingsLock(fs::File);
+impl SettingsLock {
+    fn acquire(dir: &Path) -> Result<Self> {
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(dir.join("modules-v1.lock"))
+            .map_err(|_| "无法打开模块设置锁。")?;
+        file.try_lock()
+            .map_err(|_| "其他窗口正在保存设置，请稍后重试。")?;
+        Ok(Self(file))
+    }
+}
+impl Drop for SettingsLock {
+    fn drop(&mut self) {
+        // 并发启动子进程时可能短暂共享文件描述符。显式释放，不等最后一个副本关闭。
+        let _ = self.0.unlock();
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Registry {
     path: Option<PathBuf>,
@@ -153,6 +175,11 @@ impl Registry {
         let mut state = self.state.lock().map_err(|_| INVALID)?;
         Ok(self.catalog(self.current(&mut state)?))
     }
+    /// 仅用于核心界面的只读提示。执行模块命令仍必须持有 Access。
+    pub(crate) fn selection(&self) -> Result<Selection> {
+        let mut state = self.state.lock().map_err(|_| INVALID)?;
+        Ok(self.current(&mut state)?.enabled)
+    }
     fn save(
         &self,
         revision: u32,
@@ -187,15 +214,7 @@ impl Registry {
             ));
         }
         fs::create_dir_all(dir).map_err(|_| "无法创建模块设置目录。")?;
-        let writer = fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(dir.join("modules-v1.lock"))
-            .map_err(|_| "无法打开模块设置锁。")?;
-        writer
-            .try_lock()
-            .map_err(|_| "其他窗口正在保存设置，请稍后重试。")?;
+        let _writer = SettingsLock::acquire(dir)?;
         // 取得跨进程写锁后再次检查，避免覆盖预检后由另一窗口提交的设置。
         self.current(&mut state)?;
         if previous.enabled == enabled && revision != 0 {

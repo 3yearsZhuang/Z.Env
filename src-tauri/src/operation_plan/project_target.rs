@@ -26,7 +26,7 @@ const DECLARATIONS: [&str; 7] = [
 ];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-struct DirectoryStamp {
+pub(super) struct DirectoryStamp {
     readonly: bool,
     #[cfg(unix)]
     identity: (u64, u64, u32),
@@ -34,7 +34,16 @@ struct DirectoryStamp {
     identity: (u64, [u8; 16], u32),
 }
 
-fn directory_stamp(path: &Path) -> Result<DirectoryStamp, PlanError> {
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+impl DirectoryStamp {
+    pub(super) fn matches_open_directory(&self, file: &std::fs::File) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        file.metadata()
+            .is_ok_and(|m| m.is_dir() && self.identity == (m.dev(), m.ino(), m.mode()))
+    }
+}
+
+pub(super) fn directory_stamp(path: &Path) -> Result<DirectoryStamp, PlanError> {
     let metadata = std::fs::metadata(path).map_err(|_| PlanError::EvidenceUnavailable)?;
     if !metadata.is_dir() {
         return Err(PlanError::EvidenceUnavailable);

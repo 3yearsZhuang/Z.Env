@@ -10,6 +10,7 @@ import project from "../fixtures/project-environment/contract-v1.json";
 import pythonProject from "../fixtures/project-environment/python-project-v1.json";
 import packages from "./data/packages.json";
 import { sample } from "./lib/resourceHistory";
+import { demoReadiness } from "./lib/projectReadinessPreview";
 import { demoWorkspace, demoPreview } from "./lib/aiWorkspacePreview";
 import type { SystemStats } from "./api";
 import type { PlanRequestV2 } from "./api/operationPlanV2";
@@ -370,25 +371,32 @@ export function startBrowserPreview() {
       if (command === "project_readiness") {
         const entry = projects.find((p) => p.path === args.path);
         if (!entry) throw new Error("请选择示例项目。");
-        const node = entry.tools.includes("node");
-        const python = entry.tools.includes("python");
-        const declaration = (tool: string) =>
-          entry.tools.includes(tool) && entry.hasMiseToml
-            ? {
-                state: "supported",
-                declarations: [{ file: "mise.toml", version: requirements[tool] }],
-              }
-            : { state: "unspecified", declarations: [] };
+        return demoReadiness(entry, requirements, selected.enabled);
+      }
+      if (command === "project_launch_plan" && selected.enabled.development) {
+        const entry = projects.find((p) => p.path === args.path);
+        if (!entry) throw new Error("请选择示例项目。");
         return {
           projectDirectory: entry.path,
-          node: declaration("node"),
-          python: declaration("python"),
-          manifests: python ? ["pyproject.toml"] : node ? ["package.json"] : ["go.mod"],
-          locks: python ? ["uv.lock"] : node ? ["pnpm-lock.yaml"] : ["go.sum"],
-          ai: node ? ["AGENTS.md", ".mcp.json"] : [],
-          containers: node ? ["compose.yaml"] : [],
-          unknown: [],
-          lockConflict: false,
+          targets: ["terminal", "vsCode", "cursor"],
+          baseline: { kind: "commit", branch: "main", oid: "4f8a21ca".repeat(5) },
+          permit: null,
+        };
+      }
+      if (command === "project_npm_plan" && selected.enabled.development) {
+        const entry = projects.find((p) => p.path === args.path && p.tools.includes("node"));
+        if (!entry) throw new Error("请选择 npm 示例项目。");
+        const drift = entry.name === "web-console";
+        return {
+          projectDirectory: entry.path,
+          packageCount: 42,
+          packagesWithHooks: 1,
+          hooks: ["prepare"],
+          direct: [
+            { name: "react", locked: "19.1.0", installed: "19.1.0" },
+            { name: "vite", locked: "7.3.7", installed: drift ? "7.2.1" : "7.3.7" },
+          ],
+          decision: { kind: drift ? "preserve" : "matched" },
         };
       }
       if (command === "read_project_config") {

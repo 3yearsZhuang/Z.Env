@@ -1,0 +1,201 @@
+.project-readiness {
+  position: relative;
+  border-radius: var(--r-lg);
+  box-shadow: var(--surface-shadow);
+  background: var(--card);
+  font-size: var(--fs-sm);
+}
+.project-readiness summary,
+.project-readiness-actions,
+.finding-title,
+.project-preparation li > div {
+  display: flex;
+  gap: var(--gap-tight);
+  align-items: center;
+}
+.project-readiness summary {
+  min-height: 52px;
+  margin-right: calc(var(--pad-card) + 132px);
+  padding: var(--gap-grid) var(--gap-grid) var(--gap-grid) var(--pad-card);
+  list-style: none;
+  cursor: pointer;
+}
+.project-readiness summary::-webkit-details-marker {
+  display: none;
+}
+.project-readiness strong,
+.project-preparation strong {
+  font-weight: 500;
+  font-size: var(--fs-md);
+}
+.project-readiness summary strong {
+  white-space: nowrap;
+}
+.project-readiness summary svg {
+  flex-shrink: 0;
+}
+.project-readiness details[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.project-readiness summary span {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+.project-readiness .needs-review,
+.project-preparation .needs-review {
+  color: var(--warning);
+}
+.project-readiness-actions {
+  position: absolute;
+  top: 10px;
+  right: var(--pad-card);
+}
+.project-readiness > p {
+  padding: 0 var(--pad-card) var(--gap-grid);
+  color: var(--destructive);
+}
+.project-evidence {
+  padding: 0 var(--pad-card) var(--gap-grid);
+  border-top: 1px solid var(--border);
+}
+.project-evidence li {
+  display: grid;
+  grid-template-columns: 134px minmax(0, 1fr) minmax(104px, auto);
+  gap: var(--gap-grid);
+  align-items: center;
+  padding: var(--gap-grid) 0;
+  border-bottom: 1px solid var(--border);
+}
+.finding-title {
+  flex-wrap: wrap;
+}
+.finding-title strong {
+  min-width: 4em;
+}
+.finding-next {
+  text-align: end;
+  color: var(--muted-foreground);
+}
+.finding-next button {
+  padding-inline: 0;
+}
+.finding-detail p {
+  display: grid;
+  grid-template-columns: 2em minmax(0, 1fr);
+  gap: var(--gap-grid);
+  align-items: baseline;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.finding-detail p span,
+.finding-detail code,
+.project-evidence > p,
+.project-preparation li span:not(.needs-review),
+.project-preparation li code {
+  color: var(--muted-foreground);
+}
+.project-evidence > p {
+  margin-top: var(--gap-tight);
+}
+.project-preparation .dialog-body {
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.project-preparation code,
+.project-preparation li span {
+  font-size: var(--fs-sm);
+}
+.project-preparation li {
+  padding-block: var(--gap-grid);
+  border-top: 1px solid var(--border);
+}
+.project-preparation li:last-child {
+  padding-bottom: 0;
+}
+.project-preparation li > div {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.project-preparation li p {
+  margin-block: var(--gap-micro);
+}
+.project-preparation [role="alert"] {
+  color: var(--destructive);
+}
+.project-preparation li button {
+  padding-inline: 0;
+}
+.preparation-directory,
+.npm-review dd code {
+  color: var(--muted-foreground);
+  display: block;
+}
+.npm-review .npm-status {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.npm-review .npm-status svg {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+.npm-review .success {
+  color: var(--success);
+}
+.npm-review dl {
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr);
+  padding-block: 16px;
+  gap: 8px;
+  border-block: 1px solid var(--border);
+}
+.npm-review dt,
+.npm-review th {
+  color: var(--muted-foreground);
+}
+.npm-review summary {
+  cursor: pointer;
+  color: var(--primary);
+}
+.npm-review table {
+  margin-top: 8px;
+  width: 100%;
+  table-layout: fixed;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.npm-review th,
+.npm-review td {
+  text-align: start;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.npm-review th:first-child {
+  width: 46%;
+}
+@container projects (max-width: 620px) {
+  .project-evidence li {
+    grid-template-columns: 1fr auto;
+    gap: var(--gap-micro);
+  }
+  .finding-detail {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .project-readiness summary {
+    display: grid;
+    grid-template-columns: auto auto auto 1fr;
+    margin: 0;
+    padding-right: var(--pad-card);
+    padding-top: 16px;
+  }
+  .project-readiness summary span {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    margin-top: var(--gap-micro);
+  }
+}

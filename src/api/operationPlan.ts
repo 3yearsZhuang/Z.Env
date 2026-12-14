@@ -85,7 +85,8 @@ export interface ExecutionRecord {
   schemaVersion: 1;
   toolId?: "node" | "python";
   id: string;
-  action: PlanAction | "startContainer" | "stopContainer" | "restartContainer";
+  action:
+    PlanAction | "startContainer" | "stopContainer" | "restartContainer" | "installNpmDependencies";
   status: ExecutionStatus;
   createdAt: number;
   updatedAt: number;

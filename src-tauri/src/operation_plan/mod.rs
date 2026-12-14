@@ -7,6 +7,10 @@ mod guards;
 mod journal;
 pub mod model;
 mod preparation;
+mod project_launch;
+pub(crate) use project_launch::{LaunchPreview, LaunchReceipt, LaunchTarget};
+mod project_npm;
+pub(crate) use project_npm::NpmPreview;
 mod project_target;
 mod python;
 mod python_binding;
@@ -114,6 +118,8 @@ struct State {
     /// context 切换计划独立存放：它不依赖 inventory 快照，不与工具计划混排。
     context_plans: VecDeque<runtime_context::StoredContextPlan>,
     container_plans: VecDeque<docker_containers::StoredContainerPlan>,
+    npm_plans: VecDeque<project_npm::StoredPlan>,
+    launch_plans: VecDeque<project_launch::StoredPlan>,
     sequence: u64,
     /// 显式指定 Docker 配置文件；默认为用户目录下的标准位置。
     /// 测试经此注入，避免修改进程环境变量（并行测试中那是未定义行为）。
@@ -181,6 +187,8 @@ impl OperationPlanService {
                 plans: VecDeque::new(),
                 context_plans: VecDeque::new(),
                 container_plans: VecDeque::new(),
+                npm_plans: VecDeque::new(),
+                launch_plans: VecDeque::new(),
                 sequence: 0,
                 context_config: None,
                 journal: Journal::new(journal_path),
@@ -200,7 +208,10 @@ impl OperationPlanService {
         state.context_plans.clear();
     }
     pub(crate) fn discard_tool_plans(&self) {
-        lock(&self.state).plans.clear();
+        let mut state = lock(&self.state);
+        state.plans.clear();
+        state.npm_plans.clear();
+        state.launch_plans.clear();
     }
     pub(crate) fn journal_failed(&self) -> bool {
         lock(&self.state).journal_failed
@@ -816,6 +827,14 @@ impl OperationPlanService {
     /// 对话框可在线程登记任务之前请求取消；记录只作用于尚未消费的本地计划。
     pub(crate) fn cancel_pending(&self, id: &str) -> bool {
         let mut state = lock(&self.state);
+        if let Some(index) = state.launch_plans.iter().position(|plan| plan.id == id) {
+            state.launch_plans.remove(index);
+            return true;
+        }
+        if let Some(index) = state.npm_plans.iter().position(|plan| plan.id == id) {
+            state.npm_plans.remove(index);
+            return true;
+        }
         if let Some(index) = state
             .container_plans
             .iter()

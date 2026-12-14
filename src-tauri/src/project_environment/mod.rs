@@ -2,9 +2,12 @@
 mod constraint;
 mod context;
 mod files;
+pub(crate) use files::local_text;
 pub mod model;
+pub(crate) mod npm;
 mod python;
 mod readiness;
+pub(crate) use readiness::ReadinessReport;
 pub use readiness::{project_readiness, ProjectReadiness};
 mod venv;
 pub use venv::{inspect_python_project, PythonProjectInspection};

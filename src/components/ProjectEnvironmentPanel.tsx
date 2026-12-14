@@ -63,9 +63,12 @@ type CheckProps = Props & { selector: ReactNode };
 
 export default function ProjectEnvironmentPanel({
   preferredTool = "node",
+  onSelectTool,
   ...props
-}: Props & { preferredTool?: Tool }) {
-  const [selected, select] = useState<Tool>(preferredTool);
+}: Props & { preferredTool?: Tool; onSelectTool?: (tool: Tool) => void }) {
+  const [localTool, setLocalTool] = useState<Tool>(preferredTool);
+  const selected = onSelectTool ? preferredTool : localTool;
+  const select = onSelectTool ?? setLocalTool;
   const selector = (
     <div className="project-tool-select" role="group" aria-label="核对项目环境">
       {(["node", "python"] as const).map((tool) => (

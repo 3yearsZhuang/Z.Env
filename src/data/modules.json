@@ -2,9 +2,9 @@
   {
     "id": "development",
     "name": "开发环境",
-    "description": "运行时版本、软件安装、环境变量、环境体检、预设与快照",
-    "requirements": "部分操作需要 mise 或系统包管理器",
-    "access": "读取开发工具信息，按操作修改环境和安装软件"
+    "description": "运行时版本、软件安装、项目依赖、环境变量、环境体检、预设与快照",
+    "requirements": "部分操作需要 mise 或系统包管理器。npm 首次安装需本机 mise Node.js 和 npm 10 以上版本",
+    "access": "读取工具和项目依赖信息，确认后可安装软件、联网安装依赖、修改环境或在 macOS 打开终端与编辑器"
   },
   {
     "id": "ai",

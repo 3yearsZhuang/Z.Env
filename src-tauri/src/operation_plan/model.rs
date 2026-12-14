@@ -52,6 +52,7 @@ pub enum Action {
     StartContainer,
     StopContainer,
     RestartContainer,
+    InstallNpmDependencies,
 }
 impl Action {
     pub fn label(self) -> &'static str {
@@ -64,6 +65,7 @@ impl Action {
             Self::StartContainer => "启动 Docker 容器",
             Self::StopContainer => "停止 Docker 容器",
             Self::RestartContainer => "重启 Docker 容器",
+            Self::InstallNpmDependencies => "安装项目 npm 依赖",
             Self::Verify if python => "Python 实例重新验证",
             Self::Install if python => "Python 安装",
             Self::Uninstall if python => "Python 卸载",

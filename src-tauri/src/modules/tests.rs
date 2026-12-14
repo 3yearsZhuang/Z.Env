@@ -51,6 +51,10 @@ fn fresh_install_existing_install_and_explicit_selection_are_distinct() {
         "docker_containers",
         "runtime_overview",
         "inventory_snapshot",
+        "project_npm_plan",
+        "project_npm_execute",
+        "project_launch_plan",
+        "project_launch_execute",
         "runtime_context_execute",
         "docker_container_execute",
         "snapshot_export",
@@ -95,14 +99,33 @@ fn only_affected_work_blocks_disable_and_optional_scans_hold_both_modules() {
         assert_eq!(r.load().unwrap().settings.revision, 0);
     }
     let _ai = r.enter("ai_workspace_preview").unwrap();
-    assert!(r.save(0, off, &p, &a).is_ok());
+    r.save(0, off, &p, &a).unwrap();
     for name in ["doctor_run", "snapshot_export"] {
         assert!(!r.enter(name).unwrap().containers());
     }
     assert!(r.enter("docker_container_logs").is_err());
-    assert!(r.save(1, Selection::ALL, &p, &a).is_ok());
+    r.save(1, Selection::ALL, &p, &a).unwrap();
     assert!(r.enter("docker_container_logs").is_ok());
 }
+
+#[cfg(unix)]
+#[test]
+fn saving_releases_the_lock_even_when_a_descriptor_is_still_shared() {
+    let (_t, r, plans, ai) = setup();
+    let dir = r.path().unwrap().parent().unwrap();
+    fs::create_dir(dir).unwrap();
+    let writer = SettingsLock::acquire(dir).unwrap();
+    let shared = writer.0.try_clone().unwrap();
+    assert!(r
+        .save(0, AI_ONLY, &plans, &ai)
+        .unwrap_err()
+        .contains("其他窗口"));
+    drop(writer);
+    let saved = r.save(0, AI_ONLY, &plans, &ai).unwrap();
+    assert_eq!(saved.settings.revision, 1);
+    drop(shared);
+}
+
 // 在独立测试进程里替换 HOME 和 PATH，不污染并行用例，也不访问真实引擎。
 #[cfg(unix)]
 #[test]

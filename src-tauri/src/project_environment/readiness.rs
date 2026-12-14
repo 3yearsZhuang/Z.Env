@@ -5,6 +5,8 @@ use super::{
 };
 use serde::Serialize;
 use std::{io::ErrorKind, path::Path};
+mod summary;
+pub(crate) use summary::ReadinessReport;
 
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -79,6 +81,48 @@ fn present(root: &Path, name: &str) -> Result<bool, ()> {
     Ok(false)
 }
 
+const MANIFESTS: &[&str] = &[
+    "package.json",
+    "pyproject.toml",
+    "requirements.txt",
+    "Cargo.toml",
+    "go.mod",
+];
+
+const LOCKS: &[&str] = &[
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+    "uv.lock",
+    "poetry.lock",
+    "Pipfile.lock",
+    "Cargo.lock",
+    "go.sum",
+];
+
+const AI: &[&str] = &[
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+    ".mcp.json",
+    ".codex/config.toml",
+    ".claude/settings.json",
+    ".gemini/settings.json",
+];
+
+const CONTAINERS: &[&str] = &[
+    "compose.yaml",
+    "compose.yml",
+    "docker-compose.yaml",
+    "docker-compose.yml",
+    "Dockerfile",
+    ".devcontainer/devcontainer.json",
+    ".devcontainer.json",
+];
+
 pub fn project_readiness(path: &str) -> Result<ProjectReadiness, &'static str> {
     if !Path::new(path).is_absolute() {
         return Err("请选择项目目录");
@@ -105,44 +149,10 @@ pub fn project_readiness(path: &str) -> Result<ProjectReadiness, &'static str> {
             })
             .collect()
     };
-    let manifests = find(&[
-        "package.json",
-        "pyproject.toml",
-        "requirements.txt",
-        "Cargo.toml",
-        "go.mod",
-    ]);
-    let locks = find(&[
-        "package-lock.json",
-        "npm-shrinkwrap.json",
-        "pnpm-lock.yaml",
-        "yarn.lock",
-        "bun.lock",
-        "bun.lockb",
-        "uv.lock",
-        "poetry.lock",
-        "Pipfile.lock",
-        "Cargo.lock",
-        "go.sum",
-    ]);
-    let ai = find(&[
-        "AGENTS.md",
-        "CLAUDE.md",
-        "GEMINI.md",
-        ".mcp.json",
-        ".codex/config.toml",
-        ".claude/settings.json",
-        ".gemini/settings.json",
-    ]);
-    let containers = find(&[
-        "compose.yaml",
-        "compose.yml",
-        "docker-compose.yaml",
-        "docker-compose.yml",
-        "Dockerfile",
-        ".devcontainer/devcontainer.json",
-        ".devcontainer.json",
-    ]);
+    let manifests = find(MANIFESTS);
+    let locks = find(LOCKS);
+    let ai = find(AI);
+    let containers = find(CONTAINERS);
     let managers = [
         &["package-lock.json", "npm-shrinkwrap.json"][..],
         &["pnpm-lock.yaml"],

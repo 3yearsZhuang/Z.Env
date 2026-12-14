@@ -95,7 +95,8 @@ impl Fixture {
                 Action::SwitchContext
                 | Action::StartContainer
                 | Action::StopContainer
-                | Action::RestartContainer => unreachable!(),
+                | Action::RestartContainer
+                | Action::InstallNpmDependencies => unreachable!(),
                 Action::Install => PlanIntent::Install {
                     provider_id: ProviderId::Mise,
                     package_id: "node".into(),

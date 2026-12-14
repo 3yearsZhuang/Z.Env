@@ -2164,6 +2164,7 @@ name = "mise-gui"
 version = "0.7.1"
 dependencies = [
  "libc",
+ "plist",
  "serde",
  "serde_json",
  "sha2",
