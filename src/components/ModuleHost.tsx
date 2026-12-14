@@ -60,7 +60,9 @@ export default function ModuleHost({
   return (
     <Modules.Provider value={{ enabled: catalog.enabled, catalog, save, preview }}>
       {catalog.firstRun ? (
-        <main className="module-welcome">
+        <main
+          className={`module-welcome${localStorage.getItem("zenv-artwork") === "off" ? "" : " illustrated"}`}
+        >
           <div>
             <h1>
               <img src="/zenv-icon.png" width="38" height="38" alt="" />

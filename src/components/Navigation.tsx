@@ -37,7 +37,7 @@ import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 export type Theme = "auto" | "light" | "dark";
-const themes = [
+export const themes = [
   { id: "light", label: "浅色", icon: Sun },
   { id: "dark", label: "深色", icon: Moon },
   { id: "auto", label: "跟随系统", icon: Monitor },

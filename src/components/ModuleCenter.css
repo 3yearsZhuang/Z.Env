@@ -108,10 +108,46 @@
   overflow: auto;
   height: 100%;
   padding: var(--pad-card);
+  display: flex;
+  position: relative;
+  isolation: isolate;
+}
+.module-welcome.illustrated::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0 0 0 -6%;
+  background:
+    linear-gradient(105deg, transparent, color-mix(in srgb, var(--background) 82%, transparent)),
+    url("/atelier.webp") 44% 40% / cover;
+  z-index: -1;
 }
 .module-welcome > div {
-  max-width: 680px;
-  margin: 0 auto;
+  width: min(100%, 680px);
+  margin: auto;
+  background: color-mix(in srgb, var(--card) 85%, transparent);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid var(--card);
+  border-radius: var(--r-2xl);
+  box-shadow: var(--popover-shadow);
+  padding-top: var(--pad-card);
+}
+@media (min-width: 900px) {
+  .module-welcome.illustrated > div {
+    margin-right: clamp(8px, 2vw, 64px);
+    width: min(58vw, 720px);
+  }
+}
+.module-welcome .module-center {
+  background: none;
+  box-shadow: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+.module-welcome h1,
+.module-welcome > div > p {
+  padding-inline: var(--pad-card);
 }
 .module-welcome h1 {
   font-size: 22px;

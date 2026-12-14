@@ -262,7 +262,7 @@
 .mobile-bar :last-child:is(button) {
   margin-left: auto;
 }
-@media (min-height: 850px) {
+@media (min-height: 874px) {
   .nav-item {
     height: 38px;
   }
@@ -270,7 +270,7 @@
     margin-top: var(--pad-page);
   }
 }
-@media (max-height: 779px) {
+@media (max-height: 799px) {
   .sidebar {
     padding-block: var(--gap-grid);
     gap: var(--gap-grid);
@@ -289,7 +289,7 @@
   }
 }
 
-@media (max-height: 690px) {
+@media (max-height: 719px) {
   .sidebar {
     gap: var(--gap-tight);
     padding-block: var(--gap-tight);
@@ -391,4 +391,104 @@
   gap: var(--gap-block);
   padding: var(--pad-card);
   color: var(--muted-foreground);
+}
+
+/* 工具页面沿用概览的配色，表格和编辑器保留不透明的阅读面。 */
+.app:not(.overview),
+.module-welcome {
+  background: var(--canvas);
+}
+.app:not(.overview) {
+  position: relative;
+  isolation: isolate;
+}
+.app.illustrated:not(.overview)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0.11;
+  background: url("/atelier.webp") center 34% / cover no-repeat;
+  mask-image: linear-gradient(125deg, #000, transparent 49%, #000);
+  pointer-events: none;
+}
+.dark .app.illustrated:not(.overview)::before {
+  opacity: 0.055;
+}
+.app:not(.overview) .workspace {
+  min-height: 0;
+}
+.sidebar:not(.nav-drawer) {
+  background: color-mix(in srgb, var(--sidebar) 80%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border: 1px solid color-mix(in srgb, var(--card) 86%, transparent);
+  box-shadow: var(--surface-shadow);
+  border-radius: var(--r-xl);
+  margin: 12px 0 12px 12px;
+  padding-block: clamp(8px, calc(7vh - 36px), 24px) 12px;
+}
+.sidebar:not(.nav-drawer).collapsed {
+  width: 56px;
+  margin: 8px 0 8px 8px;
+  padding: 8px;
+}
+@media (max-height: 670px) {
+  .sidebar:not(.nav-drawer) {
+    padding-block: 8px;
+    margin-block: 6px;
+  }
+}
+@media (max-height: 550px) {
+  .sidebar:not(.nav-drawer).collapsed {
+    padding-block: 4px;
+    margin-block: 4px;
+    gap: 4px;
+  }
+}
+@media (min-width: 721px) {
+  .app:not(.overview) .preview-note {
+    background: transparent;
+    border: 0;
+    padding-bottom: 0;
+  }
+}
+.sidebar .nav-item {
+  border-radius: var(--r-md);
+}
+.sidebar .nav-item[aria-current="page"] {
+  background: var(--action-fill);
+  color: var(--action-ink);
+  box-shadow: var(--action-shadow);
+}
+.sidebar .nav-item[aria-current="page"] .nav-conflicts {
+  color: white;
+  background: rgb(28 15 72 / 40%);
+}
+.sidebar .navigation-groups p {
+  font-weight: 550;
+}
+.sidebar .nav-search {
+  border-radius: var(--r-md);
+}
+.sidebar .theme-choices,
+.appearance-dialog .theme-choices {
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+.theme-choices button[aria-pressed="true"] {
+  color: var(--primary);
+}
+button[data-slot="button"][data-variant="default"] {
+  color: var(--action-ink);
+  background: var(--action-fill);
+  box-shadow: var(--action-shadow);
+  transition:
+    filter 150ms,
+    box-shadow 150ms;
+}
+button[data-slot="button"][data-variant="default"]:enabled:hover {
+  filter: brightness(1.06);
+}
+[data-slot="dialog-content"]:not(.nav-drawer) {
+  border-radius: var(--r-xl);
 }

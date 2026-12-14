@@ -2,12 +2,16 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Navigate, ToolRequest } from "./lib/nav";
+import { allModules, Modules } from "./lib/modules";
 import App from "./App";
 vi.mock("./logger", () => ({ initLogger: vi.fn(), logInfo: vi.fn() }));
 vi.mock("./components/TaskPanel", () => ({ default: () => null }));
 vi.mock("./components/Dashboard", () => ({
-  default: ({ onNavigate }: { onNavigate: Navigate }) => (
-    <button onClick={() => onNavigate("software")}>旧软件跳转</button>
+  default: ({ onNavigate, openSearch }: { onNavigate: Navigate; openSearch: () => void }) => (
+    <>
+      <button onClick={() => onNavigate("software")}>旧软件跳转</button>
+      <button onClick={openSearch}>快速跳转</button>
+    </>
   ),
 }));
 vi.mock("./components/EnvironmentView", () => ({
@@ -67,11 +71,13 @@ it("快速跳转可用键盘筛选、重复定位工具，取消时恢复原先�
 
 it("深色主题和桌面导航折叠设置在重新加载后仍生效", () => {
   const page = render(<App />);
+  fireEvent.click(screen.getByRole("button", { name: "环境" }));
   fireEvent.click(screen.getByRole("button", { name: "深色" }));
   fireEvent.click(screen.getByRole("button", { name: "收起导航" }));
   page.unmount();
   render(<App />);
   expect(document.documentElement.classList.contains("dark")).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "环境" }));
   expect(screen.getByRole("button", { name: "展开导航" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "切换主题，当前为深色" })).toBeTruthy();
 });
@@ -94,6 +100,7 @@ it("导航抽屉打开时不覆盖弹窗，关闭后焦点返回移动入口", a
 });
 it("侧栏按任务分组，软件安装与环境变量分别高亮", async () => {
   render(<App />);
+  fireEvent.click(screen.getByRole("button", { name: "旧软件跳转" }));
   for (const [group, labels] of Object.entries({
     本机环境: ["软件安装", "运行时版本", "环境变量", "预设与快照"],
     "项目与 AI": ["项目配置", "AI 工作区"],
@@ -102,7 +109,6 @@ it("侧栏按任务分组，软件安装与环境变量分别高亮", async () =
     const section = screen.getByRole("group", { name: group });
     expect([...section.querySelectorAll("button")].map((b) => b.textContent)).toEqual(labels);
   }
-  fireEvent.click(screen.getByRole("button", { name: "旧软件跳转" }));
   await screen.findByText("software 请求 1");
   expect(screen.getByRole("button", { name: "软件安装" }).getAttribute("aria-current")).toBe(
     "page",
@@ -151,4 +157,33 @@ it("同名最近项目可通过完整路径搜索，回车打开选中目录", a
   expect(screen.getByRole("button", { name: "项目配置" }).getAttribute("aria-current")).toBe(
     "page",
   );
+});
+
+it("概览导航只显示已启用的领域，容器入口直接打开 Docker 列表", async () => {
+  const enabled = { ...allModules, development: false, ai: false };
+  render(
+    <Modules.Provider value={{ enabled }}>
+      <App />
+    </Modules.Provider>,
+  );
+  expect(screen.queryByRole("button", { name: "环境" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "AI 工作区" })).toBeNull();
+  expect(screen.getByRole("button", { name: "项目" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "容器" }));
+  expect(await screen.findByText("运维分类 docker")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "环境概览" }));
+  expect(screen.getByRole("navigation", { name: "常用页面" })).toBeTruthy();
+});
+
+it("概览的外观面板保留主题和插画偏好", () => {
+  const page = render(<App />);
+  expect(document.querySelector(".overview.illustrated")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "外观" }));
+  fireEvent.click(screen.getByRole("button", { name: "深色" }));
+  fireEvent.click(screen.getByRole("switch", { name: "背景插画" }));
+  expect(document.querySelector(".overview.illustrated")).toBeNull();
+  page.unmount();
+  render(<App />);
+  expect(document.documentElement.classList.contains("dark")).toBe(true);
+  expect(document.querySelector(".overview.illustrated")).toBeNull();
 });

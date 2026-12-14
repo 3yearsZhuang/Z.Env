@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkMise, getEnvInfo, systemStats, type SystemStats } from "../api";
 import { clearEnvInfoCache } from "../lib/envInfo";
+import { allModules, Modules } from "../lib/modules";
 import { appendSample, sample } from "../lib/resourceHistory";
 import { open } from "@tauri-apps/plugin-dialog";
 import Dashboard from "./Dashboard";
@@ -257,4 +258,56 @@ it("最近项目按路径单独打开配置、进入 AI 或移除记录", async 
   expect(projects.openAi).toHaveBeenCalledWith("/other/api");
   expect(projects.forgetProject).toHaveBeenCalledWith("/work/api");
   expect(open).not.toHaveBeenCalled();
+});
+
+it("内存环使用实际百分比并直达内存趋势，硬件详情保留系统和存储读数", async () => {
+  render(<Dashboard onNavigate={navigate} />);
+  await tick(2000);
+  const dial = screen.getByRole("button", { name: "内存占用 38%，查看趋势" });
+  expect(dial.querySelector("circle[pathLength='100']")?.getAttribute("stroke-dasharray")).toBe(
+    "38 100",
+  );
+  fireEvent.click(dial);
+  expect(screen.getByRole("button", { name: "内存" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("slider")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "硬件详情" }));
+  const dialog = screen.getByRole("dialog", { name: "硬件详情" });
+  expect(dialog.textContent).toContain("macOS 15.0");
+  expect(dialog.textContent).toContain("200.0 GB 可用，共 512.0 GB");
+});
+
+it("本地时钟在分钟边界跨日，离开概览停止时钟和系统采样，返回时对时", async () => {
+  vi.setSystemTime(new Date(2026, 11, 13, 23, 59, 59));
+  const page = render(<Dashboard onNavigate={navigate} />);
+  await flush();
+  expect(screen.getByText("23:59")).toBeTruthy();
+  await tick(1000);
+  expect(screen.getByText("00:00").parentElement?.textContent).toContain("星期一");
+  page.rerender(<Dashboard onNavigate={navigate} active={false} />);
+  await tick(61000);
+  expect(screen.getByText("00:00")).toBeTruthy();
+  expect(systemStats).toHaveBeenCalledTimes(1);
+  page.rerender(<Dashboard onNavigate={navigate} />);
+  await flush();
+  expect(screen.getByText("00:01")).toBeTruthy();
+});
+
+it("仅 AI 模式无监控读数或开发环境探测，保留项目与提示词入口", async () => {
+  const onNavigate = vi.fn();
+  const enabled = { ...allModules, development: false, maintenance: false, containers: false };
+  render(
+    <Modules.Provider value={{ enabled }}>
+      <Dashboard onNavigate={onNavigate} />
+    </Modules.Provider>,
+  );
+  await tick(70000);
+  expect(systemStats).not.toHaveBeenCalled();
+  expect(checkMise).not.toHaveBeenCalled();
+  expect(getEnvInfo).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: /内存占用/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "安装软件" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "项目提示词" }));
+  expect(onNavigate).toHaveBeenCalledWith("prompt");
+  fireEvent.click(screen.getByRole("button", { name: "功能模块" }));
+  expect(onNavigate).toHaveBeenCalledWith("settings");
 });

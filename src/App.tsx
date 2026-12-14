@@ -12,6 +12,7 @@ import { Navigation, QuickJump, pageTitle, type Theme } from "./components/Navig
 import type { Sample } from "./lib/resourceHistory";
 import { useRecentProjects } from "./lib/recentProjects";
 import Dashboard from "./components/Dashboard";
+import OverviewNav from "./components/OverviewNav";
 import TaskPanel from "./components/TaskPanel";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -86,6 +87,10 @@ export default function App({ initialHistory }: { initialHistory?: Sample[] }) {
     () => localStorage.getItem("zenv-sidebar-collapsed") === "1",
   );
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [illustrated, setIllustrated] = useState(
+    () => localStorage.getItem("zenv-artwork") !== "off",
+  );
+  const overview = tab === "dashboard";
   const [searchOpen, setSearchOpen] = useState(false);
   const [easter, setEaster] = useState(false);
   const narrow = useMedia("(max-width: 900px), (max-height: 635px)");
@@ -206,11 +211,11 @@ export default function App({ initialHistory }: { initialHistory?: Sample[] }) {
 
   return (
     <TooltipProvider delayDuration={350}>
-      <div className="app">
+      <div className={`app${overview ? " overview" : ""}${illustrated ? " illustrated" : ""}`}>
         <a className="workspace-skip-link" href="#workspace-content">
           跳到主要内容
         </a>
-        {!mobile && (
+        {!mobile && !overview && (
           <aside className={`sidebar${collapsed ? " collapsed" : ""}`}>
             <Navigation {...navigationProps} collapsed={collapsed} toggle={toggle} />
           </aside>
@@ -233,7 +238,23 @@ export default function App({ initialHistory }: { initialHistory?: Sample[] }) {
           </Dialog>
         )}
         <main className="workspace">
-          {mobile && (
+          {overview && (
+            <OverviewNav
+              navigate={navigate}
+              theme={theme}
+              setTheme={navigationProps.setTheme}
+              illustrated={illustrated}
+              setIllustrated={(on) => {
+                localStorage.setItem("zenv-artwork", on ? "on" : "off");
+                setIllustrated(on);
+              }}
+              openMenu={() => {
+                rememberOpener();
+                setDrawerOpen(true);
+              }}
+            />
+          )}
+          {mobile && !overview && (
             <div className="mobile-bar">
               <button aria-label="打开导航" onClick={toggle}>
                 <Menu size={19} />
@@ -256,6 +277,7 @@ export default function App({ initialHistory }: { initialHistory?: Sample[] }) {
             <div hidden={tab !== "dashboard"}>
               <Dashboard
                 onNavigate={navigate}
+                openSearch={navigationProps.openSearch}
                 active={tab === "dashboard"}
                 initialHistory={initialHistory}
                 projects={{

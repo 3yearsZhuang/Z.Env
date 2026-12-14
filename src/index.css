@@ -2,28 +2,32 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Tailwind 和组件共用的视觉语言。三级中性表面，蓝色只表达交互和当前数据。 */
+/* Tailwind 和组件共用的视觉语言。紫色表达交互和当前数据，正文与功能表面保持高对比。 */
 :root {
   color-scheme: light;
-  --background: #fff;
-  --foreground: #191919;
-  --card: #fff;
-  --popover: #fff;
-  --sidebar: #f8f8f8;
-  --surface-2: #f5f5f5;
-  --surface-3: #ebebeb;
-  --muted-foreground: #676767;
-  --border: rgb(0 0 0 / 8%);
-  --control-border: rgb(0 0 0 / 14%);
-  --primary: #1767d5;
-  --primary-strong: #1157bb;
+  --background: #f3f3fc;
+  --foreground: #292846;
+  --card: #fefeff;
+  --popover: #fdfcff;
+  --sidebar: #f9f9ff;
+  --surface-2: #f2f1fb;
+  --surface-3: #e8e7f6;
+  --muted-foreground: #676782;
+  --border: rgb(83 73 135 / 12%);
+  --control-border: rgb(83 73 135 / 20%);
+  --primary: #6546ce;
+  --primary-strong: #5033b2;
   --primary-foreground: #fff;
-  --destructive: #b13532;
-  --warning: #975709;
-  --success: #197849;
-  --surface-shadow-sm: 0 0 0 1px var(--border);
-  --surface-shadow: var(--surface-shadow-sm), 0 2px 4px rgb(0 0 0 / 3%);
-  --popover-shadow: var(--surface-shadow-sm), 0 12px 48px rgb(0 0 0 / 14%);
+  --destructive: #bd355a;
+  --warning: #95500f;
+  --success: #057557;
+  --surface-shadow-sm: 0 0 0 1px rgb(72 54 142 / 7%);
+  --surface-shadow: var(--surface-shadow-sm), 0 5px 20px rgb(54 43 110 / 5%);
+  --popover-shadow: 0 1px 3px rgb(45 35 112 / 6%), 0 16px 56px rgb(45 35 112 / 18%);
+  --action-fill: linear-gradient(120deg, #8569ed 0%, #6846d9 96%);
+  --action-ink: #fff;
+  --action-shadow: 0 3px 10px rgb(84 59 176 / 16%), inset 0 1px 1px rgb(255 255 255 / 36%);
+  --canvas: linear-gradient(126deg, #efeffd 0%, #f6f6fe 52%, #f8eef9 100%);
   --code-bg: #181818;
   --code-text: #e6e6e6;
   --log-debug: #b8b8b8;
@@ -31,10 +35,10 @@
   --log-idle: #aaa;
   --r-xs: 6px;
   --r-sm: 8px;
-  --r-md: 8px;
-  --r-lg: 14px;
-  --r-xl: 16px;
-  --r-2xl: 20px;
+  --r-md: 10px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-2xl: 24px;
   --r-pill: 999px;
   --fs-2xs: 10px;
   --fs-xs: 11px;
@@ -69,24 +73,27 @@
 
 .dark {
   color-scheme: dark;
-  --background: #141414;
-  --foreground: #f5f5f5;
-  --card: #1c1c1c;
-  --popover: #232323;
-  --sidebar: #191919;
-  --surface-2: #262626;
-  --surface-3: #343434;
-  --muted-foreground: #adadad;
-  --border: rgb(255 255 255 / 8%);
-  --control-border: rgb(255 255 255 / 18%);
-  --primary: #80b6ff;
-  --primary-strong: #a0c8ff;
-  --primary-foreground: #111;
-  --destructive: #fc9189;
-  --warning: #e5b267;
-  --success: #74ce9e;
-  --surface-shadow: var(--surface-shadow-sm);
+  --background: #191928;
+  --foreground: #f2f1ff;
+  --card: #242437;
+  --popover: #2a2a41;
+  --sidebar: #1e1e30;
+  --surface-2: #30304a;
+  --surface-3: #3e3c57;
+  --muted-foreground: #b4b3ce;
+  --border: rgb(205 202 255 / 12%);
+  --control-border: rgb(205 202 255 / 21%);
+  --primary: #bba9ff;
+  --primary-strong: #cfbfff;
+  --primary-foreground: #21183d;
+  --destructive: #ff99ac;
+  --warning: #efbd7b;
+  --success: #6adfba;
+  --surface-shadow-sm: 0 0 0 1px rgb(227 223 255 / 9%);
+  --surface-shadow: var(--surface-shadow-sm), 0 6px 22px rgb(12 10 31 / 10%);
   --popover-shadow: var(--surface-shadow-sm), 0 12px 48px rgb(0 0 0 / 36%);
+  --action-fill: linear-gradient(110deg, #8972fa, #6d4dde);
+  --canvas: linear-gradient(126deg, #171727, #1b1b2e 60%, #211c32);
   --code-bg: #101010;
 }
 
