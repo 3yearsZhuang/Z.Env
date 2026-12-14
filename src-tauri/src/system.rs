@@ -336,11 +336,11 @@ fn read_memories() -> Vec<MemoryInfo> {
 /// macOS：通过 `system_profiler SPMemoryDataType -json` 读取内存条信息。
 #[cfg(target_os = "macos")]
 fn read_macos_memories() -> Vec<MemoryInfo> {
-    let out = std::process::Command::new("system_profiler")
-        .args(["SPMemoryDataType", "-json"])
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).to_string());
+    let out = crate::process::capture(
+        std::process::Command::new("system_profiler").args(["SPMemoryDataType", "-json"]),
+    )
+    .ok()
+    .map(|o| String::from_utf8_lossy(&o.stdout).to_string());
     let Some(text) = out else {
         return Vec::new();
     };
@@ -405,11 +405,11 @@ fn read_storage_devices() -> Vec<MemoryInfo> {
 /// macOS：通过 `system_profiler SPStorageDataType -json` 读取物理存储。
 #[cfg(target_os = "macos")]
 fn read_macos_storage() -> Vec<MemoryInfo> {
-    let out = std::process::Command::new("system_profiler")
-        .args(["SPStorageDataType", "-json"])
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).to_string());
+    let out = crate::process::capture(
+        std::process::Command::new("system_profiler").args(["SPStorageDataType", "-json"]),
+    )
+    .ok()
+    .map(|o| String::from_utf8_lossy(&o.stdout).to_string());
     let Some(text) = out else {
         return Vec::new();
     };
@@ -646,9 +646,7 @@ fn read_linux_storage() -> Vec<MemoryInfo> {
 fn read_battery() -> Option<BatteryInfo> {
     #[cfg(target_os = "macos")]
     {
-        let out = std::process::Command::new("pmset")
-            .args(["-g", "batt"])
-            .output()
+        let out = crate::process::capture(std::process::Command::new("pmset").args(["-g", "batt"]))
             .ok()?;
         if !out.status.success() {
             return None;
@@ -783,11 +781,11 @@ fn read_gpus() -> Vec<GpuInfo> {
 /// macOS：通过 `system_profiler SPDisplaysDataType -json` 解析 GPU。
 #[cfg(target_os = "macos")]
 fn read_macos_gpus() -> Vec<GpuInfo> {
-    let out = std::process::Command::new("system_profiler")
-        .args(["SPDisplaysDataType", "-json"])
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).to_string());
+    let out = crate::process::capture(
+        std::process::Command::new("system_profiler").args(["SPDisplaysDataType", "-json"]),
+    )
+    .ok()
+    .map(|o| String::from_utf8_lossy(&o.stdout).to_string());
     let Some(text) = out else {
         return Vec::new();
     };

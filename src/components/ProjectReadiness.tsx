@@ -18,7 +18,7 @@ import {
   checkProjectServices,
   isComposeFile,
   type ComposeFile,
-  type ProjectServices,
+  ProjectServiceError,
 } from "../api/projectServices";
 import ProjectNpmReview from "./ProjectNpmReview";
 import "./ProjectReadiness.css";
@@ -48,7 +48,7 @@ function NextStep({
 }: Pick<Props, "directory" | "navigate" | "openAi" | "onCheck" | "busy"> & {
   item: Finding;
   openNpm: () => void;
-  openCompose?: (file: ComposeFile) => void;
+  openCompose?: (file: ComposeFile, trigger: HTMLButtonElement) => void;
   leave?: (jump: () => void) => void;
 }) {
   const { domain, nextAction } = item;
@@ -80,7 +80,12 @@ function NextStep({
       return (
         <div className="compose-actions">
           {openCompose && files.length === 1 && (
-            <Button variant="link" size="xs" disabled={busy} onClick={() => openCompose(files[0])}>
+            <Button
+              variant="link"
+              size="xs"
+              disabled={busy}
+              onClick={(event) => openCompose(files[0], event.currentTarget)}
+            >
               核对 Compose 服务
             </Button>
           )}
@@ -113,7 +118,7 @@ function Findings({
 }: Props & {
   report: ReadinessReport;
   openNpm: () => void;
-  openCompose?: (file: ComposeFile) => void;
+  openCompose?: (file: ComposeFile, trigger: HTMLButtonElement) => void;
 }) {
   const found = report.domains.filter(relevant);
   const absent = report.domains.filter((item) => !relevant(item));
@@ -186,15 +191,23 @@ export default function ProjectReadiness(props: Props) {
     report?.projectDirectory === directory;
   const showCompose = canCompose && compose?.directory === directory;
 
+  function leave(jump: () => void) {
+    afterClose.current = jump;
+    setCompose(undefined);
+    setPreview(false);
+  }
+
   // 只在点击时发起一次查询。关闭、重新核对、切换项目或停用模块后，旧响应不能替换新结果。
   function inspectCompose(file: ComposeFile, from: ComposeReview["from"]) {
     if (!canCompose || busy) return;
     const request: ComposeReview = { directory, file, from };
     setCompose(request);
     setPreview(true);
-    const settle = (result: ProjectServices | null) =>
+    const settle = (result: ComposeReview["result"]) =>
       setCompose((previous) => (previous === request ? { ...request, result } : previous));
-    void checkProjectServices(directory, file).then(settle, () => settle(null));
+    void checkProjectServices(directory, file).then(settle, (error: unknown) =>
+      settle(error instanceof ProjectServiceError ? error : new ProjectServiceError("unavailable")),
+    );
   }
 
   useEffect(() => {
@@ -256,7 +269,14 @@ export default function ProjectReadiness(props: Props) {
           <Findings
             report={report}
             {...props}
-            openCompose={canCompose ? (file) => inspectCompose(file, "direct") : undefined}
+            openCompose={
+              canCompose
+                ? (file, trigger) => {
+                    afterClose.current = () => trigger.focus();
+                    inspectCompose(file, "direct");
+                  }
+                : undefined
+            }
             openNpm={() => {
               setNpm("direct");
               setPreview(true);
@@ -304,8 +324,23 @@ export default function ProjectReadiness(props: Props) {
             {showCompose && compose ? (
               <ProjectComposeReview
                 review={compose}
-                retry={() => inspectCompose(compose.file, compose.from)}
+                retry={busy ? undefined : () => inspectCompose(compose.file, compose.from)}
                 back={compose.from === "summary" ? () => setCompose(undefined) : undefined}
+                open={
+                  props.navigate && !busy
+                    ? (target) => leave(() => props.navigate?.(target))
+                    : undefined
+                }
+                refresh={
+                  busy
+                    ? undefined
+                    : () => {
+                        // 回到只读准备清单，重新读取文件名。再次查询 Docker 仍须用户点击。
+                        afterClose.current = null;
+                        setCompose(undefined);
+                        refresh();
+                      }
+                }
               />
             ) : reviewNpm ? (
               <ProjectNpmReview
@@ -346,10 +381,7 @@ export default function ProjectReadiness(props: Props) {
                     {...props}
                     openNpm={() => setNpm("summary")}
                     openCompose={canCompose ? (file) => inspectCompose(file, "summary") : undefined}
-                    leave={(jump) => {
-                      afterClose.current = jump;
-                      setPreview(false);
-                    }}
+                    leave={leave}
                   />
                 )}
               />

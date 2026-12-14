@@ -712,18 +712,18 @@ async fn runtime_context_execute(
     .map_err(|_| "context 切换线程中断，请查看任务记录".to_string())?
 }
 
-/// 仅在用户主动核对时读取本地容器的路径标签。没有可执行计划或外部目标参数。
+/// 仅在用户主动核对时按路径标签匹配本地容器，汇总状态、健康检查与退出码。
 #[tauri::command]
 async fn docker_project_services(
     access: modules::Access,
     path: String,
-) -> Result<docker::ProjectServices, String> {
+) -> Result<docker::ProjectServices, docker::ProjectServiceError> {
     tauri::async_runtime::spawn_blocking(move || {
         let _access = access;
-        docker::project_services(&path).map_err(String::from)
+        docker::project_services(&path)
     })
     .await
-    .map_err(|_| "项目容器线索核对中断，请重试。".to_string())?
+    .map_err(|_| docker::ProjectServiceError::Unavailable)?
 }
 
 #[tauri::command(async)]

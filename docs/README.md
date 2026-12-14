@@ -18,7 +18,7 @@
 | --- | --- |
 | [跨平台实施方案](./cross-platform-implementation.md) | 七类工具、三平台完成线、十二个工作包与验收门槛（当前实施契约） |
 | [功能模块：选择、停用与验收](./feature-modules.md) | 首次选择、升级兼容、停用边界、项目体检和隔离验收 |
-| [项目体检与准备开发](./project-readiness.md) | 按领域核对、npm 直接依赖对比和首装、Git 基线、终端与编辑器入口及手动运行时核对 |
+| [项目体检与准备开发](./project-readiness.md) | 按领域核对、npm 直接依赖对比和首装、终端与编辑器、开发会话、Compose 容器状态与健康检查 |
 | [Node.js 与 Python 重复安装核对](./installation-reuse-review.md) | 安装前的同版本提示、体检中的别名和已知绑定、空间估算边界 |
 | [重构规划](./refactor-plan.md) | 从 mise 图形界面转向本机工具中心的领域模型与六阶段路线 |
 | [发布 Runbook](./release.md) | 版本、标签、三平台打包、更新元数据与历次踩坑 |
@@ -55,7 +55,7 @@
 | [配方父作用域 2026-11-07](./recipe-parent-stage-core-2026-11-07.md) | 内部阶段核心、父互斥与取消、唯一查询身份；执行仍关闭 |
 | [配方未签发准备 2026-11-07](./recipe-unissued-preparation-2026-11-07.md) | 准备/签发分离、原子清单身份核对、冻结项目与 Node 请求匹配 |
 | [Node/Python 卡片入口 2026-11-06](./tool-card-actions-2026-11-06.md) | 清单导航、渠道计划、读取会话与交互验收 |
-| [跨平台执行底座](./cross-platform-foundation.md) | Windows 有界探针、Job 对象、稳定文件身份与显式环境策略 |
+| [跨平台执行底座](./cross-platform-foundation.md) | macOS 子进程并发启动、Windows 有界探针、Job 对象、稳定文件身份与显式环境策略 |
 | [原生 launcher](./cross-platform-launcher.md) | 按实例启动、显式环境与 shim/桌面接入边界 |
 | [统一操作计划 v2](./operation-plan-v2.md) | tagged subject、步骤图投影、v1 兼容与执行边界 |
 | [Docker 容器管理](./docker-containers.md) | Compose 分组、端口搜索、日志、资源采样和单容器启停 |

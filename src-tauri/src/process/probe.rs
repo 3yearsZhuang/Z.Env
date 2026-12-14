@@ -98,7 +98,11 @@ fn run_platform_probe(
         command.process_group(0);
     }
     // 守卫涵盖管道初始化、读取、轮询及提前返回，任何路径都回收进程树。
-    let mut running = RunningChild::spawn(command)?;
+    let mut running = {
+        #[cfg(target_os = "macos")]
+        let _guard = super::pipe_spawn_guard(|| check_budget(started, limits, cancellation))?;
+        RunningChild::spawn(command)?
+    };
     let mut stdout = running.child.stdout.take().ok_or_else(missing_pipe)?;
     let mut stderr = running.child.stderr.take().ok_or_else(missing_pipe)?;
     prepare_pipe(&stdout)?;

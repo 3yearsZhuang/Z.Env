@@ -74,3 +74,11 @@ Win32 依据：[Job Objects](https://learn.microsoft.com/en-us/windows/win32/pro
 [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)。
 Rust 的 `spawn_with_attributes` 仍为 nightly API，因此本切片没有引入 nightly 要求，
 见 [CommandExt](https://doc.rust-lang.org/std/os/windows/process/trait.CommandExt.html#tymethod.spawn_with_attributes)。
+
+## macOS 并发启动补充（2026-12-14）
+
+同时启动多个命令时，macOS 上的快速探针可能已正常退出并写完结果，却一直等不到输出管道关闭。核对本机 Rust 1.97.1 的 Unix 管道实现，发现 macOS 分两步创建管道和设置 `FD_CLOEXEC`。另一条命令若恰好在这段时间启动，可能继承写端，推迟快速探针读到 EOF 的时间。
+
+[进程执行器](../src-tauri/src/process.rs)、[只读探针](../src-tauri/src/process/probe.rs)、硬件信息与 asdf 查询在 macOS 上共用同一把进程内互斥锁。锁只覆盖创建子进程的步骤。读取、等待退出和回收仍可并发。探针和流式任务等锁期间检查自身的取消状态与超时预算。保留原有的输出限制和进程组回收规则。该锁只协调使用这些入口的调用。
+
+本机复查可运行 `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib process::`。测试覆盖等待启动时超时或取消、双流与退出码，以及一个流式任务等另一个探针写入文件才能退出的场景。并发实验和本轮验证范围见 [迭代计划](../plan.md) 第 76 项。

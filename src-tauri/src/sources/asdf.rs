@@ -5,9 +5,7 @@ use super::finalize_versions;
 use crate::error::AppError;
 
 pub fn list_remote_versions(tool: &str) -> Result<Vec<String>, AppError> {
-    let out = Command::new("asdf")
-        .args(["list-all", tool])
-        .output()
+    let out = crate::process::capture(Command::new("asdf").args(["list-all", tool]))
         .map_err(|e| AppError::Unsupported(format!("无法执行 asdf list-all（未安装？）: {}", e)))?;
     if !out.status.success() {
         return Err(AppError::Unsupported(
