@@ -47,6 +47,16 @@ pub(super) struct Journal {
     lock: Option<File>,
     expected: Option<Vec<u8>>,
 }
+
+impl Drop for Journal {
+    fn drop(&mut self) {
+        // 并发启动的子进程可能仍持有锁文件的描述符副本。显式解锁，不等所有副本关闭。
+        if let Some(lock) = &self.lock {
+            let _ = lock.unlock();
+        }
+    }
+}
+
 impl Journal {
     pub fn new(path: PathBuf) -> Self {
         Self {
@@ -62,6 +72,8 @@ impl Journal {
     }
     #[cfg(unix)]
     fn acquire(&mut self) -> Result<(), PlanError> {
+        use std::os::unix::fs::OpenOptionsExt;
+
         if self.lock.is_some() {
             return Ok(());
         }
@@ -78,37 +90,21 @@ impl Journal {
         {
             return Err(PlanError::Journal);
         }
-        let mut options = OpenOptions::new();
-        options.read(true).write(true).create(true).truncate(false);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options
-                .mode(0o600)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        }
-        let lock = options
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(parent.join("operations-v1.lock"))
             .map_err(|_| PlanError::Journal)?;
         if !lock.metadata().map_err(|_| PlanError::Journal)?.is_file() {
             return Err(PlanError::Journal);
         }
-        #[cfg(unix)]
-        {
-            use std::os::fd::AsRawFd;
-            if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-                return Err(PlanError::JournalBusy);
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            return Err(PlanError::Unsupported);
-        }
-        #[cfg(unix)]
-        {
-            self.lock = Some(lock);
-            Ok(())
-        }
+        lock.try_lock().map_err(|_| PlanError::JournalBusy)?;
+        self.lock = Some(lock);
+        Ok(())
     }
     fn read(&mut self) -> Result<(), PlanError> {
         let mut options = OpenOptions::new();
@@ -294,6 +290,29 @@ mod tests {
             outcome: None,
             compensation: None,
         }
+    }
+
+    #[test]
+    fn recovery_can_take_over_after_owner_drops_with_a_shared_descriptor() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("operations-v1.json");
+        let mut owner = Journal::new(path.clone());
+        owner.push(record("pending")).unwrap();
+        let shared = owner.lock.as_ref().unwrap().try_clone().unwrap();
+        let mut next = Journal::new(path.clone());
+        assert!(matches!(
+            next.recover_existing(),
+            Err(PlanError::JournalBusy)
+        ));
+        drop(owner);
+
+        next.recover_existing().unwrap();
+        assert_eq!(next.records[0].status, ExecutionStatus::Interrupted);
+        drop(shared);
+        assert!(matches!(
+            Journal::new(path).recover_existing(),
+            Err(PlanError::JournalBusy)
+        ));
     }
 
     #[test]
