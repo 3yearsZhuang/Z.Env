@@ -359,6 +359,15 @@ fn project_compare_runtime(
     project_environment::compare_target(&path, tool, &version).map_err(String::from)
 }
 
+/// 仅按需复核项目根目录的 HEAD，不探测应用或签发打开计划。
+#[tauri::command(async)]
+fn project_git_baseline(
+    _access: modules::Access,
+    path: String,
+) -> Result<operation_plan::GitSnapshot, String> {
+    operation_plan::project_git_baseline(&path).map_err(|e| e.to_string())
+}
+
 /// 项目载入不触发此命令。只在用户选择打开工具时核对目标和本地 HEAD。
 #[tauri::command(async)]
 fn project_launch_plan(
@@ -1235,6 +1244,7 @@ pub fn run() {
             unlink_version,
             project_readiness,
             project_compare_runtime,
+            project_git_baseline,
             project_launch_plan,
             project_launch_execute,
             project_npm_plan,

@@ -6,9 +6,14 @@ import { allModules, Modules } from "../lib/modules";
 import { demoReadiness } from "../lib/projectReadinessPreview";
 import type { Baseline, LaunchReceipt } from "../api/projectLaunch";
 import ProjectsView from "./ProjectsView";
+import type { TomlEditorProps } from "./TomlEditor";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-vi.mock("./TomlEditor", () => ({ default: () => null }));
+vi.mock("./TomlEditor", () => ({
+  default: ({ value, onChange }: TomlEditorProps) => (
+    <textarea aria-label="配置内容" value={value} onChange={(e) => onChange(e.target.value)} />
+  ),
+}));
 vi.mock("./PresetLibrary", () => ({ default: () => null }));
 
 const a = "/work/甲/同名";
@@ -16,6 +21,8 @@ const b = "/work/乙/同名";
 const initial = { path: a };
 const launch = "打开终端或 IDE";
 const register = "登记开发会话";
+const review = "核对 Git 基线";
+const switcher = () => screen.getByText(/^切换开发会话/);
 const summary = () => screen.queryByRole("region", { name: "开发会话" });
 const modal = () => within(screen.getByRole("dialog"));
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -58,6 +65,8 @@ beforeEach(() => {
       };
     if (cmd === "project_launch_execute")
       return { ...args, projectDirectory: directory, sentAt: now, unused: "PRIVATE_FIELD" };
+    if (cmd === "project_git_baseline")
+      return { projectDirectory: directory, observedAt: now, baseline };
     if (cmd === "operation_cancel") return;
     throw new Error("Unexpected command: " + cmd);
   });
@@ -212,6 +221,218 @@ it("按已读真实目录隔离同名项目，不用输入框猜测；结束不�
   expect(summary()?.textContent).toContain("VS Code");
   await load(a);
   expect(summary()).toBeNull();
+});
+
+it("关闭编辑器后可按最近请求找回同名项目，切换只走原来的项目读取流程", async () => {
+  render(page());
+  await start();
+  expect(screen.queryByText(/^切换开发会话/)).toBeNull();
+  await load(b);
+  now += 1000;
+  await start("Cursor");
+  click("关闭项目");
+  const before = invoked();
+  fireEvent.click(switcher());
+  const rows = within(switcher().parentElement!).getAllByRole("listitem");
+  expect(rows.map((row) => row.querySelector("code")?.textContent)).toEqual([b, a]);
+  expect(rows[0].textContent).toContain("Cursor");
+  expect(invoked()).toEqual(before);
+  click("切换项目 " + a);
+  await loaded();
+  expect(summary()?.textContent).toContain(a);
+  expect(summary()?.textContent).not.toContain(b);
+  expect(invoke).toHaveBeenCalledWith("read_project_config", { path: a });
+  expect(invoked().slice(before.length)).toEqual(["read_project_config", "project_readiness"]);
+  fireEvent.click(switcher());
+  const after = invoked();
+  click("结束会话 " + b);
+  expect(screen.queryByText(/^切换开发会话/)).toBeNull();
+  expect(summary()?.textContent).toContain(a);
+  expect(invoked()).toEqual(after);
+});
+
+it("切换保护未保存的草稿，取消后保持原项目，确认后才重新读取", async () => {
+  render(page());
+  await start();
+  await load(b);
+  const draft = await screen.findByLabelText("配置内容");
+  fireEvent.change(draft, { target: { value: "unsaved" } });
+  const before = invoked();
+  fireEvent.click(switcher());
+  click("切换项目 " + a);
+  expect(modal().getByText(a)).toBeTruthy();
+  click("取消");
+  expect(screen.getByDisplayValue("unsaved")).toBe(draft);
+  expect(invoked()).toEqual(before);
+  expect(summary()).toBeNull();
+  click("切换项目 " + a);
+  click("放弃修改并读取");
+  await screen.findByRole("region", { name: "开发会话" });
+  expect(screen.queryByDisplayValue("unsaved")).toBeNull();
+  expect(summary()?.textContent).toContain(a);
+});
+
+it.each([
+  { label: "直接切换", draft: "", returned: b + "/mise.toml" },
+  { label: "确认放弃草稿后切换", draft: "unsaved", returned: "/work/丙/同名/.mise.toml" },
+])("$label：原目录改指同名项目时，不替换编辑器或记录错误目录", async ({ draft, returned }) => {
+  const onOpened = vi.fn();
+  render(<ProjectsView openRequest={initial} onOpened={onOpened} />);
+  await start();
+  await load(b);
+  const editor = await screen.findByLabelText("配置内容");
+  if (draft) fireEvent.change(editor, { target: { value: draft } });
+  onOpened.mockClear();
+  const before = invoked().length;
+  vi.mocked(invoke).mockResolvedValueOnce({
+    path: returned,
+    content: "unexpected",
+    original: "unexpected",
+  });
+  fireEvent.click(switcher());
+  click("切换项目 " + a);
+  if (draft) {
+    expect(modal().getByText(a)).toBeTruthy();
+    expect(invoked()).toHaveLength(before);
+    click("放弃修改并读取");
+  }
+  expect((await screen.findByRole("alert")).textContent).toContain("会话目录已变化");
+  expect(screen.getByLabelText("配置内容")).toBe(editor);
+  expect((editor as HTMLTextAreaElement).value).toBe(draft);
+  expect(screen.getByRole("button", { name: "保存配置" }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: "保存并安装" }).hasAttribute("disabled")).toBe(true);
+  expect(summary()).toBeNull();
+  expect(onOpened).not.toHaveBeenCalled();
+  expect(vi.mocked(invoke).mock.calls.slice(before)).toEqual([
+    ["read_project_config", { path: a }],
+  ]);
+});
+
+it("会话目录未变时允许切换到该目录的隐藏配置文件", async () => {
+  render(page());
+  await start();
+  click("关闭项目");
+  fireEvent.click(switcher());
+  const path = a + "/.mise.toml";
+  vi.mocked(invoke).mockResolvedValueOnce({ path, content: "hidden", original: "hidden" });
+  click("切换项目 " + a);
+  await loaded();
+  expect(summary()?.textContent).toContain(a);
+  expect(screen.getByDisplayValue(path)).toBeTruthy();
+  expect(await screen.findByDisplayValue("hidden")).toBeTruthy();
+});
+
+it("会话目录失效时不切换摘要，可就地结束失效记录，其他项目仍可恢复", async () => {
+  render(page());
+  await start();
+  await load(b);
+  await start("Cursor");
+  fireEvent.click(switcher());
+  vi.mocked(invoke).mockRejectedValueOnce(new Error("目录已移动"));
+  click("切换项目 " + a);
+  await screen.findByText(/目录已移动/);
+  expect(summary()).toBeNull();
+  const before = invoked();
+  fireEvent.click(switcher());
+  click("结束会话 " + a);
+  expect(invoked()).toEqual(before);
+  click("切换项目 " + b);
+  await loaded();
+  expect(summary()?.textContent).toContain("Cursor");
+  expect(screen.queryByText(/^切换开发会话/)).toBeNull();
+});
+
+it("停用开发环境清除其他会话和未确认的会话切换，保留草稿", async () => {
+  const { rerender } = render(page());
+  await start();
+  await load(b);
+  fireEvent.change(await screen.findByLabelText("配置内容"), { target: { value: "unsaved" } });
+  fireEvent.click(switcher());
+  click("切换项目 " + a);
+  expect(modal().getByText(a)).toBeTruthy();
+  rerender(page(true, false));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  rerender(page());
+  expect(screen.queryByText(/^切换开发会话/)).toBeNull();
+  expect(screen.getByDisplayValue("unsaved")).toBeTruthy();
+  expect(directory).toBe(b);
+});
+
+it("按需比较首次和最近请求，完整提交不同但前八位相同也能区分，复核不更新请求", async () => {
+  render(page());
+  await start();
+  now += 100;
+  baseline = { kind: "commit", branch: null, oid: "1a".repeat(4) + "af".repeat(16) };
+  fireEvent.click(await prepare("Cursor"));
+  await accepted();
+  click("完成");
+  const panel = within(summary()!);
+  const before = invoked();
+  expect(before).not.toContain("project_git_baseline");
+  now += 100;
+  baseline = { kind: "commit", branch: "feat/start", oid: baseline.oid };
+  click(review);
+  const result = await panel.findByRole("status");
+  expect(result.textContent).toContain("与首次请求相比，提交已变化");
+  expect(result.textContent).toContain("与最近请求相比，分支已变化");
+  expect(within(result).getByText(baseline.oid)).toBeTruthy();
+  expect(panel.getByText("1a".repeat(20))).toBeTruthy();
+  expect(result.textContent).toContain("未检查未提交的改动");
+  expect(invoke).toHaveBeenLastCalledWith("project_git_baseline", { path: a });
+  baseline = { kind: "commit", branch: null, oid: baseline.oid };
+  click(review);
+  const again = await panel.findByRole("status");
+  expect(again.textContent).toContain("与首次请求相比，分支和提交已变化");
+  expect(again.textContent).toContain("与最近请求一致");
+  expect(panel.getAllByRole("definition")).toHaveLength(2);
+  expect(invoked().slice(before.length)).toEqual(["project_git_baseline", "project_git_baseline"]);
+});
+
+it("缺少引用时不声称一致，失败清空旧结果且不回显原生错误，支持重试", async () => {
+  render(page());
+  baseline = { kind: "absent" };
+  const panel = await start();
+  click(review);
+  expect((await panel.findByRole("status")).textContent).toContain("无法与最近请求");
+  vi.mocked(invoke).mockRejectedValueOnce(new Error("PRIVATE_FIELD"));
+  click(review);
+  await panel.findByRole("alert");
+  expect(panel.queryByRole("status")).toBeNull();
+  expect(summary()?.textContent).not.toContain("PRIVATE_FIELD");
+  baseline = { kind: "unknown" };
+  click(review);
+  expect((await panel.findByRole("status")).textContent).toContain("无法读取当前目录");
+  expect(panel.queryByRole("alert")).toBeNull();
+});
+
+it("重新载入或收到新回执后丢弃迟到的复核结果，即使目录及时间相同", async () => {
+  render(page());
+  await start();
+  for (const action of ["reload", "receipt"]) {
+    let finish!: () => void;
+    vi.mocked(invoke).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ projectDirectory: a, observedAt: now, baseline });
+      }),
+    );
+    click(review);
+    expect(screen.getByRole("button", { name: "核对中…" }).hasAttribute("disabled")).toBe(true);
+    if (action === "reload") {
+      click("重新读取");
+      await loaded();
+    } else {
+      fireEvent.click(await prepare("VS Code"));
+      await accepted();
+      click("完成");
+    }
+    await act(async () => finish());
+    expect(within(summary()!).queryByRole("status")).toBeNull();
+  }
+  click(review);
+  await within(summary()!).findByRole("status");
+  await load(b);
+  await load(a);
+  expect(within(summary()!).queryByRole("status")).toBeNull();
 });
 
 it("登记及自动更新拒绝过期或乱序的回执，不重发打开请求", async () => {
