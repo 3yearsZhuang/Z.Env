@@ -38,8 +38,7 @@ import "./EnvironmentView.css";
 import { Notice } from "./ui/notice";
 import { StateBlock } from "./ui/state-block";
 import { Button } from "./ui/button";
-import { PageHeader } from "./ui/page-header";
-import { pageTitle } from "./Navigation";
+import { WorkspaceHeader } from "./Navigation";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
 
 /** 工具徽标：先走显式映射，再按 /tools/{name}.svg 通用查找，都没有则回退名称缩写 */
@@ -416,13 +415,9 @@ export default function EnvironmentView({
 
   return (
     <div className="view tools-view">
-      <PageHeader
-        title={pageTitle(pane)}
-        description={
-          pane === "doctor"
-            ? "检查 mise、Shell、PATH 与容器环境。修复前请先核对检查结果。"
-            : undefined
-        }
+      <WorkspaceHeader
+        page={pane}
+        description={pane === "doctor" ? "修复前请核对检查结果。" : undefined}
         actions={
           pane === "runtime" ? (
             <Button variant="outline" size="sm" onClick={() => onNavigate?.("software")}>
@@ -435,7 +430,7 @@ export default function EnvironmentView({
 
       <div className="tools-pane" hidden={pane !== "runtime"}>
         {/* 实例优先：先用工具切换器选择运行时，再看下方实机清单 */}
-        <div className="runtime-switch" role="group" aria-label="选择运行时清单">
+        <div className="workspace-switch runtime-switch" role="group" aria-label="选择运行时清单">
           {(["node", "python"] as const).map((tool) => (
             <button
               key={tool}
@@ -762,7 +757,7 @@ export default function EnvironmentView({
           value={target === "snapshot" ? "snapshot" : "preset"}
           onValueChange={(value) => onNavigate?.(value === "snapshot" ? "snapshot" : "preset")}
         >
-          <TabsList variant="line" aria-label="预设与快照">
+          <TabsList className="workspace-switch workspace-tabs" aria-label="预设与快照">
             <TabsTrigger value="preset">环境预设</TabsTrigger>
             <TabsTrigger value="snapshot">整机快照</TabsTrigger>
           </TabsList>

@@ -7,6 +7,7 @@ import { allModules, Modules } from "../lib/modules";
 import { appendSample, sample } from "../lib/resourceHistory";
 import { open } from "@tauri-apps/plugin-dialog";
 import Dashboard from "./Dashboard";
+import OverviewStart from "./OverviewStart";
 import ResourceChart from "./ResourceChart";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
@@ -226,7 +227,9 @@ it("首屏提供安装和切换入口，按需展开曲线，折叠后继续采�
 
 it("首次打开项目可直接选目录，取消不跳转，预览只导航到示例项目", async () => {
   const projects = { recent: [], openProject: vi.fn(), openAi: vi.fn(), forgetProject: vi.fn() };
-  const page = render(<Dashboard onNavigate={navigate} projects={projects} />);
+  const page = render(
+    <OverviewStart onNavigate={navigate} openProject={projects.openProject} preview={false} />,
+  );
   await flush();
   const pick = () => fireEvent.click(screen.getByRole("button", { name: /打开项目/ }));
   vi.mocked(open).mockResolvedValueOnce(null).mockResolvedValueOnce("/work/api");
@@ -236,7 +239,7 @@ it("首次打开项目可直接选目录，取消不跳转，预览只导航到�
   pick();
   await flush();
   expect(projects.openProject).toHaveBeenCalledWith("/work/api");
-  page.rerender(<Dashboard onNavigate={navigate} projects={projects} initialHistory={[]} />);
+  page.rerender(<OverviewStart onNavigate={navigate} openProject={projects.openProject} preview />);
   pick();
   expect(navigate).toHaveBeenCalledWith("projects");
   expect(open).toHaveBeenCalledTimes(2);
@@ -251,6 +254,8 @@ it("最近项目按路径单独打开配置、进入 AI 或移除记录", async 
   };
   render(<Dashboard onNavigate={navigate} projects={projects} />);
   await flush();
+  expect(screen.getByRole("button", { name: "打开 /work/api" }).textContent).toContain("/work");
+  expect(screen.getByRole("button", { name: "打开 /other/api" }).textContent).toContain("/other");
   fireEvent.click(screen.getByTitle("/work/api"));
   fireEvent.click(screen.getByRole("button", { name: "打开 /other/api 的 AI 配置" }));
   fireEvent.click(screen.getByRole("button", { name: "从最近项目移除 /work/api" }));
@@ -276,20 +281,33 @@ it("内存环使用实际百分比并直达内存趋势，硬件详情保留系�
   expect(dialog.textContent).toContain("200.0 GB 可用，共 512.0 GB");
 });
 
-it("本地时钟在分钟边界跨日，离开概览停止时钟和系统采样，返回时对时", async () => {
+it("本地时钟跨日和切页持续计时，离开概览仍会停止系统采样，窗口恢复可见时对时", async () => {
   vi.setSystemTime(new Date(2026, 11, 13, 23, 59, 59));
-  const page = render(<Dashboard onNavigate={navigate} />);
+  const shell = (active: boolean) => (
+    <>
+      <OverviewStart onNavigate={navigate} preview />
+      <Dashboard onNavigate={navigate} active={active} />
+    </>
+  );
+  const page = render(shell(true));
   await flush();
   expect(screen.getByText("23:59")).toBeTruthy();
   await tick(1000);
   expect(screen.getByText("00:00").parentElement?.textContent).toContain("星期一");
-  page.rerender(<Dashboard onNavigate={navigate} active={false} />);
+  page.rerender(shell(false));
   await tick(61000);
-  expect(screen.getByText("00:00")).toBeTruthy();
-  expect(systemStats).toHaveBeenCalledTimes(1);
-  page.rerender(<Dashboard onNavigate={navigate} />);
-  await flush();
   expect(screen.getByText("00:01")).toBeTruthy();
+  expect(systemStats).toHaveBeenCalledTimes(1);
+  setHidden(true);
+  fireEvent(document, new Event("visibilitychange"));
+  await tick(61000);
+  expect(screen.getByText("00:01")).toBeTruthy();
+  setHidden(false);
+  fireEvent(document, new Event("visibilitychange"));
+  expect(screen.getByText("00:02")).toBeTruthy();
+  page.rerender(shell(true));
+  await flush();
+  expect(systemStats).toHaveBeenCalledTimes(2);
 });
 
 it("仅 AI 模式无监控读数或开发环境探测，保留项目与提示词入口", async () => {
@@ -310,4 +328,64 @@ it("仅 AI 模式无监控读数或开发环境探测，保留项目与提示词
   expect(onNavigate).toHaveBeenCalledWith("prompt");
   fireEvent.click(screen.getByRole("button", { name: "功能模块" }));
   expect(onNavigate).toHaveBeenCalledWith("settings");
+});
+
+it("首屏指标展示真实容量和上行速率，区分零流量与缺少网卡", async () => {
+  vi.mocked(systemStats).mockResolvedValueOnce({
+    ...stats,
+    interfaces: [{ name: "en0", rxRate: 0, txRate: 2048, totalRx: 0, totalTx: 0 }],
+  });
+  render(<Dashboard onNavigate={navigate} />);
+  await flush();
+  const button = (name: string) => screen.getByRole("button", { name });
+  expect(button("CPU").textContent).toContain("8 核心");
+  expect(button("内存").textContent).toContain("共 16 GB");
+  expect(button("磁盘").textContent).toContain("共 512 GB");
+  expect(button("网络下行").textContent).toContain("0B/s");
+  expect(button("网络下行").textContent).toContain("上行 2.0 KB/s");
+  await tick(2000);
+  expect(button("网络下行").textContent).toContain("—");
+  expect(button("网络下行").getAttribute("aria-description")).toContain("未检测到网卡");
+});
+
+it("工作台按模块提供单行快捷操作，保留历史和快速跳转", async () => {
+  const openSearch = vi.fn();
+  const enabled = { ...allModules, ai: false };
+  render(
+    <Modules.Provider value={{ enabled }}>
+      <OverviewStart onNavigate={navigate} preview openSearch={openSearch} />
+      <Dashboard onNavigate={navigate} />
+    </Modules.Provider>,
+  );
+  await flush();
+  const button = (name: string) => screen.getByRole("button", { name });
+  expect(screen.queryByRole("button", { name: "配置 AI 工具" })).toBeNull();
+  expect(button("Docker 容器").textContent).toBe("Docker 容器");
+  fireEvent.click(button("Docker 容器"));
+  expect(navigate).toHaveBeenCalledWith("docker");
+  fireEvent.click(button("开发环境"));
+  expect(button("开发环境").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByRole("button", { name: "Docker 容器" })).toBeNull();
+  fireEvent.click(button("操作历史"));
+  expect(navigate).toHaveBeenCalledWith("history");
+  fireEvent.click(button("常用操作"));
+  expect(button("安装软件").textContent).toBe("安装软件");
+  fireEvent.click(button("快速跳转"));
+  expect(openSearch).toHaveBeenCalledOnce();
+});
+
+it("监控关闭时摘要保留实测 Git 版本，未安装 mise 不填充介绍文字", async () => {
+  vi.mocked(checkMise).mockResolvedValue({ installed: false, version: null });
+  const enabled = { ...allModules, maintenance: false };
+  render(
+    <Modules.Provider value={{ enabled }}>
+      <Dashboard onNavigate={navigate} />
+    </Modules.Provider>,
+  );
+  await flush();
+  expect(systemStats).not.toHaveBeenCalled();
+  expect(screen.getByText(/^Git$/, { selector: "p" }).textContent).toContain("2.45.0");
+  fireEvent.click(screen.getByRole("button", { name: "开发环境" }));
+  expect(screen.getByRole("link", { name: "查看安装指南" })).toBeTruthy();
+  expect(screen.queryByText("运行时版本、环境变量与软件安装")).toBeNull();
 });

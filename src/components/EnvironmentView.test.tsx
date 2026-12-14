@@ -221,11 +221,9 @@ function ToolWorkspace({
       <Navigation
         current={pageOf(request.pane)}
         conflictCount={count}
-        collapsed={false}
         theme="auto"
         navigate={navigate}
-        toggle={vi.fn()}
-        openSearch={vi.fn()}
+        close={vi.fn()}
         setTheme={vi.fn()}
       />
       <EnvironmentView

@@ -22,7 +22,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import OverviewDial from "./OverviewDial";
-import OverviewStart from "./OverviewStart";
 import OverviewLinks, { type ProjectActions } from "./OverviewLinks";
 import { ids, useModules } from "../lib/modules";
 import type { Navigate } from "../lib/nav";
@@ -171,19 +170,12 @@ function Version({ text }: { text: string }) {
 
 interface Props {
   projects?: ProjectActions;
-  openSearch?: () => void;
   onNavigate: Navigate;
   active?: boolean;
   initialHistory?: Sample[];
 }
 
-export default function Dashboard({
-  onNavigate,
-  projects,
-  openSearch,
-  active = true,
-  initialHistory,
-}: Props) {
+export default function Dashboard({ onNavigate, projects, active = true, initialHistory }: Props) {
   const { enabled } = useModules();
   const [stats, setStats] = useState<SystemStats | null>(null);
   const [mise, setMise] = useState<MiseStatus | null>(null);
@@ -273,6 +265,7 @@ export default function Dashboard({
 
   const last = history[history.length - 1];
   const packages = env?.pkg.filter((p) => p.available);
+  const miseVersion = mise?.installed ? mise.version : null;
   const recheck = () => {
     if (enabled.maintenance) void refresh();
     if (enabled.development) void detect(true);
@@ -287,14 +280,6 @@ export default function Dashboard({
       : stats?.osName;
   return (
     <div className="dashboard-view">
-      <h1 className="visually-hidden">环境概览</h1>
-      <OverviewStart
-        active={active}
-        onNavigate={onNavigate}
-        openSearch={openSearch}
-        preview={!!initialHistory}
-        openProject={projects?.openProject}
-      />
       <div className="dashboard-panels">
         {enabled.maintenance && error && stats && (
           <Notice tone="error">更新失败，当前显示上次采样数据。{error}</Notice>
@@ -328,17 +313,15 @@ export default function Dashboard({
                             ? "低频采样"
                             : "自动更新"}
                     </span>
-                    {stats && (
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={paused ? "继续采样" : "暂停采样"}
-                        title={paused ? "继续采样" : "暂停采样"}
-                        onClick={() => setPaused((p) => !p)}
-                      >
-                        {paused ? <Play size={15} /> : <Pause size={15} />}
-                      </Button>
-                    )}
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={paused ? "继续采样" : "暂停采样"}
+                      title={paused ? "继续采样" : "暂停采样"}
+                      onClick={() => setPaused((p) => !p)}
+                    >
+                      {paused ? <Play size={15} /> : <Pause size={15} />}
+                    </Button>
                     <Button
                       variant="ghost"
                       size="icon-sm"
@@ -400,8 +383,9 @@ export default function Dashboard({
                     </span>
                     <span className="resource-value">
                       {value}
-                      <small>{unit}</small>
+                      {unit && <small>{unit}</small>}
                     </span>
+                    <span className="resource-meta">{meta}</span>
                   </button>
                 ))}
               </div>
@@ -440,29 +424,21 @@ export default function Dashboard({
                       ? "容器管理"
                       : "项目配置"}
               </h2>
-              <p>
-                {enabled.development ? (
-                  mise?.installed && mise.version ? (
+              {enabled.development && (miseVersion || env?.git_version) && (
+                <p>
+                  {miseVersion && (
                     <>
-                      mise <Version text={mise.version} />
-                      {env?.git_version && (
-                        <>
-                          {" "}
-                          · Git <Version text={env.git_version} />
-                        </>
-                      )}
+                      mise <Version text={miseVersion} />
                     </>
-                  ) : (
-                    "运行时版本、环境变量与软件安装"
-                  )
-                ) : enabled.ai ? (
-                  "管理 MCP、Skills 与项目提示词"
-                ) : enabled.containers ? (
-                  "查看本机容器、日志与资源"
-                ) : (
-                  "打开项目，查看版本声明和配置"
-                )}
-              </p>
+                  )}
+                  {miseVersion && env?.git_version && " · "}
+                  {env?.git_version && (
+                    <>
+                      Git <Version text={env.git_version} />
+                    </>
+                  )}
+                </p>
+              )}
               <button className="overview-link trend-toggle" onClick={() => onNavigate("settings")}>
                 功能模块
                 <ChevronRight size={15} />

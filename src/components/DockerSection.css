@@ -11,7 +11,7 @@
 }
 .docker-toolbar {
   flex: 1 1 100%;
-  margin-top: var(--gap-tight);
+  margin-top: var(--gap-micro);
 }
 .docker-toolbar .ops-search {
   flex: 1;
@@ -42,9 +42,10 @@
 }
 .docker-group h3 {
   padding: var(--gap-grid) var(--pad-card);
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+  color: var(--primary);
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 .docker-group h3 :is(span, svg) {
@@ -99,7 +100,8 @@
 }
 .docker-tabs button {
   padding-block: var(--gap-grid);
-  border-bottom: 2px solid transparent;
+  font-weight: 550;
+  border-bottom: 3px solid transparent;
   cursor: pointer;
   color: var(--muted-foreground);
   font-size: var(--fs-base);
@@ -131,6 +133,7 @@
   font-size: var(--fs-sm);
 }
 .docker-read-actions {
+  flex-wrap: wrap;
   justify-content: space-between;
 }
 .docker-read-actions input {
@@ -189,15 +192,6 @@
   }
 }
 @container (max-width:420px) {
-  .ops-summary button {
-    text-align: center;
-    min-height: 44px;
-    font-size: var(--fs-base);
-    font-weight: 500;
-  }
-  .ops-summary strong {
-    display: none;
-  }
   .docker-row .ops-actions {
     flex: 0 0 auto;
     min-width: 0;

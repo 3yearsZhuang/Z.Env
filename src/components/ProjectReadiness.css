@@ -1,8 +1,5 @@
 .project-readiness {
   position: relative;
-  border-radius: var(--r-lg);
-  box-shadow: var(--surface-shadow);
-  background: var(--card);
   font-size: var(--fs-sm);
 }
 .project-readiness summary,
@@ -32,7 +29,11 @@
   white-space: nowrap;
 }
 .project-readiness summary svg {
+  color: var(--primary);
   flex-shrink: 0;
+}
+.project-readiness details[open] > summary strong {
+  color: var(--primary);
 }
 .project-readiness details[open] summary svg:last-child {
   transform: rotate(180deg);
@@ -60,6 +61,8 @@
 }
 .project-evidence {
   padding: 0 var(--pad-card) var(--gap-grid);
+  background: color-mix(in srgb, var(--card) 76%, transparent);
+  border-radius: 0 0 var(--r-lg) var(--r-lg);
   border-top: 1px solid var(--border);
 }
 .project-evidence li {

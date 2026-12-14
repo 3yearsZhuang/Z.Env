@@ -1,19 +1,13 @@
-import {
-  Blocks,
-  Boxes,
-  FolderGit2,
-  LayoutGrid,
-  Menu,
-  Palette,
-  Settings2,
-  Terminal,
-} from "lucide-react";
+import { Blocks, Boxes, FolderGit2, LayoutGrid, Palette, Settings2, Terminal } from "lucide-react";
+import type { Appearance } from "../lib/appearance";
+import { Button } from "./ui/button";
 import { useModules, visible } from "../lib/modules";
-import type { Navigate } from "../lib/nav";
+import { isToolPane, type Navigate, type Tab } from "../lib/nav";
 import { themes, type Theme } from "./Navigation";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "./ui/dialog";
 import { Switch } from "./ui/switch";
 import "./OverviewNav.css";
+import "./AppearanceControls.css";
 
 const links = [
   ["dashboard", "概览", LayoutGrid],
@@ -24,45 +18,65 @@ const links = [
 ] as const;
 
 interface Props {
+  current: Tab;
   navigate: Navigate;
   theme: Theme;
+  appearance: Appearance;
   setTheme: (theme: Theme) => void;
   illustrated: boolean;
   setIllustrated: (on: boolean) => void;
-  openMenu: () => void;
+  menuOpen: boolean;
+  openMenu: (trigger: HTMLButtonElement) => void;
 }
 
 export default function OverviewNav({
+  current,
   navigate,
   theme,
+  appearance,
   setTheme,
   illustrated,
   setIllustrated,
+  menuOpen,
   openMenu,
 }: Props) {
   const { enabled } = useModules();
+  function selection(tab: Tab) {
+    if (current === tab) return "page";
+    if (
+      (tab === "runtime" && isToolPane(current)) ||
+      (tab === "docker" && current === "containers")
+    )
+      return "location";
+    return undefined;
+  }
   return (
     <header className="overview-nav">
       <div className="overview-brand">
-        <img
-          className="zenv-icon"
-          src="/zenv-icon.png"
-          alt=""
-          width={42}
-          height={42}
-          draggable={false}
-        />
+        <button
+          aria-label="打开导航"
+          title="打开导航（⌘ / Ctrl + B）"
+          aria-haspopup="dialog"
+          aria-keyshortcuts="Control+B Meta+B"
+          aria-expanded={menuOpen}
+          onClick={(event) => openMenu(event.currentTarget)}
+        >
+          <img
+            className="zenv-icon"
+            src="/zenv-icon.png"
+            alt=""
+            width={42}
+            height={42}
+            draggable={false}
+          />
+        </button>
         <strong>Z.Env</strong>
       </div>
       <nav aria-label="常用页面">
         {links
           .filter(([tab]) => visible(tab, enabled))
           .map(([tab, label, Icon]) => (
-            <button
-              key={tab}
-              onClick={() => navigate(tab)}
-              aria-current={tab === "dashboard" ? "page" : undefined}
-            >
+            <button key={tab} onClick={() => navigate(tab)} aria-current={selection(tab)}>
               <Icon size={18} aria-hidden="true" />
               {label}
             </button>
@@ -86,18 +100,94 @@ export default function OverviewNav({
                   </button>
                 ))}
               </div>
-              <label htmlFor="zenv-artwork">
-                背景插画
-                <Switch id="zenv-artwork" checked={illustrated} onCheckedChange={setIllustrated} />
-              </label>
+              <fieldset className="appearance-section">
+                <legend>背景</legend>
+                <label htmlFor="zenv-artwork">
+                  显示背景图片
+                  <Switch
+                    id="zenv-artwork"
+                    checked={illustrated}
+                    onCheckedChange={setIllustrated}
+                  />
+                </label>
+                <label className="appearance-file">
+                  <span>选择背景图片</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                    disabled={appearance.wallpaperBusy}
+                    onChange={async (event) => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = "";
+                      if (file && (await appearance.changeWallpaper(file))) setIllustrated(true);
+                    }}
+                  />
+                </label>
+                <div className="appearance-status">
+                  <span role="status">
+                    {appearance.wallpaperBusy
+                      ? "正在处理背景…"
+                      : appearance.customImage
+                        ? "已使用自定义图片"
+                        : "使用默认插画"}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={appearance.wallpaperBusy || !appearance.customImage}
+                    onClick={() => void appearance.changeWallpaper(null)}
+                  >
+                    恢复默认背景
+                  </Button>
+                </div>
+              </fieldset>
+              <fieldset className="appearance-section">
+                <legend>主题配色</legend>
+                {(["primary", "accent"] as const).map((key) => {
+                  const label = key === "primary" ? "主色" : "强调色";
+                  return (
+                    <div className="appearance-color" key={key}>
+                      <label>
+                        <span>{label}</span>
+                        <input
+                          type="color"
+                          value={
+                            appearance.palette[key] ?? (key === "primary" ? "#6546ce" : "#9368c5")
+                          }
+                          onChange={(event) =>
+                            appearance.changeColor(key, event.currentTarget.value)
+                          }
+                        />
+                      </label>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={!appearance.palette[key]}
+                        onClick={() => appearance.changeColor(key, null)}
+                      >
+                        恢复默认{label}
+                      </Button>
+                    </div>
+                  );
+                })}
+              </fieldset>
+              {appearance.error && (
+                <p className="appearance-error" role="alert">
+                  {appearance.error}
+                </p>
+              )}
             </div>
           </DialogContent>
         </Dialog>
-        <button aria-label="设置" title="设置" onClick={() => navigate("settings")}>
+        <button
+          aria-label="设置"
+          title="设置"
+          aria-current={selection("settings")}
+          onClick={() => navigate("settings")}
+        >
           <Settings2 size={19} />
-        </button>
-        <button aria-label="打开导航" title="全部功能" aria-haspopup="dialog" onClick={openMenu}>
-          <Menu size={19} />
         </button>
       </div>
     </header>

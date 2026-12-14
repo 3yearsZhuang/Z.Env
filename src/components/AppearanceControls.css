@@ -1,0 +1,65 @@
+:root[data-zenv-wallpaper] .app.illustrated::before,
+:root[data-zenv-wallpaper] .module-welcome.illustrated::before {
+  background-image: var(--zenv-wallpaper);
+  background-position: center;
+}
+.appearance-dialog .dialog-body {
+  display: grid;
+  gap: 12px;
+}
+.appearance-dialog .appearance-section {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--r-md);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 8px 10px 10px;
+}
+.appearance-section legend {
+  font-weight: 650;
+  padding-inline: 4px;
+}
+.appearance-dialog label.appearance-file {
+  display: grid;
+  gap: 5px;
+  align-items: start;
+}
+.appearance-file input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  font: inherit;
+  color: inherit;
+}
+.appearance-file input::file-selector-button {
+  border: 1px solid var(--control-border);
+  border-radius: var(--r-md);
+  background: var(--accent);
+  color: var(--accent-foreground);
+  padding: 6px 9px;
+  margin-inline-end: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+.appearance-color,
+.appearance-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.appearance-dialog .appearance-color label {
+  gap: 7px;
+}
+.appearance-color input {
+  inline-size: 38px;
+  block-size: 28px;
+  cursor: pointer;
+}
+.appearance-status span {
+  color: var(--muted-foreground);
+}
+.appearance-error {
+  color: var(--destructive);
+}

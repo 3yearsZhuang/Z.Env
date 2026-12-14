@@ -14,28 +14,6 @@
 .preset-sections {
   gap: var(--gap-block);
 }
-.preset-sections [data-slot="tabs-list"] {
-  border-bottom: 1px solid var(--border);
-  width: 100%;
-  justify-content: flex-start;
-  padding: 0;
-  gap: var(--pad-page);
-}
-.preset-sections [data-slot="tabs-trigger"] {
-  flex: 0 0 auto;
-  padding: 0 0 8px;
-  border: 0;
-  font-size: var(--fs-md);
-  border-radius: 0;
-  cursor: pointer;
-}
-.preset-sections [data-slot="tabs-trigger"][data-state="active"] {
-  color: var(--primary);
-}
-.preset-sections [data-slot="tabs-trigger"]::after {
-  bottom: -1px;
-  background: currentColor;
-}
 .tools-pane {
   display: flex;
   flex-direction: column;
@@ -47,37 +25,17 @@
   margin-block: 0;
 }
 .runtime-switch {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   container-type: inline-size;
-  gap: var(--gap-micro);
-  padding: var(--gap-micro);
-  background: var(--surface-2);
-  border-radius: var(--r-lg);
 }
 .runtime-switch-btn {
   display: grid;
-  grid-template-columns: 24px 1fr auto;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
   grid-template-rows: auto auto;
-  column-gap: 12px;
+  column-gap: var(--gap-grid);
   row-gap: 0;
   min-height: 56px;
   padding: var(--gap-tight) var(--gap-block);
-  border-radius: var(--r-md);
-  color: var(--muted-foreground);
   text-align: left;
-  cursor: pointer;
-  transition:
-    background-color 120ms,
-    color 120ms;
-}
-.runtime-switch-btn:hover {
-  color: var(--foreground);
-}
-.runtime-switch-btn[aria-pressed="true"] {
-  color: var(--foreground);
-  background: var(--card);
-  box-shadow: var(--surface-shadow-sm);
 }
 .runtime-switch-btn img,
 .runtime-switch-icon {
@@ -85,12 +43,10 @@
   align-self: center;
   width: 24px;
   height: 24px;
-  filter: grayscale(1);
-  opacity: 0.78;
+  opacity: 0.9;
 }
 .runtime-switch-btn[aria-pressed="true"] img {
   opacity: 1;
-  filter: saturate(0.65);
 }
 .runtime-switch-name,
 .runtime-switch-meta {
@@ -115,9 +71,6 @@
 .runtime-management {
   min-width: 0;
   padding: var(--pad-card);
-  background: var(--card);
-  border-radius: var(--r-lg);
-  box-shadow: var(--surface-shadow);
 }
 .managed-tool-row [aria-expanded="true"] .chevron {
   transform: rotate(180deg);
@@ -204,38 +157,60 @@
 @container (max-width: 475px) {
   .runtime-switch-btn {
     display: flex;
-    padding: 4px;
+    flex-direction: column;
+    padding: var(--gap-micro);
     justify-content: center;
-    min-height: 36px;
+    min-height: 48px;
   }
   .runtime-switch-btn img,
-  .runtime-switch-icon,
-  .runtime-switch-meta {
+  .runtime-switch-icon {
     display: none;
+  }
+  .runtime-switch-name,
+  .runtime-switch-meta {
+    max-width: 100%;
   }
   .runtime-switch-name {
     font-size: var(--fs-base);
   }
+  .runtime-switch-meta {
+    text-align: center;
+    text-wrap: balance;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: var(--fs-xs);
+  }
 }
 .doctor-results {
   padding: var(--pad-card);
-  border-radius: var(--r-lg);
-  background: var(--card);
-  box-shadow: var(--surface-shadow);
   font-size: var(--fs-base);
   color: var(--muted-foreground);
 }
+.doctor-results > .runtime-management-toolbar {
+  background: var(--workspace-wash);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  margin: calc(-1 * var(--pad-card)) calc(-1 * var(--pad-card)) 0;
+  padding: var(--gap-block) var(--pad-card);
+  flex-wrap: wrap;
+}
+.doctor-results > .runtime-management-toolbar > [role="status"] {
+  color: var(--glass-ink);
+  font-weight: 600;
+  font-size: clamp(var(--fs-lg), 1.4vw, var(--fs-2xl));
+}
+.doctor-results > .notice {
+  margin-block: var(--gap-block);
+}
 .doctor-result {
   display: flex;
-  align-items: flex-start;
-  gap: var(--gap-tight);
+  align-items: center;
+  gap: var(--gap-grid);
   padding-block: var(--gap-grid);
   border-top: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
 .doctor-result > svg {
   flex-shrink: 0;
-  margin-top: 2px;
   color: var(--muted-foreground);
 }
 .doctor-result[data-level="ok"] > svg {
@@ -249,7 +224,8 @@
 }
 .doctor-result strong {
   color: var(--foreground);
-  font-weight: 500;
+  font-size: var(--fs-md);
+  font-weight: 600;
 }
 .doctor-result button {
   margin-left: auto;
@@ -265,13 +241,18 @@
   align-items: center;
 }
 .snapshot-env {
-  color: var(--muted-foreground);
+  padding: var(--gap-grid) var(--gap-block);
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-radius: var(--r-md);
   cursor: pointer;
   font-size: var(--fs-base);
   margin-block: var(--gap-block);
 }
 .snapshot-env input {
   accent-color: var(--primary);
+  width: 16px;
+  height: 16px;
 }
 .snapshot-feedback {
   white-space: pre-wrap;

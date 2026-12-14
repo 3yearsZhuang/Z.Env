@@ -2,7 +2,7 @@
   "name": "zenv",
   "private": true,
   "license": "MIT",
-  "version": "0.7.1",
+  "version": "0.7.6",
   "type": "module",
   "scripts": {
     "dev": "vite",

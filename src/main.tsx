@@ -7,6 +7,8 @@ import App from "./App";
 import ModuleHost from "./components/ModuleHost";
 
 const preview = new URLSearchParams(window.location.search).get("preview");
+const macosOverlay = isTauri() && navigator.platform.startsWith("Mac");
+if (macosOverlay) document.documentElement.classList.add("macos-overlay");
 
 const MiuixPreview =
   import.meta.env.DEV && preview === "miuix"
@@ -25,6 +27,9 @@ async function start() {
       : undefined;
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
+      {macosOverlay && (
+        <div className="window-drag-region" data-tauri-drag-region="" aria-hidden="true" />
+      )}
       {MiuixPreview ? (
         <Suspense fallback={null}>
           <MiuixPreview />

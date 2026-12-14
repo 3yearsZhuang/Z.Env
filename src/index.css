@@ -27,6 +27,24 @@
   --action-fill: linear-gradient(120deg, #8569ed 0%, #6846d9 96%);
   --action-ink: #fff;
   --action-shadow: 0 3px 10px rgb(84 59 176 / 16%), inset 0 1px 1px rgb(255 255 255 / 36%);
+  /* 概览与工作区共享同一组玻璃、读数底色和快捷入口色。 */
+  --glass: rgb(249 249 255 / 74%);
+  --glass-edge: rgb(255 255 255 / 85%);
+  --glass-shadow: 0 12px 44px rgb(55 35 116 / 9%), inset 0 1px 1px rgb(255 255 255 / 45%);
+  --glass-ink: #2b294a;
+  --glass-dim: #575675;
+  --dialog-shade: rgb(37 31 74 / 28%);
+  --glass-blur: blur(24px) saturate(116%);
+  --resource-bg: linear-gradient(
+    118deg,
+    rgb(236 240 255 / 88%),
+    rgb(248 244 255 / 90%) 53%,
+    rgb(234 219 255 / 86%)
+  );
+  --links-bg: rgb(248 248 255 / 89%);
+  --launch-rose: #d45291;
+  --launch-blue: #427fe1;
+  --launch-teal: #168b96;
   --canvas: linear-gradient(126deg, #efeffd 0%, #f6f6fe 52%, #f8eef9 100%);
   --code-bg: #181818;
   --code-text: #e6e6e6;
@@ -93,6 +111,17 @@
   --surface-shadow: var(--surface-shadow-sm), 0 6px 22px rgb(12 10 31 / 10%);
   --popover-shadow: var(--surface-shadow-sm), 0 12px 48px rgb(0 0 0 / 36%);
   --action-fill: linear-gradient(110deg, #8972fa, #6d4dde);
+  --dialog-shade: rgb(10 8 28 / 58%);
+  --glass: rgb(33 32 59 / 81%);
+  --glass-edge: rgb(206 192 255 / 20%);
+  --glass-shadow: 0 14px 42px rgb(13 10 35 / 19%), inset 0 1px 1px rgb(231 225 255 / 6%);
+  --glass-ink: #f7f5ff;
+  --glass-dim: #c9c6e3;
+  --resource-bg: linear-gradient(118deg, rgb(35 36 69 / 86%), rgb(46 39 81 / 85%));
+  --links-bg: rgb(32 31 56 / 88%);
+  --launch-rose: #ff99cf;
+  --launch-blue: #78adff;
+  --launch-teal: #5ed2da;
   --canvas: linear-gradient(126deg, #171727, #1b1b2e 60%, #211c32);
   --code-bg: #101010;
 }

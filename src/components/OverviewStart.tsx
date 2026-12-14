@@ -1,15 +1,15 @@
-import { useEffect, useState } from "react";
-import { FolderOpen, Search } from "lucide-react";
+import { useEffect, useState, type MouseEvent } from "react";
+import { FolderOpen, LayoutGrid, Search, type LucideIcon } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
-import type { Navigate } from "../lib/nav";
+import { quickJumpKey, type Navigate } from "../lib/nav";
 import { errorMessage } from "../api";
 import { Button } from "./ui/button";
+import { WorkspaceSearchLauncher } from "./WorkspaceSearch";
 import { Notice } from "./ui/notice";
 
-function Clock({ active }: { active: boolean }) {
+function Clock() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    if (!active) return;
     let timer: number;
     function sync() {
       window.clearTimeout(timer);
@@ -24,7 +24,7 @@ function Clock({ active }: { active: boolean }) {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", sync);
     };
-  }, [active]);
+  }, []);
   return (
     <time className="overview-clock" dateTime={now.toISOString()}>
       <strong>{now.toTimeString().slice(0, 5)}</strong>
@@ -37,20 +37,23 @@ function Clock({ active }: { active: boolean }) {
 }
 
 interface Props {
-  active: boolean;
   preview: boolean;
   openProject?: (path: string) => void;
   onNavigate: Navigate;
-  openSearch?: () => void;
+  title?: string;
+  icon?: LucideIcon;
+  openSearch?: (event: MouseEvent<HTMLButtonElement>) => void;
 }
 
 export default function OverviewStart({
-  active,
   preview,
   openProject,
   onNavigate,
+  title = "环境概览",
+  icon: Icon = LayoutGrid,
   openSearch,
 }: Props) {
+  const keyHint = quickJumpKey();
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState("");
   async function chooseProject() {
@@ -68,22 +71,32 @@ export default function OverviewStart({
   }
   return (
     <div className="overview-start">
-      <Clock active={active} />
+      <Clock />
+      <h1 className="workspace-page-title">
+        <Icon aria-hidden="true" size={22} />
+        {title}
+      </h1>
       <div className="start-actions">
+        {openSearch && (
+          <WorkspaceSearchLauncher>
+            <button
+              type="button"
+              className="start-search"
+              title={"快速跳转（" + keyHint + "）"}
+              aria-label="快速跳转"
+              aria-keyshortcuts="Control+K Meta+K"
+              onClick={openSearch}
+            >
+              <Search size={20} aria-hidden="true" />
+              <span aria-hidden="true">搜索</span>
+              <kbd aria-hidden="true">{keyHint}</kbd>
+            </button>
+          </WorkspaceSearchLauncher>
+        )}
         <Button onClick={chooseProject} disabled={picking}>
           <FolderOpen size={21} />
           打开项目
         </Button>
-        {openSearch && (
-          <button
-            className="start-search"
-            title="快速跳转"
-            aria-label="快速跳转"
-            onClick={openSearch}
-          >
-            <Search size={21} />
-          </button>
-        )}
       </div>
       {error && (
         <Notice tone="error">

@@ -2,9 +2,6 @@
 .inventory-panel {
   min-width: 0;
   padding: var(--pad-card);
-  border-radius: var(--r-lg);
-  background: var(--card);
-  box-shadow: var(--surface-shadow);
   container-type: inline-size;
   overflow-wrap: anywhere;
   line-height: 1.6;
@@ -54,10 +51,10 @@
 }
 .inventory-feedback {
   align-items: flex-start;
-  padding: var(--gap-tight) var(--gap-block);
+  padding: var(--gap-grid) var(--gap-block);
   color: var(--warning);
-  background: color-mix(in srgb, var(--warning) 7%, var(--card));
-  border-radius: var(--r-sm);
+  background: var(--warning-soft);
+  border-radius: var(--r-md);
 }
 .inventory-feedback > svg {
   flex-shrink: 0;
@@ -73,16 +70,21 @@
 .inventory-sources {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--gap-tight);
+  /* 与概览的读数栏一致：同一张底板用细线分栏，窄窗自动换行。 */
+  background: var(--workspace-wash);
+  border-radius: var(--r-lg);
+  overflow: hidden;
   list-style: none;
 }
 .inventory-source {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: var(--gap-tight) var(--gap-grid);
-  border-radius: var(--r-md);
-  background: var(--surface-2);
+  padding: var(--gap-grid);
+  box-shadow:
+    1px 0 var(--border),
+    0 1px var(--border);
+  gap: 2px;
   font-size: var(--fs-sm);
 }
 .inventory-source-head {
@@ -90,7 +92,7 @@
   gap: var(--gap-micro);
 }
 .inventory-source h3 {
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
   font-weight: 600;
 }
 .inventory-source-refresh {
@@ -99,7 +101,7 @@
   flex-shrink: 0;
   width: 28px;
   height: 28px;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-pill);
   color: var(--muted-foreground);
   cursor: pointer;
 }
@@ -136,6 +138,11 @@
 }
 .inventory-source-status.is-complete::before {
   background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-soft);
+}
+.inventory-source-count {
+  font-weight: 500;
+  color: var(--foreground);
 }
 .inventory-source-flags {
   display: grid;
@@ -149,13 +156,21 @@
   margin: var(--pad-card) 0 var(--gap-tight);
   font-size: var(--fs-sm);
 }
-.inventory-list-head h3,
+.inventory-list-head h3 {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
 .inventory-instance-body :is(h3, h4) {
   font-size: var(--fs-base);
   font-weight: 600;
 }
 .inventory-list-head h3 span {
-  margin-left: var(--gap-micro);
+  margin-left: var(--gap-tight);
+  color: var(--primary);
+  background: var(--primary-soft);
+  font-size: var(--fs-sm);
+  border-radius: var(--r-pill);
+  padding: 2px var(--gap-tight);
 }
 .inventory-instance {
   border-top: 1px solid var(--border);
@@ -170,6 +185,7 @@
 .inventory-instance summary::-webkit-details-marker {
   display: none;
 }
+.inventory-instance details[open] > summary .inventory-instance-title strong,
 .inventory-instance summary:hover .inventory-instance-title strong {
   color: var(--primary);
 }
@@ -206,7 +222,9 @@
   transform: rotate(180deg);
 }
 .inventory-instance-body {
-  padding-bottom: var(--gap-block);
+  border-inline-start: 2px solid color-mix(in srgb, var(--primary) 24%, transparent);
+  padding-inline-start: var(--gap-grid);
+  margin-bottom: var(--gap-block);
   font-size: var(--fs-sm);
 }
 .inventory-instance-body > :is(h3, h4) {
@@ -227,9 +245,8 @@
   margin-top: var(--gap-tight);
 }
 .inventory-evidence li {
-  padding: var(--gap-grid);
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
+  padding-block: var(--gap-tight);
+  border-block-start: 1px solid var(--border);
 }
 .inventory-empty {
   padding: var(--gap-block);

@@ -1,3 +1,4 @@
+import { SearchBinding } from "./WorkspaceSearch";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   Boxes,
@@ -5,7 +6,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Database,
-  Search,
   Info,
   LoaderCircle,
   Play,
@@ -27,11 +27,10 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import "./ServicesCachesView.css";
 import { humanBytes } from "../lib/bytes";
-import { opsTitle, useModules } from "../lib/modules";
+import { useModules } from "../lib/modules";
 import { StateBlock } from "./ui/state-block";
 import { Button } from "./ui/button";
-import { PageHeader } from "./ui/page-header";
-import { Input } from "./ui/input";
+import { WorkspaceHeader } from "./Navigation";
 import type { OpsPane } from "../lib/nav";
 
 const SERVICE_ACTIONS = { start: "启动", restart: "重启", stop: "停止" } as const;
@@ -237,26 +236,27 @@ export default function ServicesCachesView({
 
   return (
     <div className="view ops-view">
-      <PageHeader title={section === "caches" ? "缓存清理" : opsTitle(enabled)} />
+      <WorkspaceHeader page={section === "caches" ? "caches" : "ops"} />
       {enabled.containers && section !== "caches" && (
-        <div className="ops-summary" role="group" aria-label="选择资源类型">
+        <div className="workspace-switch ops-summary" role="group" aria-label="选择资源类型">
           {enabled.maintenance && (
             <button
               aria-label="本地服务"
               aria-pressed={section === "services"}
               aria-controls="ops-services"
+              aria-describedby="ops-services-summary"
               onClick={() => selectSection("services")}
             >
               <Server size={17} aria-hidden="true" />
               <span>
                 本地服务
-                <strong>
+                <strong id="ops-services-summary">
                   {services.error
                     ? "读取失败"
                     : !services.data
                       ? services.loading
                         ? "读取中…"
-                        : "查看服务状态"
+                        : "未读取"
                       : serviceItems.length > 0
                         ? `${runningCount} / ${serviceItems.length} 运行中`
                         : "未发现服务"}
@@ -268,19 +268,20 @@ export default function ServicesCachesView({
             aria-label="Docker 容器"
             aria-pressed={section === "docker"}
             aria-controls="ops-docker"
+            aria-describedby="ops-docker-summary"
             onClick={() => selectSection("docker")}
           >
             <Boxes size={17} aria-hidden="true" />
             <span>
               Docker 容器
-              <strong>
+              <strong id="ops-docker-summary">
                 {docker.error
                   ? "读取失败"
                   : docker.loading
                     ? "读取中…"
                     : docker.data
                       ? `${docker.data.containers.filter((c) => c.state === "running").length} / ${docker.data.containers.length} 运行中`
-                      : "状态与日志"}
+                      : "未读取"}
               </strong>
             </span>
           </button>
@@ -288,18 +289,19 @@ export default function ServicesCachesView({
             aria-label="容器运行时"
             aria-pressed={section === "containers"}
             aria-controls="ops-containers"
+            aria-describedby="ops-containers-summary"
             onClick={() => selectSection("containers")}
           >
             <Container size={17} aria-hidden="true" />
             <span>
               容器运行时
-              <strong title={currentContext?.name}>
+              <strong id="ops-containers-summary" title={currentContext?.name}>
                 {runtimes.error
                   ? "读取失败"
                   : !runtimes.data
                     ? runtimes.loading
                       ? "读取中…"
-                      : "查看引擎和上下文"
+                      : "未读取"
                     : currentContext
                       ? `当前 · ${currentContext.name}`
                       : `${engineCount} 个引擎`}
@@ -325,16 +327,14 @@ export default function ServicesCachesView({
             )}
           </div>
           {(serviceItems.length > 1 || serviceQuery) && (
-            <label className="ops-search">
-              <Search size={14} aria-hidden="true" />
-              <Input
-                type="search"
-                aria-label="搜索服务"
-                placeholder="名称、状态或 PID"
-                value={serviceQuery}
-                onChange={(event) => setServiceQuery(event.currentTarget.value)}
-              />
-            </label>
+            <SearchBinding
+              scope="services"
+              label="搜索服务"
+              placeholder="名称、状态或 PID"
+              value={serviceQuery}
+              change={setServiceQuery}
+              standaloneClass="ops-search"
+            />
           )}
           <Button
             variant="outline"
@@ -385,12 +385,7 @@ export default function ServicesCachesView({
 
         <div aria-busy={services.loading}>
           {services.loading && !services.data && (
-            <StateBlock
-              icon={LoaderCircle}
-              spinning
-              title="正在读取本地服务"
-              detail="首次探测服务管理器可能需要一些时间。"
-            />
+            <StateBlock icon={LoaderCircle} spinning title="正在读取本地服务" />
           )}
           {services.data && serviceItems.length === 0 && (
             <StateBlock
@@ -671,12 +666,12 @@ export default function ServicesCachesView({
             }
           }}
         >
-          <div className="ops-dialog-head">
+          <div className="dialog-head">
             <DialogTitle>清理 {cleanTarget?.name} 缓存</DialogTitle>
             <DialogDescription>清理后，工具可能需要重新下载或生成缓存。</DialogDescription>
           </div>
           {cleanTarget && (
-            <div className="ops-dialog-body">
+            <div className="dialog-body">
               <div className="ops-clean-summary">
                 <span>当前缓存占用</span>
                 <strong>
@@ -710,22 +705,16 @@ export default function ServicesCachesView({
               )}
             </div>
           )}
-          <div className="ops-dialog-foot">
+          <div className="dialog-foot">
             <Button
               variant="secondary"
-              className="ops-button"
               ref={cancelButton}
               disabled={cleanBusy}
               onClick={() => setCleanTarget(null)}
             >
               取消
             </Button>
-            <Button
-              variant="default"
-              className="ops-button"
-              disabled={cleanBusy}
-              onClick={handleClean}
-            >
+            <Button variant="default" disabled={cleanBusy} onClick={handleClean}>
               {cleanBusy ? (
                 <LoaderCircle size={14} className="state-spinning" aria-hidden="true" />
               ) : (

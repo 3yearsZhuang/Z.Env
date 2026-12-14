@@ -1,3 +1,4 @@
+import { SearchBinding } from "./WorkspaceSearch";
 import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -30,8 +31,7 @@ import {
 } from "../api/aiWorkspace";
 import AiAssetDialog, { titles, type Intent } from "./AiAssetDialog";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
-import { PageHeader } from "./ui/page-header";
+import { WorkspaceHeader } from "./Navigation";
 import { Panel } from "./ui/panel";
 import { Notice } from "./ui/notice";
 import { StateBlock } from "./ui/state-block";
@@ -138,9 +138,8 @@ function ChooseProject({ selectProject, preview }: Pick<Props, "selectProject" |
   }
   return (
     <div className="view ai-view">
-      <PageHeader
-        title="AI 工作区"
-        description="按项目管理 Codex、Claude Code 和 Gemini CLI 的 MCP 服务、Skills 与提示词。"
+      <WorkspaceHeader
+        page="ai"
         actions={
           <Button onClick={() => void pick()} disabled={picking || preview}>
             <FolderOpen size={16} />
@@ -152,11 +151,13 @@ function ChooseProject({ selectProject, preview }: Pick<Props, "selectProject" |
       <Panel className="ai-panel" variant="flush" spacing="none">
         <div className="ai-toolbar">
           <h2>选择项目</h2>
-          <Input
-            aria-label="搜索 AI 工作区项目"
+          <SearchBinding
+            scope="ai"
+            label="搜索 AI 工作区项目"
             placeholder="搜索项目或路径"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            change={setQuery}
+            standaloneClass="ai-search"
           />
           <Button
             variant="outline"
@@ -181,22 +182,26 @@ function ChooseProject({ selectProject, preview }: Pick<Props, "selectProject" |
               <FolderGit2 size={18} />
               <span>
                 <strong>{p.name}</strong>
-                <code>{p.path}</code>
+                <code title={p.path}>{p.path}</code>
               </span>
               <ChevronRight size={16} />
             </button>
           ))
         ) : (
-          <StateBlock size="md">
-            {query ? "没有匹配的项目" : "没有找到项目，请选择文件夹。"}
-          </StateBlock>
+          <StateBlock
+            icon={query ? Search : FolderOpen}
+            title={query ? "没有匹配的项目" : "没有找到项目，请选择文件夹。"}
+            action={
+              query && (
+                <Button variant="outline" size="sm" onClick={() => setQuery("")}>
+                  清除搜索
+                </Button>
+              )
+            }
+          />
         )}
       </Panel>
-      <p className="ai-help">
-        {preview
-          ? "选择一个示例项目，浏览各类配置。"
-          : "首次打开只读取配置。预览并确认后才会写入项目目录。"}
-      </p>
+      {!preview && <p className="ai-help">首次打开只读取配置。预览并确认后才会写入项目目录。</p>}
     </div>
   );
 }
@@ -267,8 +272,8 @@ export default function AiWorkspace({
   const reload = () => setRefresh((n) => n + 1);
   return (
     <div className="view ai-view">
-      <PageHeader
-        title="AI 工作区"
+      <WorkspaceHeader
+        page="ai"
         actions={
           <>
             {openProject && (
@@ -293,7 +298,7 @@ export default function AiWorkspace({
           </>
         }
       />
-      <div className="ai-context">
+      <div className="workspace-bar ai-context">
         <FolderGit2 size={18} />
         <strong>{projectName(project)}</strong>
         <code title={project}>{project}</code>
@@ -340,37 +345,36 @@ export default function AiWorkspace({
               )}
             </Notice>
           )}
-          <div className="ai-categories" role="group" aria-label="配置类别">
-            {kinds.map((key) => {
-              const tab = sections[key];
-              return (
-                <button
-                  key={key}
-                  aria-pressed={key === kind}
-                  onClick={() => {
-                    setKind(key);
-                    setQuery("");
-                  }}
-                >
-                  <tab.icon size={16} />
-                  {tab.title}
-                  <span>{workspace.assets.filter((a) => category(a) === key).length}</span>
-                </button>
-              );
-            })}
-          </div>
           <Panel className="ai-panel" variant="flush" spacing="none">
-            <div className="ai-toolbar">
-              <h2>{current.title}</h2>
-              <div className="ai-search">
-                <Search size={14} />
-                <Input
-                  aria-label="搜索当前配置"
-                  placeholder="搜索名称或标识"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
+            <div className="ai-toolbar ai-config-toolbar">
+              <h2 className="visually-hidden">{current.title}</h2>
+              <div className="ai-categories" role="group" aria-label="配置类别">
+                {kinds.map((key) => {
+                  const tab = sections[key];
+                  return (
+                    <button
+                      key={key}
+                      aria-pressed={key === kind}
+                      onClick={() => {
+                        setKind(key);
+                        setQuery("");
+                      }}
+                    >
+                      <tab.icon size={16} />
+                      {tab.title}
+                      <span>{workspace.assets.filter((a) => category(a) === key).length}</span>
+                    </button>
+                  );
+                })}
               </div>
+              <SearchBinding
+                scope="ai"
+                label="搜索当前配置"
+                placeholder="搜索名称或标识"
+                value={query}
+                change={setQuery}
+                standaloneClass="ai-search"
+              />
               <Button
                 size="sm"
                 disabled={disabled}
@@ -381,16 +385,18 @@ export default function AiWorkspace({
               </Button>
             </div>
             {!filtered.length ? (
-              <div className="ai-empty">
-                <current.icon size={26} />
-                <h3>{filter ? "没有匹配的配置" : "尚未添加" + titles[kind]}</h3>
-                <p>{filter ? "请尝试其他名称或标识。" : current.hint}</p>
-                {filter && (
-                  <Button variant="link" onClick={() => setQuery("")}>
-                    清除搜索
-                  </Button>
-                )}
-              </div>
+              <StateBlock
+                icon={filter ? Search : current.icon}
+                title={filter ? "没有匹配的配置" : "尚未添加" + titles[kind]}
+                detail={filter ? "请尝试其他名称或标识。" : current.hint}
+                action={
+                  filter && (
+                    <Button variant="outline" size="sm" onClick={() => setQuery("")}>
+                      清除搜索
+                    </Button>
+                  )
+                }
+              />
             ) : (
               filtered.map((a) => (
                 <div key={a.name} className="ai-row">
@@ -448,7 +454,6 @@ export default function AiWorkspace({
                 {items.filter((a) => a.clients.length).length} 项已选工具 ·{" "}
                 {items.filter((a) => !a.clients.length).length} 项仅本地
               </span>
-              <span>勾选工具后预览同步范围</span>
             </div>
           </Panel>
           <div className="ai-help">

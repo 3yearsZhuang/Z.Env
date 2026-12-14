@@ -73,6 +73,17 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("项目发现与编辑流程", () => {
+  it("载入后仍聚焦编辑区，但只滚动到文件标题，不强制滚至编辑区底部", async () => {
+    render(<ProjectsView />);
+    fireEvent.click(await screen.findByRole("button", { name: "载入 project-1" }));
+    const heading = await screen.findByRole("heading", { name: /mise\.toml/ });
+    const editor = heading.closest("section");
+    expect(document.activeElement).toBe(editor);
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView).mock.contexts;
+    expect(scrolled).toContain(heading);
+    expect(scrolled).not.toContain(editor);
+  });
+
   it("Python 项目无需先保存空文件即可核对和预览，编辑后保护草稿", async () => {
     vi.mocked(discoverProjects).mockResolvedValueOnce([
       { ...projects[0], hasMiseToml: false, tools: ["python"] },
@@ -83,8 +94,19 @@ describe("项目发现与编辑流程", () => {
       original: null,
     });
     render(<ProjectsView />);
-    fireEvent.click(await screen.findByRole("button", { name: "载入 project-1" }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "载入 project-1",
+        description: "/work/project-1 未配置 推断 · python",
+      }),
+    );
     await screen.findByText("项目体检");
+    expect(
+      screen.getByRole("button", {
+        name: "载入 project-1",
+        description: "/work/project-1 当前项目 推断 · python",
+      }),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "完成项目环境操作" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "核对环境" }));
     const preview = await screen.findByRole("button", { name: "完成项目环境操作" });
