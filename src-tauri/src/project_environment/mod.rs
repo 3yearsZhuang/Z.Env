@@ -7,7 +7,7 @@ pub mod model;
 pub(crate) mod npm;
 mod python;
 mod readiness;
-pub(crate) use readiness::ReadinessReport;
+pub(crate) use readiness::{compare_target, ReadinessReport, TargetComparison};
 pub use readiness::{project_readiness, ProjectReadiness};
 mod venv;
 pub use venv::{inspect_python_project, PythonProjectInspection};

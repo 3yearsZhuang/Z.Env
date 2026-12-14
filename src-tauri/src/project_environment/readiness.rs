@@ -6,7 +6,9 @@ use super::{
 use serde::Serialize;
 use std::{io::ErrorKind, path::Path};
 mod summary;
+mod target;
 pub(crate) use summary::ReadinessReport;
+pub(crate) use target::{compare_target, TargetComparison};
 
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]

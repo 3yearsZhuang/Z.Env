@@ -542,6 +542,20 @@ fn load(directory: &Path, reader: &mut Reader) -> Loaded {
     loaded
 }
 
+pub(super) fn compare_local(
+    directory: &Path,
+    reader: &mut Reader,
+    version: &str,
+) -> (RequirementState, Vec<Declaration>, Match) {
+    let loaded = load(directory, reader);
+    let verdict = match Version::parse(version) {
+        Some(v) if loaded.combined().matches(v) => Match::Satisfied,
+        Some(_) => Match::Mismatch,
+        None => Match::Unknown,
+    };
+    (loaded.state(), loaded.declarations, verdict)
+}
+
 pub(super) fn local_declarations(
     directory: &Path,
     reader: &mut Reader,

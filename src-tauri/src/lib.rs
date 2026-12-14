@@ -348,6 +348,17 @@ fn project_readiness(
     Ok(project.summarize(registry.selection()?))
 }
 
+/// 由用户在目标窗口手动取得版本；不接收命令、可执行路径或剪贴板正文。
+#[tauri::command(async)]
+fn project_compare_runtime(
+    _access: modules::Access,
+    path: String,
+    tool: inventory::query::InventoryTool,
+    version: String,
+) -> Result<project_environment::TargetComparison, String> {
+    project_environment::compare_target(&path, tool, &version).map_err(String::from)
+}
+
 /// 项目载入不触发此命令。只在用户选择打开工具时核对目标和本地 HEAD。
 #[tauri::command(async)]
 fn project_launch_plan(
@@ -1209,6 +1220,7 @@ pub fn run() {
             link_version,
             unlink_version,
             project_readiness,
+            project_compare_runtime,
             project_launch_plan,
             project_launch_execute,
             project_npm_plan,

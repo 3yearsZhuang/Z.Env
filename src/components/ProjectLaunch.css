@@ -80,3 +80,48 @@
   border-top: 1px solid var(--border);
   padding-top: var(--gap-grid);
 }
+
+.target-check {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--gap-tight);
+  border-top: 1px solid var(--border);
+  padding-top: var(--gap-grid);
+  font-size: var(--fs-sm);
+}
+.target-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-tight);
+}
+.target-actions [aria-pressed="true"] {
+  border-color: var(--primary);
+}
+.target-command,
+.target-evidence code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.target-command {
+  width: 100%;
+  padding: var(--gap-grid);
+  background: var(--surface-2);
+  border-radius: var(--r-md);
+}
+.project-launch .target-check input {
+  width: 100%;
+  height: 36px;
+  margin: 0;
+  padding-inline: var(--gap-grid);
+  border: 1px solid var(--control-border);
+  border-radius: var(--r-md);
+  background: var(--card);
+  color: var(--foreground);
+}
+.target-evidence {
+  display: grid;
+  min-width: 0;
+  gap: var(--gap-tight);
+}

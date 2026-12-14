@@ -91,7 +91,7 @@ pub fn export(
 
     let mut s = String::new();
     s.push_str(&format!("{MARKER_PREFIX} v{FORMAT_VERSION}\n"));
-    s.push_str("# 可分享的编程环境配置；在 Z.Env「项目配置 → 环境预设」导入后可一键安装。\n\n");
+    s.push_str("# 在 Z.Env「项目配置 → 项目预设」导入到编辑器；核对后可选择「保存并安装」。\n\n");
     s.push_str("[preset]\n");
     s.push_str(&format!("name = \"{}\"\n", escape(name)));
     let desc = description.trim();
@@ -202,6 +202,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("demo.zenv.toml");
         export(file.to_str().unwrap(), "中文\n预设", "说明", src, "0.7.1").unwrap();
+        let exported = std::fs::read_to_string(&file).unwrap();
+        assert!(exported.contains("「项目配置 → 项目预设」"));
+        assert!(exported.contains("核对后可选择「保存并安装」"));
         let result = import(file.to_str().unwrap()).unwrap();
         assert_eq!(result.name, "中文\n预设");
         assert_eq!(result.tools, tools);

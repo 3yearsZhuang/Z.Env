@@ -9,7 +9,7 @@
     "icons": "node scripts/generate-icons.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "node --test scripts/clean-generated.node-test.mjs && vitest run --execArgv=--no-experimental-webstorage",
+    "test": "node --test scripts/clean-generated.node-test.mjs scripts/check-docs.node-test.mjs && vitest run --execArgv=--no-experimental-webstorage",
     "lint": "eslint .",
     "format": "prettier --write src",
     "format:check": "prettier --check src",

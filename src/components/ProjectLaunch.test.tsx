@@ -244,3 +244,236 @@ describe("从项目打开终端或编辑器", () => {
     }
   });
 });
+
+describe("回执后的目标窗口手动核对", () => {
+  const checks = () => calls().filter((cmd) => cmd === "project_compare_runtime");
+  const lineFor = (tool: "node" | "python", version: string, cwd = directory) => {
+    const command = dialog().getByText(tool === "node" ? /^node -p / : /^python3 -I /).textContent!;
+    const nonce = command.match(/"([a-f0-9]{32})"/)![1];
+    return JSON.stringify([
+      "zenv-v1",
+      nonce,
+      tool,
+      cwd,
+      tool === "node" ? "/local/tools/bin/node" : "/project/.venv/bin/python3",
+      version,
+    ]);
+  };
+  const paste = (text: string) =>
+    fireEvent.paste(dialog().getByLabelText("粘贴目标窗口单行结果"), {
+      clipboardData: { getData: (type: string) => (type === "text/plain" ? text : "") },
+    });
+  const mismatch = {
+    projectDirectory: directory,
+    tool: "node",
+    version: "20.11.0",
+    requirements: { state: "supported", declarations: [{ file: ".nvmrc", version: "22" }] },
+    verdict: "mismatch",
+  };
+  async function send(app: "终端" | "VS Code" = "终端") {
+    fireEvent.click(await dialog().findByRole("radio", { name: app }));
+    click(app === "终端" ? "用终端打开" : "用 VS Code 打开");
+    await dialog().findByText(/系统已接收/);
+  }
+
+  it("选择 VS Code 后只核对集成终端，不自动读剪贴板、执行或声称已验证 IDE", async () => {
+    userEvent.setup();
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const read = vi.spyOn(navigator.clipboard, "readText");
+    render(<ProjectsView openRequest={openRequest} />);
+    await screen.findByRole("button", { name: "修改草稿" });
+    click("修改草稿");
+    click(label);
+    await dialog().findByRole("radio", { name: "VS Code" });
+    expect(dialog().queryByRole("region", { name: "目标窗口环境核对" })).toBeNull();
+    await send("VS Code");
+    expect(dialog().getByText(/VS Code 集成终端/)).toBeTruthy();
+    expect(dialog().getByText(/粘贴结果可编辑/).textContent).toContain("仍未核验");
+    click("核对 Node.js");
+    expect(checks()).toHaveLength(0);
+    const warning = dialog().getByText(/Z.Env 不会执行这条命令/);
+    expect(warning.textContent).toContain("NODE_OPTIONS");
+    copy.mockRejectedValueOnce(new Error("PRIVATE_CLIPBOARD"));
+    click("复制核对命令");
+    await dialog().findByText(/无法复制，请选中命令手动复制/);
+    expect(screen.queryByText(/PRIVATE_CLIPBOARD/)).toBeNull();
+    click("复制核对命令");
+    await dialog().findByText("已复制");
+    expect(copy.mock.calls[0][0]).toBe(dialog().getByText(/^node -p /).textContent);
+    expect(copy.mock.calls[0][0]).not.toContain(directory);
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.paste(dialog().getByLabelText("粘贴目标窗口单行结果"), {
+      clipboardData: {
+        getData: () => {
+          throw new Error("PRIVATE_DETAILS");
+        },
+      },
+    });
+    expect(dialog().getByRole("alert").textContent).not.toContain("PRIVATE_DETAILS");
+    paste("PRIVATE_KEY: PRIVATE_VALUE");
+    expect(dialog().getByRole("alert").textContent).not.toContain("PRIVATE_VALUE");
+    paste(lineFor("node", "20.11.0", "/other"));
+    expect(dialog().getByRole("alert").textContent).toContain("工作目录");
+    expect(checks()).toHaveLength(0);
+    vi.mocked(invoke).mockResolvedValueOnce(mismatch);
+    paste(lineFor("node", "20.11.0"));
+    await dialog().findByText(/回传版本不符合/);
+    expect(dialog().getByText("/local/tools/bin/node")).toBeTruthy();
+    expect(dialog().getByText("20.11.0")).toBeTruthy();
+    expect(dialog().getByText("22")).toBeTruthy();
+    expect(invoke).toHaveBeenLastCalledWith("project_compare_runtime", {
+      path: directory,
+      tool: "node",
+      version: "20.11.0",
+    });
+    const sent = JSON.stringify(vi.mocked(invoke).mock.calls);
+    expect(sent).not.toMatch(
+      /PRIVATE_|\/local\/tools|zenv-v1|write_project_config|operation_execute/,
+    );
+    click("清除核对");
+    expect(dialog().queryByText("/local/tools/bin/node")).toBeNull();
+    expect(calls().filter((c) => c === "project_launch_execute")).toHaveLength(1);
+    copy.mockRestore();
+    read.mockRestore();
+  });
+
+  it("更换工具丢弃前一次回复，反复粘贴只发起一次核对，下一回执不能复用旧结果", async () => {
+    render(view);
+    await send();
+    click("核对 Node.js");
+    const old = lineFor("node", "20.11.0");
+    let resolve!: (data: unknown) => void;
+    vi.mocked(invoke).mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    const input = dialog().getByLabelText("粘贴目标窗口单行结果");
+    paste(old);
+    fireEvent.paste(input, { clipboardData: { getData: () => old } });
+    expect(checks()).toHaveLength(1);
+    click("核对 Python");
+    await act(async () => resolve(mismatch));
+    expect(dialog().queryByText("/local/tools/bin/node")).toBeNull();
+    paste(old);
+    expect(dialog().getByRole("alert").textContent).toContain("当前工具");
+    expect(dialog().getByText(/python3 隔离模式/)).toBeTruthy();
+    const current = lineFor("python", "3.12.3");
+    vi.mocked(invoke).mockResolvedValueOnce({
+      projectDirectory: directory,
+      tool: "python",
+      version: "3.12.3",
+      requirements: {
+        state: "supported",
+        declarations: [{ file: "pyproject.toml", version: ">=3.12" }],
+      },
+      verdict: "satisfied",
+    });
+    paste(current);
+    await dialog().findByText("回传版本符合当前磁盘声明。");
+    expect(dialog().getByText("/project/.venv/bin/python3")).toBeTruthy();
+    plan = { ...plan, permit: { planId: "launch-abc-3", expiresAt: Date.now() + 120000 } };
+    click("打开其他工具");
+    await send("VS Code");
+    click("核对 Python");
+    paste(current);
+    expect(dialog().getByRole("alert").textContent).toContain("最新命令");
+    expect(checks()).toHaveLength(2);
+  });
+
+  it("过期和模块停用均清除状态，迟到结果不能复活", async () => {
+    const page = (development: boolean) => (
+      <Modules.Provider value={{ enabled: { ...allModules, development } }}>
+        <ProjectsView openRequest={openRequest} />
+      </Modules.Provider>
+    );
+    const { rerender } = render(page(true));
+    await screen.findByRole("button", { name: label });
+    click(label);
+    await send();
+    vi.useFakeTimers();
+    try {
+      click("核对 Node.js");
+      act(() => vi.advanceTimersByTime(120_001));
+      expect(dialog().getByRole("alert").textContent).toContain("过期");
+      expect(dialog().queryByLabelText("粘贴目标窗口单行结果")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+    click("重新核对 Node.js");
+    let resolve!: (data: unknown) => void;
+    vi.mocked(invoke).mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    paste(lineFor("node", "20.11.0"));
+    rerender(page(false));
+    await act(async () => resolve(mismatch));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("/local/tools/bin/node")).toBeNull();
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+    expect(checks()).toHaveLength(1);
+  });
+
+  it("切走项目页即关闭核对，迟到的结果和标记不能跨会话复用", async () => {
+    const page = (active: boolean) => <ProjectsView active={active} openRequest={openRequest} />;
+    const { rerender } = render(page(true));
+    await screen.findByRole("button", { name: label });
+    click(label);
+    await send("VS Code");
+    click("核对 Node.js");
+    const old = lineFor("node", "20.11.0");
+    let resolve!: (data: unknown) => void;
+    vi.mocked(invoke).mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    paste(old);
+    rerender(page(false));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    rerender(page(true));
+    plan = { ...plan, permit: { planId: "launch-abc-4", expiresAt: Date.now() + 120000 } };
+    click(label);
+    await send("VS Code");
+    click("核对 Node.js");
+    await act(async () => resolve(mismatch));
+    expect(dialog().queryByText("/local/tools/bin/node")).toBeNull();
+    paste(old);
+    expect(dialog().getByRole("alert").textContent).toContain("最新命令");
+    expect(checks()).toHaveLength(1);
+    click("完成");
+    click(label);
+    await dialog().findByText(/上次请求/);
+    expect(dialog().queryByRole("region", { name: "目标窗口环境核对" })).toBeNull();
+  });
+
+  it("冲突、无声明与失败不会沿用先前结论或暴露异常原文", async () => {
+    render(view);
+    await send();
+    for (const [state, text] of [
+      ["conflict", /声明相互冲突/],
+      ["unspecified", /未找到版本声明/],
+      ["unknown", /部分项目声明无法解析/],
+    ] as const) {
+      click(state === "conflict" ? "核对 Node.js" : "重新核对 Node.js");
+      vi.mocked(invoke).mockResolvedValueOnce({
+        ...mismatch,
+        verdict: "unknown",
+        requirements: {
+          state,
+          declarations: state === "unspecified" ? [] : [{ file: ".nvmrc", version: null }],
+        },
+      });
+      paste(lineFor("node", "20.11.0"));
+      await dialog().findByText(text);
+      expect(dialog().queryByText(/回传版本符合/)).toBeNull();
+    }
+    click("重新核对 Node.js");
+    vi.mocked(invoke).mockRejectedValueOnce(new Error("PRIVATE_DETAILS"));
+    paste(lineFor("node", "20.11.0"));
+    expect((await dialog().findByRole("alert")).textContent).not.toContain("PRIVATE_DETAILS");
+    expect(dialog().queryByText("/local/tools/bin/node")).toBeNull();
+  });
+});

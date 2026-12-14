@@ -45,7 +45,9 @@
 1. 核对实际目录。macOS 同时显示当前目录的 Git 分支和短提交号。再次打开时会与本次载入项目以来最近一次系统接收的请求对照，提醒分支或提交变化。重新读取、关闭或更换项目后清除这条记录。
 2. 选择识别到的应用。macOS 检查系统终端及 `/Applications` 下的 VS Code、Cursor。没有可用应用或正在使用其他平台时，可复制目录手动打开。浏览器仅提供示例。
 3. 确认后，Z.Env 将目录交给所选应用。**只打开信任的项目。** 终端可能运行启动脚本或目录钩子，编辑器可能加载扩展、工作区设置和自动任务。外部应用使用自己的环境，Z.Env 不注入版本、变量或凭据。
-4. 在目标窗口核对工作目录和实际工具版本。系统回执仅说明已接收打开请求。Z.Env 不接管这些窗口，退出或停用模块也不会关闭它们。
+4. 系统回执仅说明已接收打开请求。在 macOS 的回执下可选择「核对 Node.js」或「核对 Python」，到目标窗口的项目根目录手动执行固定命令，并在两分钟内粘贴单行结果。应用把回传版本与本次重新读取的磁盘声明比较；目录不符、非稳定三段版本或过期结果不会用于比较。声明缺失、冲突或无法解析时不判定满足。
+
+只在可信窗口和项目中执行命令。终端别名、版本管理器或 `NODE_OPTIONS` 可能加载额外代码。Z.Env 不替你运行命令或读取剪贴板，只处理你粘贴的结果。回传路径和版本可编辑，不是实际进程的认证凭证；VS Code 和 Cursor 仅核对集成终端，不代表扩展或调试器已生效。核对结果不写入配置或操作历史，关闭后清除。退出或停用模块不会关闭外部窗口。
 
 Git 基线只读取项目根目录内的 `.git/HEAD`、对应的本地分支引用及必要时的 `packed-refs`，支持分离的 HEAD。不会运行 Git、遍历父目录或跟随指向其他位置的 `gitdir`。链接工作树、引用不可读或尚无提交时可能无法取得基线。读到的引用不证明工作区干净，也不核验对象库。不会把上次请求写入项目文件或操作历史。
 
@@ -57,10 +59,12 @@ Git 基线只读取项目根目录内的 `.git/HEAD`、对应的本地分支引�
 
 [打开工具](../src-tauri/src/operation_plan/project_launch.rs)由 `project_launch_plan` 返回可用目标及两分钟有效的一次性 ID。核对标准路径、应用标识（见 [Cursor 的应用标识说明](https://forum.cursor.com/t/cursor-bundle-identifier/779)）、应用目录、配置文件和可执行文件的元数据，不验证签名。`project_launch_execute` 只接受该 ID 与清单内的应用类型，执行前重新核对项目目录身份、可读取的 Git 基线和目标应用。关闭确认窗口会撤销待用请求。停用模块或退出应用会清空未使用的计划。系统调用使用固定的 `/usr/bin/open`，目录作为一个独立参数传递，不运行 Shell 命令。
 
+运行时核对调用 [project_compare_runtime](../src-tauri/src/lib.rs)，只接收项目目录、工具与版本号。后端重新读取该目录的版本声明，核对文件在读取期间是否变化；不接收终端回传的可执行路径或原始粘贴内容，不启动解释器，不生成操作计划。
+
 可在仓库根目录运行以下测试。
 
 ```sh
-npm test -- src/components/ProjectReadiness.test.tsx src/components/ProjectNpmReview.test.tsx src/components/ProjectLaunch.test.tsx src/components/ProjectsView.test.tsx
+npm test -- src/components/ProjectReadiness.test.tsx src/components/ProjectNpmReview.test.tsx src/components/ProjectLaunch.test.tsx src/api/projectTargetRuntime.test.ts src/components/ProjectsView.test.tsx
 cargo test --manifest-path src-tauri/Cargo.toml --lib operation_plan::project_launch
 cargo test --manifest-path src-tauri/Cargo.toml --lib operation_plan::project_npm
 cargo test --manifest-path src-tauri/Cargo.toml --lib project_environment::readiness

@@ -20,6 +20,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "./ui/dialog";
+import ProjectTargetRuntime from "./ProjectTargetRuntime";
 import "./ProjectLaunch.css";
 
 interface Props {
@@ -91,7 +92,7 @@ function LaunchReview({
   last?: LastRequest;
   onSent: (last: LastRequest) => void;
 }) {
-  const { catalog, preview } = useModules();
+  const { catalog, preview, enabled } = useModules();
   const demo = !!preview || catalog?.platform === "browser";
   const manual = !!catalog && catalog.platform !== "macos" && !demo;
   const [data, setData] = useState<LaunchPreview>();
@@ -222,6 +223,16 @@ function LaunchReview({
             </p>
           </>
         )}
+        {sent &&
+          last &&
+          !error &&
+          !manual &&
+          !demo &&
+          enabled.development &&
+          last.receipt.projectDirectory === directory &&
+          last.receipt.target === target && (
+            <ProjectTargetRuntime key={last.receipt.planId} receipt={last.receipt} />
+          )}
         {last && !sent && (
           <p className="launch-last">
             上次请求 · {new Date(last.receipt.sentAt).toLocaleTimeString()} ·{" "}
