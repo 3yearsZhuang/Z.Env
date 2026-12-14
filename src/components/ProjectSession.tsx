@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { GitBranch } from "lucide-react";
-import { launchNames, type Baseline, type LaunchReceipt } from "../api/projectLaunch";
+import {
+  changedHead,
+  launchNames,
+  readGitBaseline,
+  type Baseline,
+  type GitSnapshot,
+  type LaunchReceipt,
+} from "../api/projectLaunch";
 import { Button } from "./ui/button";
 import { Panel, PanelDescription } from "./ui/panel";
 import "./ProjectSession.css";
@@ -13,7 +20,7 @@ export interface AcceptedLaunch {
 }
 
 type Request = Pick<LaunchReceipt, "target" | "sentAt"> & { baseline: Baseline };
-type Session = { registeredAt: number; first: Request; latest: Request };
+type Session = { registeredAt: number; first: Request; latest: Request; revision: number };
 
 function current({ receipt, submittedAt, expiresAt }: AcceptedLaunch, now: number) {
   return submittedAt <= receipt.sentAt && receipt.sentAt <= now && now < expiresAt;
@@ -46,28 +53,89 @@ export function useProjectSessions(directory: string, enabled: boolean) {
       if (entry && entry.latest.sentAt > item.sentAt) return previous;
       return new Map(previous).set(
         key,
-        entry ? { ...entry, latest: item } : { registeredAt: now, first: item, latest: item },
+        entry
+          ? { ...entry, latest: item, revision: entry.revision + 1 }
+          : { registeredAt: now, first: item, latest: item, revision: 0 },
       );
     });
   }
-  function end() {
+  function forget(path: string, entry: Session) {
     setSessions((previous) => {
-      if (!session || previous.get(directory) !== session) return previous;
+      if (previous.get(path) !== entry) return previous;
       const copy = new Map(previous);
-      copy.delete(directory);
+      copy.delete(path);
       return copy;
     });
   }
-  return { session, record, end };
+  const others = enabled
+    ? [...sessions]
+        .filter(([path]) => path !== directory)
+        .sort((a, b) => b[1].latest.sentAt - a[1].latest.sentAt)
+    : [];
+  return { session, record, others, forget, end: () => session && forget(directory, session) };
 }
 export type SessionControls = ReturnType<typeof useProjectSessions>;
+
+export function SessionSwitcher({
+  controls: { others, forget },
+  busy,
+  onSwitch,
+}: {
+  controls: SessionControls;
+  busy: boolean;
+  onSwitch: (path: string) => void;
+}) {
+  if (!others.length) return null;
+  return (
+    <details className="session-switcher">
+      <summary>切换开发会话（{others.length}）</summary>
+      <PanelDescription>
+        切换会重新读取项目配置。结束只移除本窗口的记录，不关闭外部应用。
+      </PanelDescription>
+      <ul>
+        {others.map(([path, entry]) => (
+          <li key={path}>
+            <div>
+              <code dir="ltr">{path}</code>
+              <p>
+                {launchNames[entry.latest.target]} · <SessionTime at={entry.latest.sentAt} />
+              </p>
+            </div>
+            <div className="session-actions">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                aria-label={`切换项目 ${path}`}
+                onClick={() => onSwitch(path)}
+              >
+                切换项目
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                aria-label={`结束会话 ${path}`}
+                onClick={() => forget(path, entry)}
+              >
+                结束会话
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
 
 export function GitHead({
   baseline,
   captured = false,
+  peers = [],
 }: {
   baseline: Baseline;
   captured?: boolean;
+  peers?: (Baseline | undefined)[];
 }) {
   if (baseline.kind !== "commit")
     return baseline.kind === "absent"
@@ -77,10 +145,14 @@ export function GitHead({
       : captured
         ? "打开时未取得 Git 基线"
         : "无法读取当前目录的 Git 基线";
+  const short = baseline.oid.slice(0, 8);
+  const ambiguous = peers.some(
+    (peer) => peer?.kind === "commit" && peer.oid !== baseline.oid && peer.oid.startsWith(short),
+  );
   return (
     <>
       <bdi>{baseline.branch ?? "分离的 HEAD"}</bdi>
-      <code title={baseline.oid}>{baseline.oid.slice(0, 8)}</code>
+      <code title={baseline.oid}>{ambiguous ? baseline.oid : short}</code>
     </>
   );
 }
@@ -128,56 +200,102 @@ export function SessionRegistration({
   );
 }
 
-function RequestLine({ request }: { request: Request }) {
+function SessionTime({ at }: { at: number }) {
+  const date = new Date(at);
+  return <time dateTime={date.toISOString()}>{date.toLocaleString()}</time>;
+}
+
+function RequestLine({ request, peers }: { request: Request; peers: Baseline[] }) {
   return (
     <dd>
       <strong>{launchNames[request.target]}</strong>
-      <time dateTime={new Date(request.sentAt).toISOString()}>
-        {new Date(request.sentAt).toLocaleString()}
-      </time>
+      <SessionTime at={request.sentAt} />
       <span className="session-baseline">
         <GitBranch size={14} aria-hidden />
-        <GitHead baseline={request.baseline} captured />
+        <GitHead baseline={request.baseline} peers={peers} captured />
       </span>
     </dd>
   );
+}
+
+function comparison(label: string, previous: Baseline, current: Baseline) {
+  const change = changedHead(previous, current);
+  if (change === undefined) return `无法与${label}的 Git 基线比较。`;
+  return change ? `与${label}相比，${change}已变化。` : `HEAD 与${label}一致。`;
 }
 
 export default function ProjectSession({
   directory,
   session,
   onEnd,
+  busy,
 }: {
   directory: string;
   session: Session;
   onEnd: () => void;
+  busy: boolean;
 }) {
   const { first, latest, registeredAt } = session;
+  const [review, setReview] = useState<GitSnapshot | "reading" | "failed">();
+  const peers = [first.baseline, latest.baseline];
+  if (typeof review === "object") peers.push(review.baseline);
+  async function checkHead() {
+    if (busy || review === "reading") return;
+    setReview("reading");
+    try {
+      setReview(await readGitBaseline(directory));
+    } catch {
+      setReview("failed");
+    }
+  }
   return (
     <Panel variant="soft" spacing="none" className="project-session" aria-label="开发会话">
       <header>
         <h2>开发会话</h2>
         <span>
-          登记于{" "}
-          <time dateTime={new Date(registeredAt).toISOString()}>
-            {new Date(registeredAt).toLocaleString()}
-          </time>
+          登记于 <SessionTime at={registeredAt} />
         </span>
-        <Button variant="outline" size="sm" onClick={onEnd}>
-          结束会话
-        </Button>
+        <div className="session-actions">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={checkHead}
+            disabled={busy || review === "reading"}
+          >
+            <GitBranch size={14} aria-hidden />
+            {review === "reading" ? "核对中…" : "核对 Git 基线"}
+          </Button>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={onEnd}>
+            结束会话
+          </Button>
+        </div>
       </header>
       <code dir="ltr">{directory}</code>
       <dl>
         {first !== latest && (
           <>
             <dt>首次请求</dt>
-            <RequestLine request={first} />
+            <RequestLine request={first} peers={peers} />
           </>
         )}
         <dt>最近请求</dt>
-        <RequestLine request={latest} />
+        <RequestLine request={latest} peers={peers} />
       </dl>
+      {review === "failed" && <p role="alert">未能核对 Git 基线，请确认项目目录后重试。</p>}
+      {typeof review === "object" && (
+        <div className="session-review" role="status">
+          <div className="session-baseline">
+            <strong>核对时</strong>
+            <SessionTime at={review.observedAt} />
+            <GitHead baseline={review.baseline} peers={peers} />
+          </div>
+          <p>
+            {first !== latest && comparison("首次请求", first.baseline, review.baseline)}
+            {comparison("最近请求", latest.baseline, review.baseline)}
+          </p>
+          <PanelDescription>仅核对读取时的 HEAD，未检查未提交的改动。</PanelDescription>
+        </div>
+      )}
       <PanelDescription>
         仅记录系统已接收的请求，未核验进程状态，未登记服务资源。结束只清除此项目的会话，不关闭外部应用。
       </PanelDescription>

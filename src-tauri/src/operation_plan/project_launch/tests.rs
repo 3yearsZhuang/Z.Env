@@ -2,6 +2,66 @@ use super::*;
 use std::fs;
 
 #[test]
+fn review_returns_only_the_observed_head_for_the_exact_directory() {
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().canonicalize().unwrap();
+    let git = root.join(".git");
+    assert!(sample_head(Path::new("."), baseline::read).is_err());
+    assert!(sample_head(&root.join("missing"), baseline::read).is_err());
+    let review = || sample_head(&root, baseline::read).unwrap();
+    assert_eq!(review().baseline, Baseline::Absent);
+    fs::write(&git, "gitdir: ../other").unwrap();
+    assert_eq!(review().baseline, Baseline::Unknown);
+    fs::remove_file(&git).unwrap();
+    fs::create_dir(&git).unwrap();
+    let oid = "a3".repeat(32);
+    fs::write(git.join("HEAD"), &oid).unwrap();
+    let before = now();
+    let snapshot = review();
+    assert!((before..=now()).contains(&snapshot.observed_at));
+    assert_eq!(
+        serde_json::to_value(&snapshot).unwrap(),
+        serde_json::json!({
+            "projectDirectory": root,
+            "observedAt": snapshot.observed_at,
+            "baseline": { "kind": "commit", "branch": null, "oid": oid }
+        })
+    );
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    assert_eq!(fs::read_to_string(git.join("HEAD")).unwrap(), oid);
+    assert_eq!(
+        project_git_baseline(root.to_str().unwrap()).is_ok(),
+        cfg!(target_os = "macos")
+    );
+}
+
+#[test]
+fn review_rejects_changed_refs_and_replaced_directories() {
+    let t = tempfile::tempdir().unwrap();
+    let parent = t.path().canonicalize().unwrap();
+    let root = parent.join("project");
+    fs::create_dir_all(root.join(".git")).unwrap();
+    let head = root.join(".git/HEAD");
+    fs::write(&head, "a".repeat(40)).unwrap();
+    assert!(sample_head(&root, |path| {
+        let value = baseline::read(path);
+        fs::write(&head, "b".repeat(40)).unwrap();
+        value
+    })
+    .is_err());
+    assert!(sample_head(&root, |path| {
+        let value = baseline::read(path);
+        if !parent.join("old").exists() {
+            fs::rename(path, parent.join("old")).unwrap();
+            fs::create_dir_all(path.join(".git")).unwrap();
+            fs::write(&head, "b".repeat(40)).unwrap();
+        }
+        value
+    })
+    .is_err());
+}
+
+#[test]
 fn reads_only_current_directory_head_and_its_named_ref() {
     let t = tempfile::tempdir().unwrap();
     let root = t.path().canonicalize().unwrap();

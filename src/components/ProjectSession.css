@@ -1,5 +1,6 @@
 .project-session,
 .project-session dl,
+.session-review,
 .session-registration {
   display: grid;
   gap: var(--gap-tight);
@@ -12,6 +13,8 @@
 }
 .project-session header,
 .project-session dd,
+.session-switcher li,
+.session-actions,
 .project-session .session-baseline {
   display: flex;
   align-items: center;
@@ -27,7 +30,7 @@
   font-size: var(--fs-md);
   font-weight: 600;
 }
-.project-session header button {
+.session-actions {
   margin-left: auto;
 }
 .project-session dl {
@@ -35,7 +38,8 @@
   align-items: baseline;
   column-gap: var(--gap-grid);
 }
-.project-session code {
+.project-session code,
+.session-switcher code {
   user-select: text;
   white-space: pre-wrap;
 }
@@ -46,4 +50,42 @@
   border-radius: var(--r-xs);
   padding-inline: var(--gap-micro);
   background: var(--surface-2);
+}
+.session-review {
+  padding: var(--gap-grid);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.project-session [role="alert"] {
+  color: var(--destructive);
+}
+.project-session time,
+.session-switcher time {
+  font-variant-numeric: tabular-nums;
+}
+.session-switcher {
+  min-width: 0;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.session-switcher summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 500;
+  padding-block: var(--gap-tight);
+}
+.session-switcher summary:focus-visible {
+  outline: 2px solid var(--ring);
+  border-radius: var(--r-xs);
+}
+.session-switcher li {
+  padding-block: var(--gap-grid);
+  border-bottom: 1px solid var(--border);
+}
+.session-switcher li > div:first-child {
+  min-width: 0;
+  flex: 1 1 18rem;
+}
+.session-switcher li p {
+  color: var(--muted-foreground);
 }

@@ -37,7 +37,7 @@ import { exportPresetFile } from "../lib/presetFileIO";
 import { useProjectEditor } from "../lib/useProjectEditor";
 import ProjectReadiness from "./ProjectReadiness";
 import ProjectLaunch from "./ProjectLaunch";
-import ProjectSession, { useProjectSessions } from "./ProjectSession";
+import ProjectSession, { SessionSwitcher, useProjectSessions } from "./ProjectSession";
 import { useModules } from "../lib/modules";
 import { projectDirectory } from "../lib/recentProjects";
 import { useUserPresets } from "../lib/useUserPresets";
@@ -59,7 +59,7 @@ const PAGE_SIZE = 6;
 type Operation = "loading" | "picking" | "saving" | "installing" | "binding" | "exporting";
 
 type ProjectAction =
-  | { type: "load"; path: string }
+  | { type: "load"; path: string; fromSession?: boolean }
   | { type: "replace"; choice: PresetChoice }
   | { type: "install" }
   | { type: "close" };
@@ -114,6 +114,10 @@ export default function ProjectsView({
   const canLaunch = !!directory && enabled.development;
   const canRegister = enabled.development && !preview && (!catalog || catalog.platform === "macos");
   const sessions = useProjectSessions(directory, canRegister);
+  useEffect(() => {
+    if (!active || !canRegister)
+      setPending((action) => (action?.type === "load" && action.fromSession ? null : action));
+  }, [active, canRegister]);
   useEffect(() => {
     if (!canLaunch || !active) setLaunchOpen(false);
   }, [active, canLaunch]);
@@ -215,10 +219,10 @@ export default function ProjectsView({
       throw new Error(`读取项目配置失败：${errorMessage(e)}`);
     }
   }
-  function loadProjectAt(projectPath: string) {
+  function loadProjectAt(projectPath: string, fromSession = false) {
     if (operationRef.current) return;
     if (hasEdits) {
-      setPending({ type: "load", path: projectPath });
+      setPending({ type: "load", path: projectPath, fromSession });
       return;
     }
     void runOperation("loading", () => readProjectAt(projectPath));
@@ -362,6 +366,7 @@ export default function ProjectsView({
         closeProject();
         break;
       case "load":
+        if (pending.fromSession && (!active || !canRegister)) return;
         void runOperation("loading", () => readProjectAt(pending.path));
         break;
       case "replace":
@@ -471,8 +476,22 @@ export default function ProjectsView({
         </div>
       )}
 
+      {active && canRegister && (
+        <SessionSwitcher
+          key={directory}
+          controls={sessions}
+          busy={busy}
+          onSwitch={(path) => loadProjectAt(path, true)}
+        />
+      )}
       {active && sessions.session && (
-        <ProjectSession directory={directory} session={sessions.session} onEnd={sessions.end} />
+        <ProjectSession
+          key={`${session}-${sessions.session.revision}`}
+          directory={directory}
+          session={sessions.session}
+          busy={busy}
+          onEnd={sessions.end}
+        />
       )}
 
       {directory && (
