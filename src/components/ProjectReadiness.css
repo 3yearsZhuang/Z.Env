@@ -218,3 +218,32 @@
   font-size: var(--fs-sm);
   color: var(--muted-foreground);
 }
+.compose-details,
+.compose-review .needs-review {
+  margin-top: var(--gap-grid);
+}
+.compose-snapshot,
+.compose-details > div,
+.compose-details dd {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-tight);
+}
+.compose-snapshot {
+  justify-content: space-between;
+}
+.compose-snapshot button {
+  padding-inline: 0;
+}
+.compose-details > div {
+  padding-block: var(--gap-tight);
+  border-top: 1px solid var(--border);
+}
+.compose-details dt {
+  min-width: 10em;
+  color: var(--muted-foreground);
+}
+.compose-details dd {
+  flex: 1 1 auto;
+}

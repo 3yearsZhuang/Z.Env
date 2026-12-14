@@ -10,7 +10,7 @@
 | Python | mise、`.tool-versions`、`.python-version`、`pyproject.toml` 中支持的声明 | 点「核对 Python」查看本机实例与已有虚拟环境 |
 | 项目依赖 | 项目清单和锁文件名 | 有 `package.json` 与 `package-lock.json` 时，可进一步对比直接依赖。多种 Node 锁同时存在时先核对文件 |
 | AI 配置 | 项目指令、MCP、Codex、Claude Code 或 Gemini CLI 配置文件名 | 点「查看 AI 配置」进入对应项目。体检不读取这些文件的内容 |
-| 容器配置 | Compose、Dockerfile 或 Dev Container 文件名 | 可点「查看本机容器」进入原列表。只有一个标准 Compose 文件时，可另行核对路径标签；仅发现文件不说明服务正在运行 |
+| 容器配置 | Compose、Dockerfile 或 Dev Container 文件名 | 可点「查看本机容器」进入原列表。只有一个标准 Compose 文件时，可另行核对路径标签匹配的容器状态、健康检查和退出码 |
 
 「待核对」表示找到了项目线索。本机版本、依赖安装情况、凭据和服务健康仍需核实。符号链接、不可读路径和无法解析的版本会提示核对文件。未发现支持的声明时，不推断项目无需该工具。停用[功能模块](./feature-modules.md)后，相应领域的本机信息标为「未采集」，仍可看到磁盘上的项目线索。
 
@@ -28,9 +28,19 @@
 
 - **匹配的容器线索**：工作目录和唯一配置文件的路径标签与实际目录及文件逐字相同，项目和服务标记完整，且明确不是一次性容器。结果按当时的容器状态计数，一个服务的多个副本分开计数。同名项目不能单凭名称匹配。
 - **没有匹配的容器线索**：本次查询成功，但没有满足上述条件的容器。标签缺失或使用了多个配置文件时也可能出现这个结果，不能推断项目没有相关容器。
-- **无法核对**：端点不符合要求、查询失败、响应不完整或过期、引擎或项目发生变化。请检查后点「重新核对」。关闭、切换项目或停用模块后，迟到的结果不会恢复显示。
+- **无法核对容器线索**表示端点不符合要求、列表查询失败、列表或回执不完整、结果过期，或引擎、项目发生变化。请检查后点「重新核对」。关闭、切换项目或停用模块后，迟到的结果不会恢复显示。
 
-[原生核对](../src-tauri/src/docker/project_services.rs)在一次有界的容器列表查询前后核对引擎标识和项目元数据。不读取 YAML 内容，不执行 Compose，不查日志或环境变量清单。仅返回目录、标准文件名、观测时间和状态计数，不返回容器 ID、服务名或原始标签。路径标签可以自行设置，本机套接字也可能转发，因此不能证明所有权、配置已加载或服务健康。核对不会向开发会话登记资源，不签发操作计划，也不启停容器。
+列表时间对应本次容器清单。容器进程运行时，Docker 的[健康检查](https://docs.docker.com/reference/dockerfile/#healthcheck)仍可能在启动中或已失败。核对只读取已有结果，不执行检查命令，也不访问服务端口。
+
+| 列表状态 | 详情如何解读 |
+| --- | --- |
+| 运行中 | 按「通过」「失败」「启动中」「未报告」统计。Docker 没有提供健康结果时显示「未报告」。检查通过也不能保证项目能连接该服务 |
+| 已退出 | 按退出码为零或非零统计，忽略退出前的健康状态。退出码不能单独说明退出原因 |
+| 已暂停、重启中、已创建、移除中、已失效 | 仅计入列表状态，不纳入健康检查或退出码统计 |
+
+运行中与已退出的匹配容器合计为 1 至 64 个时，[原生核对](../src-tauri/src/docker/project_services.rs)使用本次列表中的完整 ID 调用一次 [docker container inspect](https://docs.docker.com/reference/cli/docker/container/inspect/)。超过 64 个时跳过全部详情，不抽样。详情读取限时 8 秒，输出上限 64 KiB。命令失败、返回不完整、ID 重复或状态变化时，舍弃整批详情，只显示列表快照。可点「重新核对」，也可点「查看全部本机容器」到 [Docker 容器](./docker-containers.md) 排查，列表不会自动选中任何容器。
+
+查询前后会复核引擎标识和项目元数据。不读取 YAML 内容，不执行 Compose。详情模板只向 Z.Env 输出 ID、状态、健康状态和退出码，不包含环境变量或检查日志。[项目页](../src/api/projectServices.ts)只收到目录、标准文件名、列表时间、状态与详情计数或未取得详情的提示，并检查两组计数分别与运行中、已退出的数量相符。路径标签可以自行设置，本机套接字也可能转发，因此不能证明所有权或配置已加载。核对不会向开发会话登记资源，不签发操作计划，也不启停容器。
 
 ## npm 依赖核对与首次安装
 
@@ -85,7 +95,8 @@ Git 基线只读取项目根目录内的 `.git/HEAD`、对应的本地分支引�
 可在仓库根目录运行以下测试。
 
 ```sh
-npm test -- src/components/ProjectReadiness.test.tsx src/components/ProjectNpmReview.test.tsx src/components/ProjectLaunch.test.tsx src/components/ProjectSession.test.tsx src/api/projectTargetRuntime.test.ts src/components/ProjectsView.test.tsx
+npm test -- src/components/ProjectReadiness.test.tsx src/components/ProjectNpmReview.test.tsx src/components/ProjectLaunch.test.tsx src/components/ProjectSession.test.tsx src/components/ProjectComposeReview.test.tsx src/api/projectTargetRuntime.test.ts src/components/ProjectsView.test.tsx
+cargo test --manifest-path src-tauri/Cargo.toml --lib docker::project_services
 cargo test --manifest-path src-tauri/Cargo.toml --lib operation_plan::project_launch
 cargo test --manifest-path src-tauri/Cargo.toml --lib operation_plan::project_npm
 cargo test --manifest-path src-tauri/Cargo.toml --lib project_environment::readiness

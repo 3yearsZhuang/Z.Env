@@ -1,9 +1,10 @@
-//! 项目页只返回路径线索吻合的数量；不把标签当作所有权，绝不据此发起操作。
+//! 项目页只返回路径线索吻合的容器计数。标签和容器健康状态均不能证明服务归属。
 use super::{
-    digest, name, CancellationToken, ProjectServices, Result, Source, CHANGED, INVALID, OFFLINE,
+    digest, name, CancellationToken, Connection, ProjectServices, Result, Source, CHANGED, INVALID,
+    OFFLINE,
 };
 use crate::runtimes::ContextInfo;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
     fs,
@@ -20,6 +21,9 @@ const FILES: [&str; 4] = [
 ];
 const PROJECT: &str = "请重新载入项目，并核对根目录中唯一的常规 Compose 文件。";
 const OVERRIDE: &str = "检测到 Docker 环境覆盖，未核对本机容器线索。";
+const DETAIL_LIMIT: usize = 64;
+// 不解析面向人的 Status 文本。只投影这四项，不把健康检查日志或配置带入应用。
+const DETAIL_FORMAT: &str = r#"{"id":{{json .Id}},"state":{{json .State.Status}},"health":{{with index .State "Health"}}{{json .Status}}{{else}}""{{end}},"exitCode":{{json .State.ExitCode}}}"#;
 const FORMAT: &str = r#"{"id":{{json .ID}},"state":{{json .State}},"project":{{json (.Label "com.docker.compose.project")}},"service":{{json (.Label "com.docker.compose.service")}},"directory":{{json (.Label "com.docker.compose.project.working_dir")}},"files":{{json (.Label "com.docker.compose.project.config_files")}},"oneoff":{{json (.Label "com.docker.compose.oneoff")}}}"#;
 
 #[derive(PartialEq, Eq)]
@@ -129,14 +133,20 @@ struct Row {
     oneoff: String,
 }
 
-fn count(rows: &str, path: &str, basename: &str) -> Result<BTreeMap<String, usize>> {
+#[derive(Debug, Default)]
+struct Matches {
+    states: BTreeMap<String, usize>,
+    targets: BTreeMap<String, String>,
+}
+
+fn count(rows: &str, path: &str, basename: &str) -> Result<Matches> {
     let file = format!("{path}/{basename}");
     let mut seen = HashSet::new();
-    let mut states = BTreeMap::new();
+    let mut matches = Matches::default();
     for line in rows.lines() {
         let row: Row = serde_json::from_str(line).map_err(|_| INVALID)?;
         if !digest(&row.id)
-            || !seen.insert(row.id)
+            || !seen.insert(row.id.clone())
             || seen.len() > 2048
             || !matches!(
                 row.state.as_str(),
@@ -161,10 +171,93 @@ fn count(rows: &str, path: &str, basename: &str) -> Result<BTreeMap<String, usiz
             && name(&row.service)
             && row.oneoff.eq_ignore_ascii_case("false")
         {
-            *states.entry(row.state).or_default() += 1;
+            if matches!(row.state.as_str(), "running" | "exited") {
+                matches.targets.insert(row.id, row.state.clone());
+            }
+            *matches.states.entry(row.state).or_default() += 1;
         }
     }
-    Ok(states)
+    Ok(matches)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub(super) enum Details {
+    Complete {
+        health: BTreeMap<&'static str, usize>,
+        exits: BTreeMap<&'static str, usize>,
+    },
+    TooMany {
+        limit: usize,
+    },
+    Unavailable,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Detail {
+    id: String,
+    state: String,
+    health: String,
+    exit_code: i32,
+}
+
+// Docker 可按不同顺序返回，也可能在出错前输出部分结果。必须与列表中的 ID、状态一一对应。
+fn summarize(rows: &str, mut targets: BTreeMap<String, String>) -> Result<Details> {
+    let mut health = BTreeMap::new();
+    let mut exits = BTreeMap::new();
+    for line in rows.lines() {
+        let item: Detail = serde_json::from_str(line).map_err(|_| INVALID)?;
+        if targets.remove(&item.id).as_deref() != Some(item.state.as_str()) {
+            return Err(CHANGED);
+        }
+        match item.state.as_str() {
+            "running" => {
+                let key = match item.health.as_str() {
+                    "healthy" => "healthy",
+                    "unhealthy" => "unhealthy",
+                    "starting" => "starting",
+                    "" | "none" => "unreported",
+                    _ => return Err(INVALID),
+                };
+                *health.entry(key).or_default() += 1;
+            }
+            "exited" => {
+                let key = if item.exit_code == 0 {
+                    "zero"
+                } else {
+                    "nonzero"
+                };
+                *exits.entry(key).or_default() += 1;
+            }
+            _ => return Err(INVALID),
+        }
+    }
+    if !targets.is_empty() {
+        return Err(INVALID);
+    }
+    Ok(Details::Complete { health, exits })
+}
+
+fn details(connection: &Connection, targets: BTreeMap<String, String>) -> Details {
+    if targets.is_empty() {
+        return Details::Complete {
+            health: BTreeMap::new(),
+            exits: BTreeMap::new(),
+        };
+    }
+    if targets.len() > DETAIL_LIMIT {
+        return Details::TooMany {
+            limit: DETAIL_LIMIT,
+        };
+    }
+    // 仅用本次清单中经 digest 校验的完整 ID，一次批量调用，超限时不抽样。
+    let mut args = vec!["container", "inspect", "--format", DETAIL_FORMAT];
+    args.extend(targets.keys().map(String::as_str));
+    connection
+        .read(&args, 64 * 1024, CHANGED)
+        .and_then(|rows| summarize(&rows, targets))
+        .unwrap_or(Details::Unavailable)
 }
 
 fn reject_overrides(present: impl Fn(&str) -> bool) -> Result<()> {
@@ -203,7 +296,9 @@ fn observe(path: &str, local: impl Fn() -> Result<Source>) -> Result<ProjectServ
         OFFLINE,
     )?;
     let observed_at = crate::project_environment::now();
-    let states = count(&rows, path, before.basename)?;
+    let Matches { states, targets } = count(&rows, path, before.basename)?;
+    // 列表是独立的时间点快照。详情不完整时只舍弃详情，项目或引擎变化则舍弃两者。
+    let details = details(&connection, targets);
     if local()?.connect_using(&token, contexts)?.key != connection.key {
         return Err(CHANGED);
     }
@@ -215,6 +310,7 @@ fn observe(path: &str, local: impl Fn() -> Result<Source>) -> Result<ProjectServ
         config_file: before.basename,
         observed_at,
         states,
+        details,
     })
 }
 

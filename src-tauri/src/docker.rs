@@ -23,6 +23,8 @@ pub(crate) struct ProjectServices {
     config_file: &'static str,
     observed_at: u64,
     states: std::collections::BTreeMap<String, usize>,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    details: project_services::Details,
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
