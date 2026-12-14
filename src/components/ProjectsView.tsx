@@ -204,14 +204,14 @@ export default function ProjectsView({
     void rescan();
   }, []);
 
-  async function readProjectAt(projectPath: string) {
+  async function readProjectAt(projectPath: string, fromSession = false) {
     // 先解除旧保存目标：读取新目录失败时，保留草稿但不能误写回旧项目。
     setLaunchOpen(false);
     setPath(projectPath);
     setLoadingPath(projectPath);
     setOperation("loading");
     try {
-      if (!(await editor.load(projectPath))) return;
+      if (!(await editor.load(projectPath, { requireExactDirectory: fromSession }))) return;
       setChecking(undefined);
       setSession((value) => value + 1);
       setEnvironmentChanged(false);
@@ -225,7 +225,7 @@ export default function ProjectsView({
       setPending({ type: "load", path: projectPath, fromSession });
       return;
     }
-    void runOperation("loading", () => readProjectAt(projectPath));
+    void runOperation("loading", () => readProjectAt(projectPath, fromSession));
   }
   // 跨页入口复用项目切换确认。回到同一个项目只恢复编辑器，保留未保存的内容。
   useEffect(() => {
@@ -367,7 +367,7 @@ export default function ProjectsView({
         break;
       case "load":
         if (pending.fromSession && (!active || !canRegister)) return;
-        void runOperation("loading", () => readProjectAt(pending.path));
+        void runOperation("loading", () => readProjectAt(pending.path, pending.fromSession));
         break;
       case "replace":
         if (target) replaceDraft(pending.choice);

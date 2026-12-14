@@ -25,11 +25,18 @@ export function useProjectEditor() {
     revision.current++;
     setState((s) => ({ ...s, content: typeof value === "function" ? value(s.content) : value }));
   }
-  async function load(path: string) {
+  async function load(path: string, { requireExactDirectory = false } = {}) {
     revision.current++;
     const request = ++generation.current;
     const doc = await readProjectConfig(path);
     if (request !== generation.current) return false;
+    // 会话保存的是 macOS 已核对的实际目录。重读时路径可能改指别处，核对后才可替换草稿。
+    if (
+      requireExactDirectory &&
+      doc?.path !== path + "/mise.toml" &&
+      doc?.path !== path + "/.mise.toml"
+    )
+      throw new Error("会话目录已变化，未切换项目。请重新选择项目目录。");
     revision.current++;
     setState({ path: doc.path, target: doc.path, content: doc.content, original: doc.original });
     return true;

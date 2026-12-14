@@ -272,6 +272,56 @@ it("切换保护未保存的草稿，取消后保持原项目，确认后才重�
   expect(summary()?.textContent).toContain(a);
 });
 
+it.each([
+  { label: "直接切换", draft: "", returned: b + "/mise.toml" },
+  { label: "确认放弃草稿后切换", draft: "unsaved", returned: "/work/丙/同名/.mise.toml" },
+])("$label：原目录改指同名项目时，不替换编辑器或记录错误目录", async ({ draft, returned }) => {
+  const onOpened = vi.fn();
+  render(<ProjectsView openRequest={initial} onOpened={onOpened} />);
+  await start();
+  await load(b);
+  const editor = await screen.findByLabelText("配置内容");
+  if (draft) fireEvent.change(editor, { target: { value: draft } });
+  onOpened.mockClear();
+  const before = invoked().length;
+  vi.mocked(invoke).mockResolvedValueOnce({
+    path: returned,
+    content: "unexpected",
+    original: "unexpected",
+  });
+  fireEvent.click(switcher());
+  click("切换项目 " + a);
+  if (draft) {
+    expect(modal().getByText(a)).toBeTruthy();
+    expect(invoked()).toHaveLength(before);
+    click("放弃修改并读取");
+  }
+  expect((await screen.findByRole("alert")).textContent).toContain("会话目录已变化");
+  expect(screen.getByLabelText("配置内容")).toBe(editor);
+  expect((editor as HTMLTextAreaElement).value).toBe(draft);
+  expect(screen.getByRole("button", { name: "保存配置" }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: "保存并安装" }).hasAttribute("disabled")).toBe(true);
+  expect(summary()).toBeNull();
+  expect(onOpened).not.toHaveBeenCalled();
+  expect(vi.mocked(invoke).mock.calls.slice(before)).toEqual([
+    ["read_project_config", { path: a }],
+  ]);
+});
+
+it("会话目录未变时允许切换到该目录的隐藏配置文件", async () => {
+  render(page());
+  await start();
+  click("关闭项目");
+  fireEvent.click(switcher());
+  const path = a + "/.mise.toml";
+  vi.mocked(invoke).mockResolvedValueOnce({ path, content: "hidden", original: "hidden" });
+  click("切换项目 " + a);
+  await loaded();
+  expect(summary()?.textContent).toContain(a);
+  expect(screen.getByDisplayValue(path)).toBeTruthy();
+  expect(await screen.findByDisplayValue("hidden")).toBeTruthy();
+});
+
 it("会话目录失效时不切换摘要，可就地结束失效记录，其他项目仍可恢复", async () => {
   render(page());
   await start();
