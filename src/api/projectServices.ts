@@ -55,7 +55,12 @@ export type ProjectServices = {
   observedAt: number;
   states: Counts<typeof containerStates>;
   details:
-    | { status: "complete"; health: Counts<typeof healthStates>; exits: Counts<typeof exitCodes> }
+    | {
+        status: "complete";
+        inspectedAt?: number;
+        health: Counts<typeof healthStates>;
+        exits: Counts<typeof exitCodes>;
+      }
     | { status: "tooMany"; limit: number }
     | { status: "stateChanged" }
     | { status: "unavailable" };
@@ -75,7 +80,7 @@ function validCounts(
   return expected === undefined ? total <= 2048 : total === expected;
 }
 
-function validDetails({ states, details }: ProjectServices) {
+function validDetails({ states, details, observedAt }: ProjectServices, end: number) {
   if (!details || typeof details !== "object" || Array.isArray(details)) return false;
   const { running = 0, exited = 0 } = states;
   const targets = running + exited;
@@ -84,9 +89,18 @@ function validDetails({ states, details }: ProjectServices) {
     return details.status === "tooMany" && fields === 2 && details.limit === detailLimit;
   if (details.status === "unavailable" || details.status === "stateChanged")
     return fields === 1 && targets > 0;
+  if (details.status !== "complete") return false;
+  const { inspectedAt } = details;
+  const validSample =
+    targets === 0
+      ? fields === 3
+      : fields === 4 &&
+        typeof inspectedAt === "number" &&
+        Number.isSafeInteger(inspectedAt) &&
+        inspectedAt >= observedAt &&
+        inspectedAt <= end;
   return (
-    details.status === "complete" &&
-    fields === 3 &&
+    validSample &&
     validCounts(details.health, healthStates, running) &&
     validCounts(details.exits, exitCodes, exited)
   );
@@ -116,7 +130,7 @@ export async function checkProjectServices(directory: string, file: ComposeFile)
     report.observedAt > end ||
     end - started > 40_000 ||
     !validCounts(report.states, containerStates) ||
-    !validDetails(report)
+    !validDetails(report, end)
   )
     throw new ProjectServiceError("incomplete");
   if (report.configFile !== file) throw new ProjectServiceError("projectFiles");

@@ -113,7 +113,8 @@ function Details({ report }: { report: ProjectServices }) {
 }
 
 function Counts({ report, open }: { report: ProjectServices; open?: OpenContainers }) {
-  const { observedAt, states } = report;
+  const { observedAt, states, details } = report;
+  const inspectedAt = details.status === "complete" ? details.inspectedAt : undefined;
   const entries = Object.keys(containerStates) as (keyof typeof containerStates)[];
   const total = Object.values(states).reduce((sum, count) => sum + count, 0);
   return (
@@ -122,6 +123,14 @@ function Counts({ report, open }: { report: ProjectServices; open?: OpenContaine
         <time dateTime={new Date(observedAt).toISOString()}>
           列表时间 {new Date(observedAt).toLocaleString()}
         </time>
+        {inspectedAt !== undefined && (
+          <time
+            dateTime={new Date(inspectedAt).toISOString()}
+            title="详情为单次读取结果，不能排除两次读取之间发生过重启。"
+          >
+            详情时间 {new Date(inspectedAt).toLocaleTimeString()}
+          </time>
+        )}
         {open && (
           <Button size="xs" variant="link" onClick={() => open("docker")}>
             查看全部本机容器

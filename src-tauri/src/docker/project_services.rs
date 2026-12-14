@@ -199,6 +199,9 @@ fn count(rows: &str, path: &str, basename: &str) -> Result<Matches> {
 #[serde(tag = "status", rename_all = "camelCase")]
 pub(super) enum Details {
     Complete {
+        // 记录独立的详情读取完成时间；没有可查目标时不伪造一次采样。
+        #[serde(rename = "inspectedAt", skip_serializing_if = "Option::is_none")]
+        inspected_at: Option<u64>,
         health: BTreeMap<&'static str, usize>,
         exits: BTreeMap<&'static str, usize>,
     },
@@ -260,12 +263,18 @@ fn summarize(rows: &str, mut targets: BTreeMap<String, String>) -> Result<Detail
     if changed {
         return Ok(Details::StateChanged);
     }
-    Ok(Details::Complete { health, exits })
+    // 两次状态相同不保证期间未重启。详情只描述后一次读取，不回填到列表时间。
+    Ok(Details::Complete {
+        inspected_at: Some(crate::project_environment::now()),
+        health,
+        exits,
+    })
 }
 
 fn details(connection: &Connection, targets: BTreeMap<String, String>) -> Details {
     if targets.is_empty() {
         return Details::Complete {
+            inspected_at: None,
             health: BTreeMap::new(),
             exits: BTreeMap::new(),
         };

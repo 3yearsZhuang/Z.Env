@@ -21,12 +21,13 @@ const now = 1_780_000_000_000;
 const request = { path };
 const navigate = vi.fn();
 const emptyDetails = { status: "complete", health: {}, exits: {} };
+const sampledDetails = { ...emptyDetails, inspectedAt: now };
 const receipt = (projectDirectory = path) => ({
   projectDirectory,
   configFile: "compose.yaml",
   observedAt: now,
   states: { running: 2, exited: 1 },
-  details: { status: "complete", health: { healthy: 1, unhealthy: 1 }, exits: { nonzero: 1 } },
+  details: { ...sampledDetails, health: { healthy: 1, unhealthy: 1 }, exits: { nonzero: 1 } },
 });
 const commands = () => vi.mocked(invoke).mock.calls.map(([cmd]) => cmd);
 const probes = () => commands().filter((cmd) => cmd === command);
@@ -316,6 +317,7 @@ it("切换到同名项目、关闭后重新核对，均丢弃上一次迟到的�
   await second();
   expect(modal().getByText(other + "/compose.yaml")).toBeTruthy();
   expect(modal().getByText("已暂停 1")).toBeTruthy();
+  expect(modal().queryByText(/详情时间/)).toBeNull();
   expect(modal().queryByText(/运行中/)).toBeNull();
   expect(modal().queryByText("通过 1 个")).toBeNull();
   expect(probes()).toHaveLength(3);
@@ -326,7 +328,7 @@ it("运行中未报告和启动中均不算通过，重新核对后只展示当�
   await expand();
   vi.mocked(invoke).mockResolvedValueOnce({
     ...receipt(),
-    details: { status: "complete", health: { starting: 1, unreported: 1 }, exits: { zero: 1 } },
+    details: { ...sampledDetails, health: { starting: 1, unreported: 1 }, exits: { zero: 1 } },
   });
   click(check);
   expect(await modal().findByText("启动中 1 个")).toBeTruthy();
@@ -337,7 +339,7 @@ it("运行中未报告和启动中均不算通过，重新核对后只展示当�
   vi.mocked(invoke).mockResolvedValueOnce({
     ...receipt(),
     states: { exited: 2 },
-    details: { ...emptyDetails, exits: { zero: 1, nonzero: 1 } },
+    details: { ...sampledDetails, exits: { zero: 1, nonzero: 1 } },
   });
   click("重新核对");
   expect(await modal().findByText("非零 1 个")).toBeTruthy();
@@ -369,12 +371,61 @@ it("详情不可用或超限时保留状态快照，隐藏旧结果，重试后�
   vi.mocked(invoke).mockResolvedValueOnce({
     ...receipt(),
     states: { running: 64, paused: 4 },
-    details: { ...emptyDetails, health: { healthy: 64 } },
+    details: { ...sampledDetails, health: { healthy: 64 } },
   });
   click("重新核对");
   expect(await modal().findByText("通过 64 个")).toBeTruthy();
   expect(modal().queryByText(/超过 64|已退出容器的退出码/)).toBeNull();
   expect(probes()).toHaveLength(4);
+});
+
+it("列表与详情分别标记读取时间，核对失败后不沿用上一次的详情时间", async () => {
+  render(page());
+  await expand();
+  const report = receipt();
+  const inspectedAt = now + 2_000;
+  vi.mocked(invoke).mockImplementationOnce(async () => {
+    vi.mocked(Date.now).mockReturnValue(inspectedAt);
+    return { ...report, details: { ...report.details, inspectedAt } };
+  });
+  click(check);
+  const dialog = modal();
+  expect((await dialog.findByText(/列表时间/)).getAttribute("datetime")).toBe(
+    new Date(now).toISOString(),
+  );
+  expect(dialog.getByText(/详情时间/).getAttribute("datetime")).toBe(
+    new Date(inspectedAt).toISOString(),
+  );
+  vi.mocked(invoke).mockResolvedValueOnce({
+    ...report,
+    observedAt: inspectedAt,
+    details: { status: "stateChanged" },
+  });
+  click("重新核对");
+  await dialog.findByText(/核对期间容器状态发生变化/);
+  expect(dialog.queryByText(/详情时间/)).toBeNull();
+});
+
+it("详情时间必须落在列表读取到请求结束之间，未查询时不能附带时间", async () => {
+  const report = receipt();
+  for (const inspectedAt of [now + 499, now + 1001, now + 500.5, null, NaN]) {
+    vi.mocked(Date.now)
+      .mockReturnValueOnce(now)
+      .mockReturnValueOnce(now + 1000);
+    vi.mocked(invoke).mockResolvedValueOnce({
+      ...report,
+      observedAt: now + 500,
+      details: { ...report.details, inspectedAt },
+    });
+    await expect(checkProjectServices(path, "compose.yaml")).rejects.toThrow(/不完整或已过期/);
+  }
+  vi.mocked(invoke).mockResolvedValueOnce({
+    ...report,
+    details: { ...emptyDetails, health: report.details.health, exits: report.details.exits },
+  });
+  await expect(checkProjectServices(path, "compose.yaml")).rejects.toThrow(/不完整或已过期/);
+  vi.mocked(invoke).mockResolvedValueOnce({ ...report, states: {}, details: sampledDetails });
+  await expect(checkProjectServices(path, "compose.yaml")).rejects.toThrow(/不完整或已过期/);
 });
 
 it("同一批容器的状态变化时只展示原列表，重试后按新状态统计", async () => {
@@ -391,7 +442,7 @@ it("同一批容器的状态变化时只展示原列表，重试后按新状态�
   vi.mocked(invoke).mockResolvedValueOnce({
     ...receipt(),
     states: { exited: 3 },
-    details: { ...emptyDetails, exits: { nonzero: 3 } },
+    details: { ...sampledDetails, exits: { nonzero: 3 } },
   });
   click("重新核对");
   expect(await modal().findByText("非零 3 个")).toBeTruthy();
@@ -421,7 +472,7 @@ it("拒绝与运行或退出总数不符、超限、缺项、未知详情或夹�
     { details: { status: "tooMany", limit: 64 } },
     { states: {}, details: { status: "unavailable" } },
     { states: { running: 65 }, details: { status: "tooMany", limit: 63 } },
-    { states: { running: 65 }, details: { ...emptyDetails, health: { healthy: 65 } } },
+    { states: { running: 65 }, details: { ...sampledDetails, health: { healthy: 65 } } },
     { states: { paused: 2, exited: 1 } },
   ]) {
     vi.mocked(invoke).mockResolvedValueOnce({ ...receipt(), ...change });

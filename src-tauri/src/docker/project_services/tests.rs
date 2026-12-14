@@ -99,6 +99,18 @@ fn detail(id: usize, state: &str, health: &str, code: i32) -> Value {
     json!({"id":format!("{id:064x}"), "state":state, "health":health, "exitCode":code})
 }
 
+fn inspection_time(report: &ProjectServices) -> u64 {
+    let Details::Complete {
+        inspected_at: Some(at),
+        ..
+    } = &report.details
+    else {
+        panic!("expected a complete inspection");
+    };
+    assert!((report.observed_at..=crate::project_environment::now()).contains(at));
+    *at
+}
+
 fn lines(rows: &[Value]) -> String {
     rows.iter()
         .map(Value::to_string)
@@ -130,7 +142,7 @@ fn explicit_local_list_counts_replicas_and_returns_no_labels_or_authority() {
         json!({
             "projectDirectory":path,"configFile":"compose.yaml","observedAt":report.observed_at,
             "states":{"running":2,"exited":1},
-            "details":{"status":"complete","health":{"healthy":1,"unhealthy":1},"exits":{"nonzero":1}}
+            "details":{"status":"complete","inspectedAt":inspection_time(&report),"health":{"healthy":1,"unhealthy":1},"exits":{"nonzero":1}}
         })
     );
     let commands = f.trace();
@@ -185,10 +197,11 @@ fn inspect_only_matched_running_or_exited_ids_and_ignore_prior_health_or_exit() 
     );
     let report = f.observe().unwrap();
     assert_eq!(report.states.values().sum::<usize>(), 8);
+    let inspected_at = inspection_time(&report);
     assert_eq!(
         serde_json::to_value(report.details).unwrap(),
         json!({
-            "status":"complete", "health":{"starting":1,"unreported":2}, "exits":{"zero":1}
+            "status":"complete", "inspectedAt":inspected_at, "health":{"starting":1,"unreported":2}, "exits":{"zero":1}
         })
     );
     let trace = f.trace();
