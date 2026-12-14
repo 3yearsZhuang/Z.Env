@@ -54,6 +54,14 @@ pub(crate) struct LaunchReceipt {
     sent_at: u64,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GitSnapshot {
+    project_directory: PathBuf,
+    baseline: Baseline,
+    observed_at: u64,
+}
+
 #[derive(Debug, Eq, PartialEq)]
 struct App {
     target: LaunchTarget,
@@ -141,6 +149,27 @@ fn check_root(root: &Path) -> Result<DirectoryStamp, PlanError> {
         return Err(PlanError::Capability("请重新选择项目的真实目录。"));
     }
     directory_stamp(root)
+}
+
+// 会话复核独立于打开计划。HEAD 与分支引用可能分别变化，只报告两次读取一致的结果。
+pub(crate) fn project_git_baseline(path: &str) -> Result<GitSnapshot, PlanError> {
+    if !cfg!(target_os = "macos") {
+        return Err(PlanError::Unsupported);
+    }
+    sample_head(Path::new(path), baseline::read)
+}
+
+fn sample_head(root: &Path, read: impl Fn(&Path) -> Baseline) -> Result<GitSnapshot, PlanError> {
+    let directory = check_root(root)?;
+    let baseline = read(root);
+    if read(root) != baseline || check_root(root)? != directory {
+        return Err(PlanError::Capability("目录或 Git 基线已变化，请重新核对。"));
+    }
+    Ok(GitSnapshot {
+        project_directory: root.into(),
+        baseline,
+        observed_at: now(),
+    })
 }
 
 impl StoredPlan {

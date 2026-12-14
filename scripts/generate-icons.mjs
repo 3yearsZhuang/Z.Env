@@ -1,4 +1,4 @@
-// 所有平台从同一张透明 PNG 原图生成，前端只打包缩小后的图标。
+// 所有平台从同一张透明 SVG 原图生成，前端只打包缩小后的图标。
 import { run } from "@tauri-apps/cli";
 import {
   cpSync,
@@ -16,7 +16,8 @@ import { fileURLToPath } from "node:url";
 const source = fileURLToPath(new URL("../assets/zenv-icon.png", import.meta.url));
 const web = fileURLToPath(new URL("../public/zenv-icon.png", import.meta.url));
 const output = fileURLToPath(new URL("../src-tauri/icons/", import.meta.url));
-const png = readFileSync(source).toString("base64");
+const vector = fileURLToPath(new URL("../assets/zenv-icon.svg", import.meta.url));
+let png;
 
 const work = mkdtempSync(join(tmpdir(), "zenv-icons-"));
 const write = (name, data) => writeFileSync(join(work, name), data);
@@ -51,11 +52,14 @@ function sameIcns(source, target) {
 }
 
 try {
+  await run(["icon", vector, "--output", work, "--png", "1024"]);
+  cpSync(join(work, "1024x1024.png"), source);
+  png = readFileSync(source).toString("base64");
   write("padded.svg", framed(896));
   write("foreground.svg", framed(560));
   write(
     "padded.json",
-    JSON.stringify({ default: "padded.svg", android_fg: "foreground.svg", bg_color: "#f3eee6" }),
+    JSON.stringify({ default: "padded.svg", android_fg: "foreground.svg", bg_color: "#f4f0ff" }),
   );
 
   await render(source, "desktop");

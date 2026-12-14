@@ -87,10 +87,13 @@ Git 基线只读取项目根目录内的 `.git/HEAD`、对应的本地分支引�
 
 1. 在 macOS 上从已载入的项目发送打开请求。系统接收后，可在这次弹窗里点「登记开发会话」。只打开工具不会自动创建会话，登记也不会再次打开工具。登记须在本次打开计划的两分钟时限内完成，关闭弹窗后不能用上次请求补登。
 2. 点「完成」回到项目页，查看登记时间、目录和最近一次请求。已登记的项目再次收到新的有效回执时，保留首次请求，更新最近一次的目标、时间和打开时的 Git 基线。基线不是当前工作区状态，回执不证明外部进程仍在运行。
-3. 同一窗口内，按成功读取并经原生回执核对的实际目录区分项目。同名目录互不影响。切换时只显示当前项目，重新载入原目录可以找回它的摘要。输入框中的路径、未读取成功的目录和迟到的旧回执都不能更新摘要。
-4. 「结束会话」只忘记当前项目的摘要，不影响其他项目或打开弹窗原有的「上次请求」提示。停用开发环境或退出应用会清空本窗口的全部会话。不会关闭外部应用或停止服务。
+3. 展开「切换开发会话」，按完整目录、最近请求的目标和时间选择其他项目。点「切换项目」会重新读取配置，不会再次打开外部工具。若有未保存的修改，可取消切换保留草稿。即使已确认放弃修改，若重读后实际目录与登记目录不一致，仍会保留编辑内容、解除保存目标，不更新最近项目。请重新选择项目目录。
+4. 在当前会话点「核对 Git 基线」，按读取时间查看本次 HEAD，分别与首次和最近请求比较。比较使用完整提交哈希，短哈希有歧义时显示全长。任一侧没有可用的提交时会提示无法比较。结果只反映该次读取，不能判断未提交的改动。再次核对、离开项目页、重新读取项目或收到新回执时，旧结果会清除。
+5. 关闭项目后仍能从会话列表找回项目。即使目录已移动，也可以在列表中点「结束会话」单独移除记录。结束只清除所选会话，不影响其他项目或打开弹窗的「上次请求」提示。停用开发环境或退出应用会清空本窗口的全部会话。不会关闭外部应用或停止服务。
 
 [会话摘要](../src/components/ProjectSession.tsx)不写入项目、操作历史或持久化存储，不保存授权、核对命令、粘贴的解释器路径和版本。它不登记服务资源，也不判断容器归属或健康状态。其他平台和浏览器示例无法登记。
+
+[原生复核](../src-tauri/src/operation_plan/project_launch.rs)通过 `project_git_baseline` 接收真实目录，沿用[本地引用读取规则](../src-tauri/src/operation_plan/project_launch/baseline.rs)。仅在开发环境模块启用的 macOS 上可用，不启动 Git，不签发打开计划。两次读取结果不一致或读取期间目录身份变化时，需重新核对。[前端](../src/api/projectLaunch.ts)只接受路径相符、观测时间落在本次请求内、耗时不超过 15 秒的快照。会话按目录路径区分，无法证明同一路径在两次请求之间一直指向同一仓库。
 
 ## 接口与复查
 
@@ -108,6 +111,7 @@ Git 基线只读取项目根目录内的 `.git/HEAD`、对应的本地分支引�
 npm test -- src/components/ProjectReadiness.test.tsx src/components/ProjectNpmReview.test.tsx src/components/ProjectLaunch.test.tsx src/components/ProjectSession.test.tsx src/components/ProjectComposeReview.test.tsx src/api/projectTargetRuntime.test.ts src/components/ProjectsView.test.tsx
 cargo test --manifest-path src-tauri/Cargo.toml --lib docker::project_services
 cargo test --manifest-path src-tauri/Cargo.toml --lib operation_plan::project_launch
+npm test -- src/api/projectLaunch.test.ts
 cargo test --manifest-path src-tauri/Cargo.toml --lib operation_plan::project_npm
 cargo test --manifest-path src-tauri/Cargo.toml --lib project_environment::readiness
 cargo test --manifest-path src-tauri/Cargo.toml --lib modules::tests

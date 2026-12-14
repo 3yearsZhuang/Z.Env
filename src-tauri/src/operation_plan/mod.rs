@@ -8,7 +8,9 @@ mod journal;
 pub mod model;
 mod preparation;
 mod project_launch;
-pub(crate) use project_launch::{LaunchPreview, LaunchReceipt, LaunchTarget};
+pub(crate) use project_launch::{
+    project_git_baseline, GitSnapshot, LaunchPreview, LaunchReceipt, LaunchTarget,
+};
 mod project_npm;
 pub(crate) use project_npm::NpmPreview;
 mod project_target;

@@ -84,6 +84,31 @@ describe("项目编辑会话", () => {
     await expect(result.current.save()).rejects.toThrow("载入项目");
     expect(writeProjectConfig).not.toHaveBeenCalled();
   });
+  it.each([
+    ["/", "/mise.toml"],
+    ["/work/demo/", "/work/demo/.mise.toml"],
+    ["/work/demo\\", "/work/demo\\/mise.toml"],
+    ["C:\\", "C:\\mise.toml"],
+    ["\\\\server\\share\\repo", "\\\\server\\share\\repo\\.mise.toml"],
+  ])("精确目录检查按实际路径分隔符处理 %s", async (directory, target) => {
+    vi.mocked(readProjectConfig).mockResolvedValue({ path: target, content: "", original: "" });
+    const { result } = renderHook(useProjectEditor);
+    await act(() => result.current.load(directory, { requireExactDirectory: true }));
+    expect(result.current.target).toBe(target);
+  });
+  it.each([
+    ["/work/Demo", "/work/demo/mise.toml"],
+    ["/work/demo", "/work/demo\\mise.toml"],
+    ["C:\\repo", "D:\\repo\\mise.toml"],
+    ["\\\\server\\share\\repo", "\\\\other\\share\\repo\\mise.toml"],
+  ])("精确目录检查不折叠大小写或混用分隔符：%s → %s", async (directory, target) => {
+    vi.mocked(readProjectConfig).mockResolvedValue({ path: target, content: "", original: "" });
+    const { result } = renderHook(useProjectEditor);
+    await expect(result.current.load(directory, { requireExactDirectory: true })).rejects.toThrow(
+      "会话目录已变化",
+    );
+    expect(result.current.target).toBeNull();
+  });
   it("慢的旧载入请求不能覆盖后来选中的项目", async () => {
     let finishA!: (value: { path: string; content: string; original: string }) => void;
     vi.mocked(readProjectConfig).mockImplementation((path) =>

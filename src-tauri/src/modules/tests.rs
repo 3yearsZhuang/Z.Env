@@ -55,6 +55,7 @@ fn fresh_install_existing_install_and_explicit_selection_are_distinct() {
         "project_npm_plan",
         "project_npm_execute",
         "project_compare_runtime",
+        "project_git_baseline",
         "project_launch_plan",
         "project_launch_execute",
         "runtime_context_execute",

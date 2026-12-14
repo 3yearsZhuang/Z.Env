@@ -25,11 +25,18 @@ export function useProjectEditor() {
     revision.current++;
     setState((s) => ({ ...s, content: typeof value === "function" ? value(s.content) : value }));
   }
-  async function load(path: string) {
+  async function load(path: string, { requireExactDirectory = false } = {}) {
     revision.current++;
     const request = ++generation.current;
     const doc = await readProjectConfig(path);
     if (request !== generation.current) return false;
+    // 先核对原生回执的实际目录再替换草稿；不折叠大小写，POSIX 文件名可含反斜杠。
+    if (requireExactDirectory) {
+      const separator = path.startsWith("/") ? "/" : "\\";
+      const prefix = path.endsWith(separator) ? path : path + separator;
+      if (doc?.path !== prefix + "mise.toml" && doc?.path !== prefix + ".mise.toml")
+        throw new Error("会话目录已变化，未切换项目。请重新选择项目目录。");
+    }
     revision.current++;
     setState({ path: doc.path, target: doc.path, content: doc.content, original: doc.original });
     return true;

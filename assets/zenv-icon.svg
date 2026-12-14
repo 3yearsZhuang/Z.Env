@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100"><title>Z.Env</title>
+<defs><linearGradient id="case" x2=".15" y2="1"><stop stop-color="#f9f2ff"/><stop offset="1" stop-color="#b49acf"/></linearGradient></defs>
+<rect x="6" y="31" width="88" height="65" rx="19" fill="url(#case)" stroke="#8c749f" stroke-width="2"/>
+<rect x="16" y="48" width="68" height="37" rx="10" fill="#30263e"/>
+<path d="M29 59l9 7-9 7m16 0h9" stroke="#fff6ee" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="63" y="50" width="19" height="33" rx="7" fill="#efa1bc"/>
+<path d="M69 58v17m7-17v17" stroke="#bc688d" stroke-width="2.5" stroke-linecap="round"/>
+<path stroke="#bca8ce" stroke-width="1.4" fill="#30263e" d="M14 32Q17 5 46 16L48 6Q50 1 60 11Q68 9 75 11Q86 0 87 7L88 19Q93 33 80 35L77 44Q74 51 66 47Q62 45 64 36H26Q14 36 14 32"/>
+<path d="M23 26C4 33 17 50 6 61" fill="none" stroke="#30263e" stroke-linecap="round" stroke-width="10"/>
+<path d="M54 23q4 5 9 0m9 0q4 5 9 0" stroke="#ffce78" stroke-width="2.7" fill="none" stroke-linecap="round"/></svg>

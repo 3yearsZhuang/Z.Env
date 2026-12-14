@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Code2, Copy, Folder, GitBranch, SquareTerminal } from "lucide-react";
 import {
+  changedHead,
   discardLaunch,
   executeLaunch,
   launchNames,
@@ -42,9 +43,9 @@ const actionName = (target: LaunchTarget) =>
 
 function baselineChange(previous?: Baseline, current?: Baseline) {
   if (previous?.kind !== "commit" || !current) return;
-  if (current.kind !== "commit") return "本次无法与上次的 Git 基线对比。";
-  if (previous.branch !== current.branch) return "当前分支与上次打开时不同。";
-  if (previous.oid !== current.oid) return "当前提交与上次打开时不同。";
+  const change = changedHead(previous, current);
+  if (change === undefined) return "本次无法与上次的 Git 基线对比。";
+  if (change) return `当前${change}与上次打开时不同。`;
 }
 
 function Directory({ path }: { path: string }) {
@@ -193,7 +194,7 @@ function LaunchReview({
         {data && !error && (
           <div className="launch-git">
             <GitBranch size={15} aria-hidden />
-            <GitHead baseline={data.baseline} />
+            <GitHead baseline={data.baseline} peers={[last?.baseline]} />
           </div>
         )}
         {changed && !error && !sent && <p className="launch-warning">{changed}</p>}
@@ -261,7 +262,7 @@ function LaunchReview({
             {last.baseline.kind === "commit" && (
               <>
                 {" "}
-                · <GitHead baseline={last.baseline} />
+                · <GitHead baseline={last.baseline} peers={[data?.baseline]} />
               </>
             )}
           </p>
