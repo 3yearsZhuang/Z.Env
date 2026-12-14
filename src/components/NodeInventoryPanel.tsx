@@ -634,6 +634,7 @@ export default function NodeInventoryPanel({
         <Suspense fallback={<p role="status">正在加载操作计划…</p>}>
           <OperationPlanDialog
             snapshotRequestId={snapshot.requestId}
+            reviewSnapshot={active && ready ? snapshot : undefined}
             installationId={planning.installationId}
             initialAction={planning.initialAction}
             initialProviderId={planning.initialProviderId}

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import type { ProviderId, ProviderPackage } from "../api/inventory";
+import { InstallVersionHint } from "./InstallationReview";
+import type { InventorySnapshot, ProviderId, ProviderPackage } from "../api/inventory";
 import { errorMessage, operationCancel } from "../api";
 import {
   operationExecute,
@@ -21,6 +22,7 @@ import { Button } from "./ui/button";
 interface Props {
   toolId?: "node" | "python";
   snapshotRequestId: string;
+  reviewSnapshot?: InventorySnapshot;
   installationId: string | null;
   onClose: () => void;
   onFinished: () => void;
@@ -129,6 +131,7 @@ const EXECUTE_LABELS: Record<PlanAction, string> = {
 export default function OperationPlanDialog({
   toolId = "node",
   snapshotRequestId,
+  reviewSnapshot,
   installationId,
   onClose,
   onFinished,
@@ -659,6 +662,19 @@ export default function OperationPlanDialog({
               </>
             )}
           </div>
+          {action === "install" &&
+            provider !== "brew" &&
+            validVersion &&
+            !executing &&
+            reviewSnapshot?.requestId === snapshotRequestId && (
+              <InstallVersionHint
+                snapshot={reviewSnapshot}
+                tool={toolId}
+                provider={provider}
+                version={version.trim()}
+                onReturn={!plan && !loading ? onClose : undefined}
+              />
+            )}
           {fixedProjectBinding && !plan && !error && !message && (
             <p role="status">正在核对绑定目标…</p>
           )}

@@ -500,6 +500,7 @@ export default function PythonInventoryPanel({
           <OperationPlanDialog
             toolId="python"
             snapshotRequestId={state.snapshot.requestId}
+            reviewSnapshot={active && state.ready ? state.snapshot : undefined}
             installationId={planning.installationId}
             initialAction={planning.action === "verify" ? undefined : planning.action}
             initialProviderId={planning.initialProviderId}

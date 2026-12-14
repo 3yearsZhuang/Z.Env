@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MinusCircle, CircleCheck, CircleX, RefreshCw, TriangleAlert } from "lucide-react";
 import { doctorRun, doctorFix, errorMessage, type DoctorCheck } from "../api";
+import { InstallationReview } from "./InstallationReview";
 import { useModules } from "../lib/modules";
 import { Button } from "./ui/button";
 import { Notice } from "./ui/notice";
@@ -16,7 +17,10 @@ export default function DoctorPanel({
   onFixed,
   active = true,
 }: { onFixed?: () => void; active?: boolean } = {}) {
-  const { containers } = useModules().enabled;
+  const {
+    enabled: { containers, development },
+    preview,
+  } = useModules();
   const lastScope = useRef<boolean | null>(null);
   const [report, setReport] = useState<{ containers: boolean; checks: DoctorCheck[] } | null>(null);
   const checks = report?.containers === containers ? report.checks : null;
@@ -117,6 +121,7 @@ export default function DoctorPanel({
           );
         })}
       </ul>
+      {active && development && !preview && <InstallationReview />}
     </section>
   );
 }
