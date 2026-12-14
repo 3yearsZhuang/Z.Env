@@ -1,18 +1,23 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
-  ArrowDownToLine,
-  ArrowRight,
+  BookmarkPlus,
+  Blocks,
   Check,
+  Download,
+  ArrowRight,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
   FileCode2,
-  FolderKanban,
+  Folder,
+  Link2,
   FolderOpen,
   Layers,
   LoaderCircle,
   RefreshCw,
+  Save,
+  ScanLine,
   Search,
   X,
 } from "lucide-react";
@@ -30,11 +35,21 @@ import { presetToToml, toolsOf } from "../lib/preset";
 import type { Navigate } from "../lib/nav";
 import { exportPresetFile } from "../lib/presetFileIO";
 import { useProjectEditor } from "../lib/useProjectEditor";
+import ProjectReadiness from "./ProjectReadiness";
+import ProjectLaunch from "./ProjectLaunch";
+import { useModules } from "../lib/modules";
+import { projectDirectory } from "../lib/recentProjects";
 import { useUserPresets } from "../lib/useUserPresets";
 import PresetLibrary, { type PresetChoice } from "./PresetLibrary";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import "./ProjectsView.css";
 import { StateBlock } from "./ui/state-block";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Panel } from "./ui/panel";
+import { PageHeader } from "./ui/page-header";
+import { Badge } from "./ui/badge";
+import { Notice } from "./ui/notice";
 
 // CodeMirror 与 TOML 语言包只在首次载入项目后拉取。
 const TomlEditor = lazy(() => import("./TomlEditor"));
@@ -42,16 +57,37 @@ const ProjectEnvironmentPanel = lazy(() => import("./ProjectEnvironmentPanel"));
 const PAGE_SIZE = 6;
 type Operation = "loading" | "picking" | "saving" | "installing" | "binding" | "exporting";
 
+type ProjectAction =
+  | { type: "load"; path: string }
+  | { type: "replace"; choice: PresetChoice }
+  | { type: "install" }
+  | { type: "close" };
+
 interface Props {
   onNavigate?: Navigate;
   active?: boolean;
+  openAi?: (project: string) => void;
+  openRequest?: { path: string };
+  onOpened?: (path: string) => void;
 }
 
-export default function ProjectsView({ onNavigate, active = true }: Props) {
+export default function ProjectsView({
+  onNavigate,
+  openAi,
+  openRequest,
+  onOpened,
+  active = true,
+}: Props) {
+  const { enabled } = useModules();
   const editor = useProjectEditor();
   const { path, setPath, content, setContent, target, original } = editor;
   const presets = useUserPresets();
-  const [loaded, setLoaded] = useState(false);
+  const [session, setSession] = useState(0);
+  const loaded = session > 0;
+  const [pending, setPending] = useState<ProjectAction | null>(null);
+  const [presetMode, setPresetMode] = useState<"save" | "export" | null>(null);
+  const [presetName, setPresetName] = useState("");
+  const existingPreset = presets.userPresets.find((item) => item.name === presetName.trim());
   const [operation, setOperation] = useState<Operation | null>(null);
   const operationRef = useRef(false);
   const [loadingPath, setLoadingPath] = useState<string | null>(null);
@@ -60,16 +96,48 @@ export default function ProjectsView({ onNavigate, active = true }: Props) {
   const [environmentRefresh, setEnvironmentRefresh] = useState(0);
   const [environmentChanged, setEnvironmentChanged] = useState(false);
   const editorSection = useRef<HTMLElement>(null);
-  const [editorReveal, setEditorReveal] = useState(0);
+  const feedback = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (editorReveal === 0) return;
+    if (!session) return;
     editorSection.current?.focus({ preventScroll: true });
-    editorSection.current?.scrollIntoView({ block: "start" });
-  }, [editorReveal]);
+    editorSection.current?.scrollIntoView({ block: "nearest" });
+  }, [session]);
+  useEffect(() => {
+    if (error || notice) feedback.current?.scrollIntoView({ block: "nearest" });
+  }, [error, notice]);
   const busy = operation !== null;
   const dirty = loaded && (original === null || content !== original);
+  const hasEdits = dirty && (original !== null || content.length > 0);
+  const directory = target ? projectDirectory(target) : "";
+  const [launchOpen, setLaunchOpen] = useState(false);
+  const canLaunch = !!directory && enabled.development;
+  useEffect(() => {
+    if (!canLaunch || !active) setLaunchOpen(false);
+  }, [active, canLaunch]);
+  const checksSection = useRef<HTMLDivElement>(null);
+  const [checking, setChecking] = useState<"node" | "python">();
+  const [declaredTool, setDeclaredTool] = useState<"node" | "python">();
+  useEffect(() => {
+    if (!enabled.development || !active) setChecking(undefined);
+  }, [enabled.development, active]);
+  function focusChecks() {
+    checksSection.current?.focus({ preventScroll: true });
+    checksSection.current?.scrollIntoView({ block: "start" });
+  }
+  useLayoutEffect(() => {
+    if (checking) focusChecks();
+  }, [checking]);
+  const consumedRequest = useRef<Props["openRequest"]>(undefined);
+  useEffect(() => {
+    if (directory) onOpened?.(directory);
+  }, [directory, onOpened, session]);
 
   const [discovered, setDiscovered] = useState<DiscoveredProject[] | null>(null);
+  const projectTools = discovered?.find((entry) => entry.path === directory)?.tools;
+  const prefersPython = projectTools?.length
+    ? projectTools.includes("python") && !projectTools.includes("node")
+    : /^\s*["']?(?:core:)?python["']?\s*=/m.test(original ?? "") &&
+      !/^\s*["']?(?:core:)?node(?:js)?["']?\s*=/m.test(original ?? "");
   const [scanning, setScanning] = useState(true);
   const scanningRef = useRef(false);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -131,22 +199,41 @@ export default function ProjectsView({ onNavigate, active = true }: Props) {
 
   async function readProjectAt(projectPath: string) {
     // 先解除旧保存目标：读取新目录失败时，保留草稿但不能误写回旧项目。
+    setLaunchOpen(false);
     setPath(projectPath);
     setLoadingPath(projectPath);
     setOperation("loading");
     try {
       if (!(await editor.load(projectPath))) return;
-      setLoaded(true);
+      setChecking(undefined);
+      setSession((value) => value + 1);
       setEnvironmentChanged(false);
-      setEditorReveal((value) => value + 1);
-      setNotice("已读取项目配置，可编辑后保存，或从预设库选择技术栈。");
     } catch (e) {
       throw new Error(`读取项目配置失败：${errorMessage(e)}`);
     }
   }
   function loadProjectAt(projectPath: string) {
-    return runOperation("loading", () => readProjectAt(projectPath));
+    if (operationRef.current) return;
+    if (hasEdits) {
+      setPending({ type: "load", path: projectPath });
+      return;
+    }
+    void runOperation("loading", () => readProjectAt(projectPath));
   }
+  // 跨页入口复用项目切换确认。回到同一个项目只恢复编辑器，保留未保存的内容。
+  useEffect(() => {
+    if (!openRequest || openRequest === consumedRequest.current) return;
+    consumedRequest.current = openRequest;
+    if (!active) return;
+    if (directory === openRequest.path) {
+      onOpened?.(directory);
+      editorSection.current?.focus({ preventScroll: true });
+    } else if (operationRef.current) {
+      setError("当前项目操作尚未结束，请稍后再切换项目。");
+    } else {
+      loadProjectAt(openRequest.path);
+    }
+  });
   function handleLoad() {
     if (operationRef.current) return;
     if (!path.trim()) {
@@ -163,7 +250,9 @@ export default function ProjectsView({ onNavigate, active = true }: Props) {
       } catch (e) {
         throw new Error(`选择项目目录失败：${errorMessage(e)}`);
       }
-      if (typeof selected === "string" && selected) await readProjectAt(selected);
+      if (typeof selected !== "string" || !selected) return;
+      if (hasEdits) setPending({ type: "load", path: selected });
+      else await readProjectAt(selected);
     });
   }
   function handleSave(install = false) {
@@ -205,7 +294,7 @@ export default function ProjectsView({ onNavigate, active = true }: Props) {
           const bin = await stableBinPath(source.manager, source.tool, source.path);
           return bindProjectPath(current, bin);
         });
-        setNotice(`已将 ${source.tool}（${source.manager}）绑定进当前配置，保存后生效。`);
+        setNotice(`已将 ${source.tool}（${source.manager}）写入草稿。保存后请核对实际解析结果。`);
         setBindOpen(false);
       } catch (e) {
         setBindError(errorMessage(e));
@@ -214,12 +303,21 @@ export default function ProjectsView({ onNavigate, active = true }: Props) {
       }
     });
   }
-  function saveUserPreset() {
-    if (operationRef.current) return;
-    const name = window.prompt("为这个自定义预设命名：", "我的预设");
-    if (!name?.trim()) return;
-    presets.save(name, content);
-    setNotice(`已保存用户预设「${name.trim()}」`);
+  function openPresetName(mode: "save" | "export") {
+    setPresetMode(mode);
+    setPresetName(target?.split(/[\\/]/).slice(-2)[0] || "我的环境");
+  }
+  function saveNamedPreset() {
+    const name = presetName.trim();
+    if (!name || operationRef.current) return;
+    if (presetMode === "save") {
+      presets.save(name, content, existingPreset?.description);
+      setError(null);
+      setNotice(`已保存用户预设「${name}」`);
+    } else {
+      void handleExportPreset({ name, description: "", toml: content });
+    }
+    setPresetMode(null);
   }
   function handleExportPreset(choice: PresetChoice) {
     return runOperation("exporting", async () => {
@@ -227,19 +325,46 @@ export default function ProjectsView({ onNavigate, active = true }: Props) {
       if (message) setNotice(message);
     });
   }
-  function exportCurrentConfig() {
-    if (operationRef.current) return;
-    const name = window.prompt("为导出的预设命名：", "我的环境");
-    if (name?.trim())
-      void handleExportPreset({ name: name.trim(), description: "", toml: content });
-  }
   function applyChoice(choice: PresetChoice) {
     if (operationRef.current || !target) return;
+    if (content && content !== choice.toml) {
+      setPending({ type: "replace", choice });
+      return;
+    }
+    replaceDraft(choice);
+  }
+  function replaceDraft(choice: PresetChoice) {
     setContent(choice.toml);
-    setLoaded(true);
     setError(null);
-    setNotice(`已载入「${choice.name}」，检查配置后保存，或一键安装到当前项目。`);
-    setEditorReveal((value) => value + 1);
+    setNotice(`已载入「${choice.name}」，保存后生效。`);
+    editorSection.current?.focus({ preventScroll: true });
+  }
+  function closeProject() {
+    if (operationRef.current) return;
+    editor.close();
+    setSession(0);
+    setError(null);
+    setNotice(null);
+    setEnvironmentChanged(false);
+    document.getElementById("project-path-input")?.focus();
+  }
+  function confirmAction() {
+    if (!pending || operationRef.current) return;
+    setPending(null);
+    switch (pending.type) {
+      case "install":
+        handleSave(true);
+        break;
+      case "close":
+        closeProject();
+        break;
+      case "load":
+        void runOperation("loading", () => readProjectAt(pending.path));
+        break;
+      case "replace":
+        if (target) replaceDraft(pending.choice);
+        break;
+    }
   }
   function applyImported(file: PresetFile) {
     if (operationRef.current || !target) {
@@ -253,303 +378,326 @@ export default function ProjectsView({ onNavigate, active = true }: Props) {
     });
   }
 
+  const status = !target
+    ? "草稿 · 待读取项目"
+    : environmentChanged
+      ? "项目可能已变化，请重新读取"
+      : original === null
+        ? "新建配置"
+        : dirty
+          ? "未保存"
+          : "与载入内容一致";
+  const canSave = !busy && !!target && !environmentChanged;
+  const filename = target?.split(/[\\/]/).pop() || "mise.toml";
+
   return (
     <div className="view project-view">
-      <div className="view-head project-view-head">
-        <div>
-          <div className="view-eyebrow">PROJECTS</div>
-          <h1>项目配置</h1>
-          <p className="view-sub">选择项目，管理运行时版本，让每个工作区拥有独立的开发环境。</p>
-        </div>
-        <span className="project-format">
-          <FileCode2 size={15} aria-hidden="true" /> mise.toml
-        </span>
-      </div>
-      {error && (
-        <div className="project-feedback project-feedback-error" role="alert">
-          <CircleAlert size={17} aria-hidden="true" />
-          <span>{error}</span>
-          <button
-            className="project-icon-button"
-            aria-label="关闭错误提示"
-            onClick={() => setError(null)}
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
-      {notice && (
-        <div className="project-feedback project-feedback-success" role="status">
-          <Check size={17} aria-hidden="true" />
-          <span>{notice}</span>
-          <button
-            className="project-icon-button"
-            aria-label="关闭操作提示"
-            onClick={() => setNotice(null)}
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
-
-      <section className="panel project-panel" aria-labelledby="project-discovery-title">
-        <div className="project-section-head">
-          <div className="project-section-heading">
-            <span className="project-section-icon">
-              <FolderKanban size={19} aria-hidden="true" />
-            </span>
-            <div>
-              <h2 id="project-discovery-title">发现的项目</h2>
-              <p>扫描常用开发目录，选择一个项目开始配置。</p>
-            </div>
-            {discovered !== null && <span className="project-count">{discovered.length}</span>}
-          </div>
-          <button className="btn" onClick={() => void rescan()} disabled={scanning}>
-            <RefreshCw
-              size={14}
-              className={scanning ? "state-spinning" : undefined}
-              aria-hidden="true"
-            />
-            {scanning ? "扫描中…" : "重新扫描"}
-          </button>
-        </div>
-        {scanError && (
-          <div className="project-scan-error" role="alert">
-            <CircleAlert size={16} aria-hidden="true" />
-            <span>
-              扫描失败：{scanError}
-              {discovered !== null && "。下方保留上次扫描结果。"} 可重试，或手动选择项目目录。
-            </span>
-          </div>
-        )}
-        {discovered !== null && discovered.length > 0 && (
-          <div className="project-search">
-            <Search size={16} aria-hidden="true" />
-            <input
-              type="search"
-              aria-label="搜索项目名称或路径"
-              placeholder="搜索项目名称或路径…"
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setPage(0);
-              }}
-            />
-          </div>
-        )}
-        {scanning && discovered === null ? (
-          <StateBlock
-            icon={LoaderCircle}
-            spinning
-            title="正在发现项目"
-            detail="查找常用目录中的 Git、Node.js 和 mise 项目。"
-            tall
-          />
-        ) : discovered?.length === 0 ? (
-          <StateBlock
-            icon={FolderOpen}
-            title="还没有发现项目"
-            detail="可以在下方手动输入路径，或选择项目所在的文件夹。"
-            tall
-            action={
-              <button className="btn" onClick={handlePickDir} disabled={busy}>
-                选择项目目录
-                <ArrowRight size={14} aria-hidden="true" />
-              </button>
-            }
-          />
-        ) : discovered !== null && filtered.length === 0 ? (
-          <StateBlock
-            icon={Search}
-            title="没有匹配的项目"
-            detail="试试其他名称或路径关键词。"
-            tall
-            action={
-              <button
-                className="btn"
-                onClick={() => {
-                  setSearch("");
-                  setPage(0);
-                }}
-              >
-                清除搜索
-              </button>
-            }
-          />
-        ) : (
-          <ul className="project-list" aria-label="发现的项目列表" aria-busy={scanning}>
-            {visibleProjects.map((project) => {
-              const active =
-                target === project.path ||
-                target === `${project.path.replace(/[\\/]$/, "")}/mise.toml`;
-              return (
-                <li
-                  key={project.path}
-                  className={`project-row${active ? " project-row-active" : ""}`}
-                >
-                  <span className="project-folder-icon">
-                    <FolderOpen size={19} aria-hidden="true" />
-                  </span>
-                  <div className="project-row-info">
-                    <div className="project-row-title">
-                      <strong>{project.name}</strong>
-                      <span
-                        className={`project-badge${project.hasMiseToml ? " project-badge-configured" : ""}`}
-                      >
-                        {project.hasMiseToml ? "有 mise 配置" : "尚无 mise 配置"}
-                      </span>
-                      {active && <span className="project-current">当前项目</span>}
-                    </div>
-                    <p className="project-path" title={project.path}>
-                      {project.path}
-                    </p>
-                    {project.tools.length > 0 && (
-                      <p className="project-missing">
-                        推断工具：{project.tools.join("、")} · 版本与生效待核对
-                      </p>
-                    )}
-                  </div>
-                  <button
-                    className="btn project-load-button"
-                    aria-label={`载入 ${project.name}`}
-                    onClick={() => void loadProjectAt(project.path)}
-                    disabled={busy}
-                  >
-                    {loadingPath === project.path ? "载入中…" : active ? "重新载入" : "载入"}
-                    <ChevronRight size={14} aria-hidden="true" />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {filtered.length > 0 && (
-          <div className="project-list-footer">
-            <span aria-live="polite">
-              显示 {currentPage * PAGE_SIZE + 1}–
-              {Math.min((currentPage + 1) * PAGE_SIZE, filtered.length)} / {filtered.length} 个项目
-              {search.trim() && ` · 共 ${discovered?.length} 个`}
-            </span>
-            {pageCount > 1 && (
-              <nav className="project-pagination" aria-label="项目列表分页">
-                <button
-                  className="project-icon-button"
-                  aria-label="上一页项目"
-                  disabled={currentPage === 0}
-                  onClick={() => setPage(currentPage - 1)}
-                >
-                  <ChevronLeft size={16} />
-                </button>
-                <span>
-                  {currentPage + 1} / {pageCount}
-                </span>
-                <button
-                  className="project-icon-button"
-                  aria-label="下一页项目"
-                  disabled={currentPage === pageCount - 1}
-                  onClick={() => setPage(currentPage + 1)}
-                >
-                  <ChevronRight size={16} />
-                </button>
-              </nav>
-            )}
-          </div>
-        )}
-      </section>
-
-      <section
-        className="panel project-panel project-editor-section"
-        aria-labelledby="project-editor-title"
-        tabIndex={-1}
-        ref={editorSection}
-      >
-        <div className="project-section-head">
-          <div className="project-section-heading">
-            <span className="project-section-icon">
-              <FileCode2 size={19} aria-hidden="true" />
-            </span>
-            <div>
-              <h2 id="project-editor-title">项目工作区</h2>
-              <p>读取配置后编辑，保存到当前项目。</p>
-            </div>
-          </div>
-          <span className={`project-badge${target ? " project-badge-configured" : ""}`}>
-            {busy
-              ? "操作进行中"
-              : !target
-                ? "待读取项目"
-                : environmentChanged
-                  ? "项目待重新读取"
-                  : dirty
-                    ? "有未保存修改"
-                    : "已载入"}
-          </span>
-        </div>
-        <form
-          className="project-path-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            handleLoad();
-          }}
-        >
-          <label htmlFor="project-path-input">项目目录或配置文件</label>
-          <div className="project-path-controls">
-            <input
-              id="project-path-input"
-              className="input"
-              placeholder="例如 /Users/you/my-project 或 mise.toml 路径"
-              value={path}
-              disabled={busy}
-              onChange={(event) => {
-                setPath(event.target.value);
-                setNotice(null);
-              }}
-              aria-describedby="project-target-hint"
-              spellCheck={false}
-              autoComplete="off"
-            />
-            <button type="button" className="btn" onClick={handlePickDir} disabled={busy}>
-              <FolderOpen size={15} aria-hidden="true" />
-              {operation === "picking" ? "选择中…" : "选择文件夹"}
-            </button>
-            <button type="submit" className="btn primary" disabled={busy || !path.trim()}>
-              {operation === "loading" ? (
-                <LoaderCircle size={15} className="state-spinning" aria-hidden="true" />
-              ) : (
-                <ArrowDownToLine size={15} aria-hidden="true" />
-              )}
-              {operation === "loading" ? "读取中…" : "读取配置"}
-            </button>
-          </div>
-          <p className="project-target-hint" id="project-target-hint">
-            {target ? (
-              <>
-                保存目标：<code>{target}</code>
-              </>
-            ) : loaded ? (
-              "路径尚未载入。下方保留当前草稿，读取成功后才能保存到项目。"
-            ) : (
-              "已有配置会载入编辑器；没有 mise.toml 的项目可在读取后创建配置。"
-            )}
-          </p>
-        </form>
-        {loaded ? (
+      <PageHeader
+        title="项目配置"
+        actions={
           <>
-            <div className="project-editor-heading">
+            <Button
+              variant={directory ? "outline" : "default"}
+              onClick={handlePickDir}
+              disabled={busy}
+            >
+              <FolderOpen size={16} aria-hidden="true" />
+              {operation === "picking" ? "选择中…" : "选择文件夹"}
+            </Button>
+            {directory && openAi && (
+              <Button variant="outline" disabled={busy} onClick={() => openAi(directory)}>
+                <Blocks size={15} aria-hidden="true" /> 项目 AI 配置
+              </Button>
+            )}
+            {canLaunch && (
+              <ProjectLaunch
+                key={session}
+                directory={directory}
+                dirty={hasEdits}
+                busy={busy}
+                open={launchOpen && active}
+                onOpenChange={setLaunchOpen}
+              />
+            )}
+          </>
+        }
+      />
+      <form
+        className="project-path-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          handleLoad();
+        }}
+      >
+        <label className="sr-only" htmlFor="project-path-input">
+          项目目录或配置文件
+        </label>
+        <div className="project-path-field">
+          <Folder size={16} aria-hidden="true" />
+          <Input
+            id="project-path-input"
+            placeholder="输入项目目录或 mise.toml 文件路径"
+            value={path}
+            disabled={busy}
+            onChange={(event) => {
+              setPath(event.target.value);
+              setNotice(null);
+            }}
+            spellCheck={false}
+            autoComplete="off"
+          />
+        </div>
+        <Button variant="outline" type="submit" disabled={busy || !path.trim()}>
+          {operation === "loading" ? "读取中…" : target ? "重新读取" : "读取配置"}
+          <ArrowRight size={14} aria-hidden="true" />
+        </Button>
+      </form>
+      {(notice || error) && (
+        <div ref={feedback}>
+          {error && (
+            <Notice tone="error" onDismiss={() => setError(null)}>
+              {error}
+            </Notice>
+          )}
+          {notice && (
+            <Notice tone="success" onDismiss={() => setNotice(null)}>
+              {notice}
+            </Notice>
+          )}
+        </div>
+      )}
+
+      {directory && (
+        <ProjectReadiness
+          key={session + "-" + environmentRefresh + "-" + environmentChanged}
+          directory={directory}
+          active={active}
+          dirty={hasEdits}
+          busy={busy}
+          onCheck={(tool) => (checking === tool ? focusChecks() : setChecking(tool))}
+          onPreferredTool={setDeclaredTool}
+          onLaunch={canLaunch && active && !busy ? () => setLaunchOpen(true) : undefined}
+          navigate={onNavigate}
+          openAi={openAi}
+        />
+      )}
+      <div className={loaded ? "project-board editing" : "project-board"}>
+        <Panel
+          variant="flush"
+          spacing="none"
+          className="project-picker"
+          aria-labelledby="project-discovery-title"
+        >
+          <div className="project-section-head">
+            <h2 id="project-discovery-title">
+              发现的项目
+              {discovered !== null && <Badge variant="muted">{discovered.length}</Badge>}
+            </h2>
+            <div className="project-picker-tools">
+              {!!discovered?.length && (
+                <div className="project-search">
+                  <Search size={15} aria-hidden="true" />
+                  <Input
+                    type="search"
+                    aria-label="搜索项目名称或路径"
+                    placeholder="搜索名称或路径"
+                    value={search}
+                    onChange={(event) => {
+                      setSearch(event.target.value);
+                      setPage(0);
+                    }}
+                  />
+                </div>
+              )}
+              <Button
+                size={discovered?.length ? "icon-sm" : "sm"}
+                variant="ghost"
+                aria-label={scanning ? "扫描中…" : "重新扫描"}
+                title="重新扫描"
+                onClick={() => void rescan()}
+                disabled={scanning}
+              >
+                <RefreshCw
+                  size={15}
+                  className={scanning ? "state-spinning" : undefined}
+                  aria-hidden
+                />
+                {!discovered?.length && (scanning ? "扫描中…" : "重新扫描")}
+              </Button>
+            </div>
+          </div>
+          {scanError && (
+            <div className="project-scan-error" role="alert">
+              <CircleAlert size={16} aria-hidden="true" />
               <span>
-                <FileCode2 size={14} aria-hidden="true" /> mise.toml
+                扫描失败：{scanError}。
+                {discovered !== null ? "已保留上次结果。" : "请重新扫描或手动选择文件夹。"}
               </span>
-              <span>
-                {!target
-                  ? "草稿 · 待读取项目"
-                  : original === null
-                    ? "新建配置"
-                    : dirty
-                      ? "未保存"
-                      : environmentChanged
-                        ? "项目可能已变化，请重新读取"
-                        : "与载入内容一致"}
+            </div>
+          )}
+          {scanning && discovered === null ? (
+            <StateBlock icon={LoaderCircle} spinning title="正在扫描常用开发目录" tall />
+          ) : discovered?.length === 0 ? (
+            <StateBlock
+              icon={FolderOpen}
+              title="还没有发现项目"
+              detail="选择项目文件夹，或在上方输入路径。没有 mise.toml 的项目也可以创建配置。"
+              action={
+                <Button variant="secondary" onClick={handlePickDir} disabled={busy}>
+                  选择项目目录
+                  <ArrowRight size={14} aria-hidden="true" />
+                </Button>
+              }
+              tall
+            />
+          ) : discovered !== null && filtered.length === 0 ? (
+            <StateBlock
+              icon={Search}
+              title="没有匹配的项目"
+              detail="请检查名称或路径。"
+              action={
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setSearch("");
+                    setPage(0);
+                  }}
+                >
+                  清除搜索
+                </Button>
+              }
+              tall
+            />
+          ) : (
+            discovered !== null && (
+              <ul className="project-list" aria-label="发现的项目列表" aria-busy={scanning}>
+                {visibleProjects.map((project) => {
+                  const current =
+                    target?.replace(/[\\/]\.?mise\.toml$/, "").replace(/\\/g, "/") ===
+                    project.path.replace(/\\/g, "/").replace(/\/$/, "");
+                  const state = current ? "当前项目" : project.hasMiseToml ? "已有配置" : "未配置";
+                  return (
+                    <li key={project.path} className="project-entry">
+                      <button
+                        type="button"
+                        className="project-row"
+                        aria-label={`载入 ${project.name}`}
+                        aria-current={current ? "true" : undefined}
+                        onClick={() => loadProjectAt(project.path)}
+                        disabled={busy}
+                        title={`${project.path} · ${state}${project.tools.length ? " · 推断工具 " + project.tools.join(" / ") : ""}`}
+                      >
+                        {loadingPath === project.path ? (
+                          <LoaderCircle size={18} className="state-spinning" aria-hidden="true" />
+                        ) : current ? (
+                          <FolderOpen size={18} aria-hidden="true" />
+                        ) : (
+                          <Folder size={18} aria-hidden="true" />
+                        )}
+                        <span className="project-row-info">
+                          <strong>{project.name}</strong>
+                          <span className="project-path">{project.path}</span>
+                        </span>
+                        <span
+                          className="project-tools"
+                          title={
+                            project.tools.length
+                              ? "仅按项目文件推断，版本与实际生效情况需核对"
+                              : undefined
+                          }
+                        >
+                          {project.tools.length > 0 && <>推断 · {project.tools.join(" / ")}</>}
+                        </span>
+                        <span className="project-row-state">{state}</span>
+                        {current ? (
+                          <Check size={16} aria-hidden="true" />
+                        ) : (
+                          <ChevronRight size={16} aria-hidden="true" />
+                        )}
+                      </button>
+                      {!loaded && openAi && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="project-open-ai"
+                          disabled={busy}
+                          aria-label={`配置 ${project.name} 的 AI 工具`}
+                          onClick={() => openAi(project.path)}
+                        >
+                          <Blocks size={15} /> AI 配置
+                        </Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )
+          )}
+          {filtered.length > 0 && (
+            <div className="project-list-footer">
+              <span aria-live="polite">
+                {currentPage * PAGE_SIZE + 1}–
+                {Math.min((currentPage + 1) * PAGE_SIZE, filtered.length)} / {filtered.length}{" "}
+                个项目
               </span>
+              {pageCount > 1 && (
+                <nav className="project-pagination" aria-label="项目列表分页">
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="上一页项目"
+                    disabled={currentPage === 0}
+                    onClick={() => setPage(currentPage - 1)}
+                  >
+                    <ChevronLeft size={16} />
+                  </Button>
+                  <span>
+                    {currentPage + 1} / {pageCount}
+                  </span>
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="下一页项目"
+                    disabled={currentPage === pageCount - 1}
+                    onClick={() => setPage(currentPage + 1)}
+                  >
+                    <ChevronRight size={16} />
+                  </Button>
+                </nav>
+              )}
+            </div>
+          )}
+        </Panel>
+        {loaded && (
+          <Panel
+            variant="flush"
+            spacing="none"
+            className="project-editor-section"
+            aria-labelledby="project-editor-title"
+            tabIndex={-1}
+            ref={editorSection}
+          >
+            <div className="project-section-head">
+              <h2 id="project-editor-title">
+                <FileCode2 size={16} aria-hidden="true" />
+                {filename}
+                <small className="project-line-count">{content.split("\n").length} 行</small>
+              </h2>
+              <span
+                className={dirty || environmentChanged || !target ? "project-dirty" : undefined}
+              >
+                {status}
+              </span>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                disabled={busy}
+                title="关闭项目"
+                aria-label="关闭项目"
+                onClick={() => (hasEdits ? setPending({ type: "close" }) : closeProject())}
+              >
+                <X size={15} />
+              </Button>
             </div>
             <div
               className="project-editor"
@@ -559,112 +707,249 @@ export default function ProjectsView({ onNavigate, active = true }: Props) {
             >
               <Suspense fallback={<StateBlock size="sm">编辑器加载中…</StateBlock>}>
                 <TomlEditor
+                  key={session}
                   value={content}
                   onChange={(value) => {
-                    if (!operationRef.current) setContent(value);
+                    if (!operationRef.current) {
+                      setContent(value);
+                      setNotice(null);
+                    }
+                  }}
+                  onSave={() => {
+                    if (canSave) handleSave();
                   }}
                 />
               </Suspense>
             </div>
             <div className="project-editor-actions">
-              <div className="project-secondary-actions">
-                <button className="btn" onClick={openBindDialog} disabled={busy}>
-                  整机环境绑定
-                </button>
-                <button className="btn" onClick={handleLoad} disabled={busy || !path.trim()}>
-                  重新读取
-                </button>
-                <button className="btn" onClick={saveUserPreset} disabled={busy}>
-                  保存为用户预设
-                </button>
-                <button className="btn" onClick={exportCurrentConfig} disabled={busy}>
-                  导出为预设
-                </button>
-              </div>
+              {target && (
+                <p className="project-target-hint">
+                  保存到 <code>{target}</code>
+                </p>
+              )}
+              {enabled.development && (
+                <div className="project-secondary-actions">
+                  <Button variant="ghost" size="sm" onClick={openBindDialog} disabled={busy}>
+                    <Link2 size={14} aria-hidden="true" />
+                    整机环境绑定
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => openPresetName("save")}
+                    disabled={busy}
+                  >
+                    <BookmarkPlus size={14} aria-hidden="true" />
+                    保存为用户预设
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => openPresetName("export")}
+                    disabled={busy}
+                  >
+                    <Download size={14} aria-hidden="true" />
+                    导出为预设
+                  </Button>
+                </div>
+              )}
               <div className="project-primary-actions">
-                <button
-                  className="btn"
+                {enabled.development && target && (
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="project-check-link"
+                    onClick={() =>
+                      checking
+                        ? focusChecks()
+                        : setChecking(declaredTool ?? (prefersPython ? "python" : "node"))
+                    }
+                  >
+                    <ScanLine size={15} />
+                    核对环境
+                  </Button>
+                )}
+                {enabled.development && (
+                  <Button
+                    variant="outline"
+                    onClick={() => setPending({ type: "install" })}
+                    disabled={!canSave}
+                  >
+                    {operation === "installing" ? "正在安装…" : "保存并安装"}
+                  </Button>
+                )}
+                <Button
                   onClick={() => handleSave()}
-                  disabled={busy || !target || environmentChanged}
+                  disabled={!canSave}
+                  aria-keyshortcuts="Control+S Meta+S"
+                  title="在编辑器中按 ⌘S 或 Ctrl+S 保存"
                 >
+                  <Save size={15} aria-hidden="true" />
                   {operation === "saving" ? "保存中…" : "保存配置"}
-                </button>
-                <button
-                  className="btn primary"
-                  onClick={() => handleSave(true)}
-                  disabled={busy || !target || environmentChanged}
-                >
-                  {operation === "installing" ? "正在安装…" : "保存并一键安装"}
-                </button>
+                </Button>
               </div>
             </div>
-            {target && (
-              <Suspense fallback={<p role="status">正在加载项目环境核对…</p>}>
-                <ProjectEnvironmentPanel
-                  path={target}
-                  active={active}
-                  dirty={dirty || environmentChanged}
-                  busy={busy}
-                  refreshKey={environmentRefresh}
-                  onChanged={() => {
-                    setEnvironmentChanged(true);
-                    setNotice("项目环境操作已结束；配置可能变化，请重新读取编辑器后继续保存。");
-                  }}
-                />
-              </Suspense>
-            )}
-          </>
-        ) : (
-          <StateBlock
-            className="project-editor-empty"
-            icon={FileCode2}
-            title="从一个项目开始"
-            detail={
-              <>
-                载入上方发现的项目，或选择文件夹，
-                <br />
-                在这里查看和编辑它的运行时版本配置。
-              </>
-            }
-          />
+          </Panel>
         )}
-      </section>
+      </div>
 
-      <details className="project-presets">
-        <summary>
-          <span className="project-section-icon">
-            <Layers size={19} aria-hidden="true" />
-          </span>
-          <span>
-            <strong>从预设配置项目</strong>
-            <span>读取项目后，应用技术栈预设，或导入分享的配置。</span>
-          </span>
-          <ChevronRight className="project-details-chevron" size={17} aria-hidden="true" />
-        </summary>
-        <div className="project-scope-note">
-          预设将应用到当前项目。
-          {onNavigate ? (
-            <button className="link-btn" onClick={() => onNavigate("tools")}>
-              前往环境页管理整机环境 <ArrowRight size={13} aria-hidden="true" />
-            </button>
-          ) : (
-            "整机安装和全局环境变量请在「环境」页管理。"
+      {enabled.development && (
+        <details className="project-presets">
+          <summary>
+            <Layers size={17} aria-hidden="true" />
+            <strong>项目预设</strong>
+            <span>{target ? "选择预设载入编辑器" : "读取项目后可应用预设"}</span>
+            <ChevronRight className="project-details-chevron" size={16} aria-hidden="true" />
+          </summary>
+          <fieldset className="project-preset-content" disabled={busy} aria-label="项目环境预设">
+            <PresetLibrary
+              presets={presets}
+              useHint="载入到当前项目"
+              useDisabled={busy || !target}
+              useDisabledHint={busy ? "请等待当前操作完成" : "请先读取项目，再应用预设"}
+              onUse={applyChoice}
+              onExport={(choice) => void handleExportPreset(choice)}
+              onImported={applyImported}
+              onError={setError}
+            />
+          </fieldset>
+          {onNavigate && (
+            <Button variant="link" size="sm" onClick={() => onNavigate("preset")}>
+              管理整机预设 <ArrowRight size={14} aria-hidden="true" />
+            </Button>
+          )}
+        </details>
+      )}
+
+      {enabled.development && target && (
+        <div ref={checksSection} tabIndex={-1} className="project-checks" hidden={!checking}>
+          {checking && (
+            <Suspense fallback={<p role="status">正在加载项目环境核对…</p>}>
+              <ProjectEnvironmentPanel
+                key={session}
+                preferredTool={checking}
+                onSelectTool={setChecking}
+                path={target}
+                active={active}
+                dirty={hasEdits}
+                needsReload={environmentChanged}
+                busy={busy}
+                refreshKey={environmentRefresh}
+                onChanged={() => {
+                  setEnvironmentChanged(true);
+                  setNotice("项目环境操作已结束，重新读取配置后才能保存。");
+                }}
+              />
+            </Suspense>
           )}
         </div>
-        <fieldset className="project-preset-content" disabled={busy}>
-          <legend className="sr-only">项目环境预设</legend>
-          <PresetLibrary
-            presets={presets}
-            useHint="载入到当前项目"
-            useDisabled={busy || !target}
-            useDisabledHint={busy ? "请等待当前操作完成" : "请先读取项目，再应用预设"}
-            onUse={applyChoice}
-            onExport={(choice) => void handleExportPreset(choice)}
-            onImported={applyImported}
-            onError={setError}
-          />
-        </fieldset>
-      </details>
+      )}
+
+      <Dialog
+        open={pending !== null}
+        onOpenChange={(open) => {
+          if (!open) setPending(null);
+        }}
+      >
+        <DialogContent>
+          <div className="dialog-head">
+            <DialogTitle>
+              {pending?.type === "install"
+                ? "保存并安装项目工具"
+                : pending?.type === "replace"
+                  ? "载入预设"
+                  : "有未保存的修改"}
+            </DialogTitle>
+          </div>
+          <div className="dialog-body">
+            <DialogDescription className="project-dialog-description">
+              {pending?.type === "install" ? (
+                <>
+                  将先保存到 <code>{target}</code>，再用 mise
+                  安装项目声明的工具。安装失败时，已保存的配置仍会保留。
+                </>
+              ) : pending?.type === "replace" ? (
+                <>
+                  「{pending.choice.name}
+                  」将替换编辑器中的全部配置，包括环境变量和任务。保存前不会写入项目。
+                </>
+              ) : pending?.type === "load" ? (
+                <>
+                  读取 <code>{pending.path}</code> 后，当前草稿中的修改将丢失。
+                </>
+              ) : pending?.type === "close" ? (
+                "关闭项目后将丢失当前草稿中的修改。"
+              ) : null}
+            </DialogDescription>
+          </div>
+          <div className="dialog-foot">
+            <Button variant="outline" onClick={() => setPending(null)}>
+              取消
+            </Button>
+            <Button onClick={confirmAction}>
+              {pending?.type === "install"
+                ? "确认保存并安装"
+                : pending?.type === "replace"
+                  ? "替换草稿"
+                  : pending?.type === "close"
+                    ? "放弃修改并关闭"
+                    : "放弃修改并读取"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={presetMode !== null}
+        onOpenChange={(open) => {
+          if (!open) setPresetMode(null);
+        }}
+      >
+        <DialogContent>
+          <div className="dialog-head">
+            <DialogTitle>{presetMode === "save" ? "保存为用户预设" : "导出为预设"}</DialogTitle>
+          </div>
+          <form
+            className="project-naming-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveNamedPreset();
+            }}
+          >
+            <div className="dialog-body">
+              <DialogDescription className="project-dialog-description">
+                {presetMode === "save"
+                  ? "完整草稿将保存在本机预设库，请检查配置中是否包含敏感信息。"
+                  : "导出当前配置中的工具和版本，选择保存位置后写入文件。"}
+              </DialogDescription>
+              <label className="field-label" htmlFor="project-preset-name">
+                预设名称
+              </label>
+              <Input
+                id="project-preset-name"
+                value={presetName}
+                onChange={(event) => setPresetName(event.target.value)}
+                required
+              />
+              {existingPreset && presetMode === "save" && (
+                <p className="project-dirty">已有同名预设，保存将替换原内容。</p>
+              )}
+            </div>
+            <div className="dialog-foot">
+              <Button variant="outline" type="button" onClick={() => setPresetMode(null)}>
+                取消
+              </Button>
+              <Button type="submit" disabled={!presetName.trim()}>
+                {presetMode === "export"
+                  ? "选择保存位置"
+                  : existingPreset
+                    ? "覆盖预设"
+                    : "保存预设"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={bindOpen}
@@ -678,20 +963,20 @@ export default function ProjectsView({ onNavigate, active = true }: Props) {
           </div>
           <div className="dialog-body">
             <DialogDescription className="project-bind-description">
-              将 brew / scoop 维护的稳定 bin 路径写入 <code>[env] _.path</code>
-              。保存只记录选择，实际解析需在项目环境核对中验证。
+              将 Homebrew 或 Scoop 维护的稳定路径写入草稿的 <code>[env] _.path</code>
+              。保存后请核对实际解析结果。
             </DialogDescription>
             {bindError && (
               <div className="project-scan-error" role="alert">
                 <CircleAlert size={16} aria-hidden="true" />
                 <span>{bindError}</span>
-                <button
-                  className="btn"
+                <Button
+                  variant="secondary"
                   onClick={() => void loadBindSources()}
                   disabled={busy || bindLoading}
                 >
                   重新检测
-                </button>
+                </Button>
               </div>
             )}
             {bindLoading ? (
@@ -709,13 +994,14 @@ export default function ProjectsView({ onNavigate, active = true }: Props) {
                       <span className="adopt-info">
                         {source.manager} · {source.tool} · {source.version}
                       </span>
-                      <button
-                        className="btn xs primary"
+                      <Button
+                        variant="default"
+                        size="xs"
                         disabled={busy}
                         onClick={() => bindSource(source)}
                       >
                         {bindBusy === `${source.manager}::${source.tool}` ? "绑定中…" : "写入配置"}
-                      </button>
+                      </Button>
                     </div>
                   ))}
                 </div>
@@ -723,13 +1009,13 @@ export default function ProjectsView({ onNavigate, active = true }: Props) {
             )}
           </div>
           <div className="dialog-foot">
-            <button
-              className="btn-ghost"
+            <Button
+              variant="outline"
               onClick={() => setBindOpen(false)}
               disabled={operation === "binding"}
             >
               关闭
-            </button>
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

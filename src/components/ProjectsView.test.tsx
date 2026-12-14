@@ -5,6 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   discoverProjects,
+  installAllProject,
   readProjectConfig,
   writeProjectConfig,
   type DiscoveredProject,
@@ -23,10 +24,21 @@ vi.mock("../api", () => ({
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
+vi.mock("./ProjectReadiness", () => ({ default: () => <p>项目体检</p> }));
 vi.mock("./PresetLibrary", () => ({ default: () => <div>预设库</div> }));
 vi.mock("./ProjectEnvironmentPanel", () => ({
-  default: ({ onChanged }: { onChanged: () => void }) => (
-    <button onClick={onChanged}>完成项目环境操作</button>
+  default: ({
+    onChanged,
+    dirty,
+    preferredTool,
+  }: {
+    onChanged: () => void;
+    dirty: boolean;
+    preferredTool: string;
+  }) => (
+    <button onClick={onChanged} data-dirty={dirty} data-tool={preferredTool}>
+      完成项目环境操作
+    </button>
   ),
 }));
 vi.mock("./TomlEditor", () => ({
@@ -61,6 +73,32 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("项目发现与编辑流程", () => {
+  it("Python 项目无需先保存空文件即可核对和预览，编辑后保护草稿", async () => {
+    vi.mocked(discoverProjects).mockResolvedValueOnce([
+      { ...projects[0], hasMiseToml: false, tools: ["python"] },
+    ]);
+    vi.mocked(readProjectConfig).mockResolvedValueOnce({
+      path: "/work/project-1/mise.toml",
+      content: "",
+      original: null,
+    });
+    render(<ProjectsView />);
+    fireEvent.click(await screen.findByRole("button", { name: "载入 project-1" }));
+    await screen.findByText("项目体检");
+    expect(screen.queryByRole("button", { name: "完成项目环境操作" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "核对环境" }));
+    const preview = await screen.findByRole("button", { name: "完成项目环境操作" });
+    expect(preview.dataset.tool).toBe("python");
+    expect(preview.dataset.dirty).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "核对环境" }));
+    expect(document.activeElement?.contains(preview)).toBe(true);
+    fireEvent.change(await screen.findByRole("textbox", { name: "配置内容" }), {
+      target: { value: "[tools]" },
+    });
+    expect(preview.dataset.dirty).toBe("true");
+    expect(writeProjectConfig).not.toHaveBeenCalled();
+  });
+
   it("扫描失败可以重试，项目选择器失败也明确反馈", async () => {
     const user = userEvent.setup();
     vi.mocked(discoverProjects).mockRejectedValueOnce("无法扫描目录");
@@ -120,6 +158,50 @@ describe("项目发现与编辑流程", () => {
     expect(screen.getByText("与载入内容一致")).toBeTruthy();
   });
 
+  it("取消项目切换时保留草稿、保存目标和编辑会话", async () => {
+    const user = userEvent.setup();
+    render(<ProjectsView />);
+    await user.click(await screen.findByRole("button", { name: "载入 project-1" }));
+    const editor = await screen.findByRole("textbox", { name: "配置内容" });
+    fireEvent.change(editor, { target: { value: "修改" } });
+    await user.click(screen.getByRole("button", { name: "载入 project-2" }));
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(readProjectConfig).toHaveBeenCalledOnce();
+    expect((editor as HTMLTextAreaElement).value).toBe("修改");
+    await user.click(screen.getByRole("button", { name: "保存配置" }));
+    expect(writeProjectConfig).toHaveBeenCalledWith(
+      "/work/project-1/mise.toml",
+      "修改",
+      '[tools]\nnode = "22"',
+    );
+  });
+
+  it("关闭项目前确认放弃草稿，并恢复完整项目列表", async () => {
+    const user = userEvent.setup();
+    render(<ProjectsView />);
+    await user.click(await screen.findByRole("button", { name: "载入 project-1" }));
+    const editor = await screen.findByRole("textbox", { name: "配置内容" });
+    fireEvent.change(editor, { target: { value: "修改" } });
+    await user.click(screen.getByRole("button", { name: "关闭项目" }));
+    await user.click(screen.getByRole("button", { name: "放弃修改并关闭" }));
+    expect(screen.queryByRole("textbox", { name: "配置内容" })).toBeNull();
+    expect(screen.getByLabelText("项目目录或配置文件")).toHaveProperty("value", "");
+    expect(screen.getByRole("button", { name: "载入 project-2" })).toBeTruthy();
+    expect(writeProjectConfig).not.toHaveBeenCalled();
+  });
+
+  it("安装前明确显示配置路径，确认前不写入或安装", async () => {
+    const user = userEvent.setup();
+    render(<ProjectsView />);
+    await user.click(await screen.findByRole("button", { name: "载入 project-1" }));
+    await user.click(await screen.findByRole("button", { name: "保存并安装" }));
+    expect(screen.getByRole("dialog").textContent).toContain("/work/project-1/mise.toml");
+    expect(installAllProject).not.toHaveBeenCalled();
+    expect(writeProjectConfig).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "确认保存并安装" }));
+    expect(installAllProject).toHaveBeenCalledOnce();
+  });
+
   it("读取另一个项目失败时保留草稿，撤销旧保存目标", async () => {
     const user = userEvent.setup();
     render(<ProjectsView />);
@@ -128,6 +210,7 @@ describe("项目发现与编辑流程", () => {
     fireEvent.change(editor, { target: { value: "需要保留的草稿" } });
     vi.mocked(readProjectConfig).mockRejectedValueOnce("读取被拒绝");
     await user.click(screen.getByRole("button", { name: "载入 project-2" }));
+    await user.click(screen.getByRole("button", { name: "放弃修改并读取" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("读取被拒绝"));
     expect((editor as HTMLTextAreaElement).value).toBe("需要保留的草稿");
     expect((screen.getByRole("button", { name: "保存配置" }) as HTMLButtonElement).disabled).toBe(
@@ -142,6 +225,7 @@ describe("项目发现与编辑流程", () => {
     await user.click(await screen.findByRole("button", { name: "载入 project-1" }));
     const editor = await screen.findByRole("textbox", { name: "配置内容" });
     fireEvent.change(editor, { target: { value: "保留草稿" } });
+    await user.click(screen.getByRole("button", { name: "核对环境" }));
     await user.click(await screen.findByRole("button", { name: "完成项目环境操作" }));
     expect((editor as HTMLTextAreaElement).value).toBe("保留草稿");
     expect((screen.getByRole("button", { name: "保存配置" }) as HTMLButtonElement).disabled).toBe(
@@ -149,9 +233,48 @@ describe("项目发现与编辑流程", () => {
     );
     expect(writeProjectConfig).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "重新读取" }));
-    await waitFor(() => expect((editor as HTMLTextAreaElement).value).toContain('node = "22"'));
+    await user.click(screen.getByRole("button", { name: "放弃修改并读取" }));
+    const reloaded = await screen.findByRole("textbox", { name: "配置内容" });
+    expect(reloaded).not.toBe(editor); // 新会话必须清空旧编辑器的撤销历史。
+    expect((reloaded as HTMLTextAreaElement).value).toContain('node = "22"');
     expect((screen.getByRole("button", { name: "保存配置" }) as HTMLButtonElement).disabled).toBe(
       false,
     );
   });
+});
+
+it("从列表直接打开 AI 不读取项目配置，返回同项目时保留草稿，切换目录须先确认", async () => {
+  const openAi = vi.fn();
+  const onOpened = vi.fn();
+  const path = projects[0].path;
+  const page = render(<ProjectsView openAi={openAi} onOpened={onOpened} />);
+  fireEvent.click(await screen.findByRole("button", { name: "配置 project-1 的 AI 工具" }));
+  expect(openAi).toHaveBeenCalledWith(path);
+  expect(readProjectConfig).not.toHaveBeenCalled();
+  expect(onOpened).not.toHaveBeenCalled();
+  page.rerender(<ProjectsView onOpened={onOpened} openRequest={{ path }} />);
+  const editor = await screen.findByLabelText("配置内容");
+  expect(onOpened).toHaveBeenCalledWith(path);
+  fireEvent.change(editor, { target: { value: "尚未保存" } });
+  page.rerender(<ProjectsView onOpened={onOpened} openRequest={{ path }} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const next = { path: projects[1].path };
+  page.rerender(<ProjectsView onOpened={onOpened} openRequest={next} />);
+  fireEvent.click(await screen.findByRole("button", { name: "取消" }));
+  page.rerender(<ProjectsView active={false} onOpened={onOpened} openRequest={next} />);
+  page.rerender(<ProjectsView active onOpened={onOpened} openRequest={next} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(editor).toHaveProperty("value", "尚未保存");
+  expect(readProjectConfig).toHaveBeenCalledOnce();
+  expect(writeProjectConfig).not.toHaveBeenCalled();
+  expect(onOpened).not.toHaveBeenCalledWith(next.path);
+});
+
+it("最近项目已移动时显示读取错误，不更新最近项目或写入文件", async () => {
+  const onOpened = vi.fn();
+  vi.mocked(readProjectConfig).mockRejectedValueOnce(new Error("目录不存在"));
+  render(<ProjectsView onOpened={onOpened} openRequest={{ path: "/missing" }} />);
+  expect((await screen.findByRole("alert")).textContent).toContain("目录不存在");
+  expect(onOpened).not.toHaveBeenCalled();
+  expect(writeProjectConfig).not.toHaveBeenCalled();
 });

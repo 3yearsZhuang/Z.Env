@@ -542,6 +542,14 @@ fn load(directory: &Path, reader: &mut Reader) -> Loaded {
     loaded
 }
 
+pub(super) fn local_declarations(
+    directory: &Path,
+    reader: &mut Reader,
+) -> (RequirementState, Vec<Declaration>) {
+    let loaded = load(directory, reader);
+    (loaded.state(), loaded.declarations)
+}
+
 fn resolve_directory(path: &str) -> Result<PathBuf, &'static str> {
     let raw = Path::new(path);
     if !raw.is_absolute() {
@@ -640,13 +648,13 @@ pub fn inspect_python(
     let loaded = load(&directory, &mut reader);
     let state = loaded.state();
     let combined = loaded.combined();
-    let inventory_complete = snapshot.providers.iter().all(|provider| {
-        provider.coverage.tool_ids.contains(&ToolId::from("python"))
-            && !provider.stale
-            && provider.error.is_none()
-            && provider.coverage.complete
-            && !provider.coverage.truncated
-    });
+    if !reader.unchanged() {
+        return Err("Python 项目声明在读取期间变化，请重新核对");
+    }
+    let inventory_complete = !snapshot.providers.is_empty()
+        && snapshot.providers.iter().all(|provider| {
+            crate::inventory::has_complete_coverage(provider, &ToolId::from("python"))
+        });
     let selection = selection(&loaded);
     let mut issues = loaded.issues.clone();
     if !inventory_complete {
@@ -1032,5 +1040,112 @@ mod tests {
             }
         )
         .is_err());
+    }
+
+    #[test]
+    fn incomplete_or_failed_python_providers_cannot_prove_absence() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut scan = snapshot(vec![], true);
+        scan.providers[0].status = ProviderStatus::Error;
+        assert!(
+            !inspect_python(&scan, &request(directory.path()))
+                .unwrap()
+                .inventory_complete
+        );
+        scan.providers.clear();
+        assert!(
+            !inspect_python(&scan, &request(directory.path()))
+                .unwrap()
+                .inventory_complete
+        );
+        scan.request_id = "other".into();
+        assert!(crate::project_environment::inspect_python_project(
+            &scan,
+            &request(directory.path())
+        )
+        .is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn venv_reference_has_to_match_one_fresh_instance_and_never_runs_the_link() {
+        use crate::project_environment::inspect_python_project;
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("project");
+        fs::create_dir(&project).unwrap();
+        let python = root.path().canonicalize().unwrap().join("python3");
+        let marker = root.path().join("unexpected");
+        fs::write(
+            &python,
+            format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&python, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut instance = installation("base", ProviderId::Mise, "3.13.15", Health::Healthy);
+        instance.canonical_executable_path = Some(python.to_string_lossy().into_owned());
+        let mut scan = snapshot(vec![instance], true);
+        let check = |s: &InventorySnapshot| {
+            let report = inspect_python_project(s, &request(&project)).unwrap();
+            let raw = serde_json::to_string(&report).unwrap();
+            assert!(!raw.contains("PRIVATE"));
+            assert!(!marker.exists());
+            serde_json::to_value(&report).unwrap()["virtualEnvironment"].clone()
+        };
+        assert_eq!(check(&scan)["state"], "absent");
+        let venv = project.join(".venv");
+        let bin = venv.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        assert_eq!(check(&scan)["state"], "broken");
+        let cfg = venv.join("pyvenv.cfg");
+        let config = format!(
+            "home = {}\nversion = 3.13.15\nexecutable = {}\ncommand = PRIVATE\n",
+            python.parent().unwrap().display(),
+            python.display()
+        );
+        fs::write(&cfg, &config).unwrap();
+        let link = bin.join("python");
+        symlink(&python, &link).unwrap();
+        write(
+            &project,
+            "pyproject.toml",
+            "[project]\nrequires-python='>=3.12,<3.14'\n",
+        );
+        let answer = check(&scan);
+        assert_eq!(answer["state"], "linked");
+        assert_eq!(answer["requirementMatch"], "satisfied");
+        assert_eq!(answer["providerId"], "mise");
+        write(&project, ".python-version", "3.12\n");
+        assert_eq!(check(&scan)["requirementMatch"], "mismatch");
+        scan.installations[0].stale = true;
+        assert_eq!(check(&scan)["state"], "unknown");
+        scan.installations[0].stale = false;
+        scan.providers[0].coverage.truncated = true;
+        assert_eq!(check(&scan)["state"], "unknown");
+        scan.providers[0].coverage.truncated = false;
+        scan.installations.push(scan.installations[0].clone());
+        assert_eq!(check(&scan)["state"], "unknown");
+        scan.installations.pop();
+        fs::write(&cfg, config.replace("3.13.15", "3.12.3")).unwrap();
+        assert_eq!(check(&scan)["state"], "mismatch");
+        fs::write(&cfg, format!("{config}version = 3.10.1")).unwrap();
+        assert_eq!(check(&scan)["state"], "unknown");
+        fs::write(&cfg, "x".repeat(131_073)).unwrap();
+        assert_eq!(check(&scan)["state"], "unknown");
+        fs::write(&cfg, &config).unwrap();
+        fs::remove_file(&link).unwrap();
+        fs::copy(&python, &link).unwrap();
+        assert_eq!(check(&scan)["state"], "unknown");
+        fs::remove_file(&link).unwrap();
+        symlink(&python, &link).unwrap();
+        fs::remove_file(&python).unwrap();
+        assert_eq!(check(&scan)["state"], "broken");
+        fs::remove_file(&cfg).unwrap();
+        symlink(&marker, &cfg).unwrap();
+        assert_eq!(check(&scan)["state"], "unknown");
+        let external = root.path().join("external");
+        fs::rename(&venv, &external).unwrap();
+        symlink(&external, &venv).unwrap();
+        assert_eq!(check(&scan)["state"], "unknown");
     }
 }

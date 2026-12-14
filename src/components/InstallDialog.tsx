@@ -6,6 +6,8 @@ import {
   listRemoteVersionsOfficial,
   installVersionStreaming,
   managedAdopt,
+  managedList,
+  type ManagedEntry,
   managedUnadopt,
   onInstallProgress,
   operationCancel,
@@ -13,16 +15,20 @@ import {
   ToolInfo,
   ToolSource,
 } from "../api";
-import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
+import { ChevronDown } from "lucide-react";
+import "./InstallDialog.css";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Notice } from "./ui/notice";
 import { StateBlock } from "./ui/state-block";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 
 interface Props {
   tool: ToolInfo;
   /** 该工具被其他工具（nvm/pyenv 等）托管的版本 */
   external?: ToolSource[];
   onClose: () => void;
-  onDone: () => void;
+  onDone: (message: string) => void;
 }
 
 type RemoteSource = "mise" | "asdf" | "github" | "official";
@@ -45,18 +51,6 @@ const SOURCE_FETCH: Record<RemoteSource, (tool: string) => Promise<string[]>> = 
 const SOURCE_ORDER: RemoteSource[] = ["mise", "official", "github", "asdf"];
 
 export default function InstallDialog({ tool, external, onClose, onDone }: Props) {
-  // 已接管标记持久化到 localStorage，跨会话保留
-  const ADOPT_KEY = "zenv:adopted";
-  const loadAdopted = (): string[] => {
-    try {
-      const v = JSON.parse(localStorage.getItem(ADOPT_KEY) || "[]");
-      return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
-    } catch {
-      return [];
-    }
-  };
-
-  // 表单控件与标签关联：此前 <label> 没有 htmlFor，读屏与 getByLabelText 都找不到控件。
   const sourceSelectId = useId();
   const remoteSelectId = useId();
   const manualInputId = useId();
@@ -72,40 +66,47 @@ export default function InstallDialog({ tool, external, onClose, onDone }: Props
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<string>("");
   const [finished, setFinished] = useState(false);
+  const [showAllVersions, setShowAllVersions] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [adopted, setAdopted] = useState<string[]>(loadAdopted);
-  const [toast, setToast] = useState<string | null>(null);
+  const [managed, setManaged] = useState<ManagedEntry[] | null>(null);
+  const [managedError, setManagedError] = useState("");
+  const [revision, setRevision] = useState(0);
   const [showCli, setShowCli] = useState(false);
-  const [confirm, setConfirm] = useState<{
-    msg: string;
-    onOk: () => void;
-  } | null>(null);
+  const [confirm, setConfirm] = useState<{ source: ToolSource; entry?: ManagedEntry } | null>(null);
   const progressRef = useRef<HTMLPreElement>(null);
+  const needsManifest = external?.some((s) => s.path && s.manager !== "system");
 
-  const adoptedKey = (m: string, v: string) => `${tool.name}::${m}::${v}`;
-
-  const saveAdopted = (next: string[]) => {
-    localStorage.setItem(ADOPT_KEY, JSON.stringify(next));
-    setAdopted(next);
-  };
-
-  // 接管失败提示：短暂显示后自动消失
+  // 接管关系由桌面端维护。读取失败时保留安装入口，但不猜测版本的接管状态。
   useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3500);
-    return () => clearTimeout(t);
-  }, [toast]);
+    if (!needsManifest) return;
+    let alive = true;
+    setManagedError("");
+    setManaged(null);
+    managedList().then(
+      (entries) => {
+        if (alive) setManaged(entries);
+      },
+      (e) => {
+        if (alive) setManagedError(errorMessage(e) || "未收到接管记录");
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [needsManifest, tool.name, revision]);
 
   useEffect(() => {
     let alive = true;
     (async () => {
       setLoadingRemote(true);
+      setShowAllVersions(false);
       setError(null);
       // 用户所选源优先，其后按固定顺序自动回退，取首个非空结果
       const ordered = [source, ...SOURCE_ORDER.filter((s) => s !== source)];
       let found: string[] = [];
       let used: RemoteSource | null = null;
       for (const s of ordered) {
+        if (!alive) return;
         try {
           const v = await SOURCE_FETCH[s](tool.name);
           if (v && v.length > 0) {
@@ -122,7 +123,7 @@ export default function InstallDialog({ tool, external, onClose, onDone }: Props
       setRemote(found);
       const installed = new Set(tool.versions.map((v) => v.version));
       const candidate = found.find((v) => !installed.has(v));
-      if (candidate) setSelected(candidate);
+      setSelected(candidate ?? "");
       setLoadingRemote(false);
     })();
     return () => {
@@ -137,12 +138,17 @@ export default function InstallDialog({ tool, external, onClose, onDone }: Props
     let unlisten: (() => void) | undefined;
     let alive = true;
     (async () => {
-      unlisten = await onInstallProgress((p) => {
-        if (!alive) return;
-        if (p.jobId === jobId.current) {
-          setProgress(p.line);
-        }
-      });
+      try {
+        unlisten = await onInstallProgress((p) => {
+          if (alive && p.jobId === jobId.current) {
+            setProgress((prior) =>
+              [...prior.split("\n").slice(-499), p.line].join("\n").trimStart(),
+            );
+          }
+        });
+      } catch {
+        // 进度订阅不可用时，仍可等待安装命令返回最终结果。
+      }
       if (!alive) unlisten?.();
     })();
     return () => {
@@ -156,19 +162,19 @@ export default function InstallDialog({ tool, external, onClose, onDone }: Props
     if (progressRef.current) {
       progressRef.current.scrollTop = progressRef.current.scrollHeight;
     }
-  }, [progress]);
+  }, [progress, showCli]);
 
   const versionToInstall = manual.trim() || selected;
 
-  const filteredRemote = useMemo(() => {
-    const limit = 12;
+  const availableVersions = useMemo(() => {
     const installed = new Set(tool.versions.map((v) => v.version));
-    const notInstalled = remote.filter((v) => !installed.has(v));
-    return notInstalled.slice(0, limit);
+    return remote.filter((v) => !installed.has(v));
   }, [remote, tool.versions]);
 
+  const filteredRemote = showAllVersions ? availableVersions : availableVersions.slice(0, 12);
+
   async function handleInstall() {
-    if (!versionToInstall) return;
+    if (busy || finished || !versionToInstall) return;
     setBusy(true);
     setAdopting(null);
     setFinished(false);
@@ -180,83 +186,55 @@ export default function InstallDialog({ tool, external, onClose, onDone }: Props
       jobId.current = crypto.randomUUID();
       await installVersionStreaming(tool.name, versionToInstall, jobId.current);
       setFinished(true);
-      setProgress("安装完成 ✓");
-      setTimeout(() => {
-        onDone();
-        onClose();
-      }, 500);
+      onDone("安装完成");
+      onClose();
     } catch (e) {
       setError(errorMessage(e));
       setFinished(false);
     } finally {
+      jobId.current = null;
       setBusy(false);
     }
   }
 
-  /** 接管：把已托管的外部环境链接为 mise 版本（brew 走托管模式），不重新下载 */
-  async function handleAdopt(version: string, path: string, key: string, manager: string) {
+  async function changeAdoption() {
+    if (!confirm || busy) return;
+    const { source, entry } = confirm;
+    const label = `${tool.name}@${source.version}`;
+    const action = entry ? "解除接管" : "接管";
+    setConfirm(null);
     setBusy(true);
-    setAdopting(`${tool.name}@${version}`);
+    setAdopting(`正在${action} ${label}…`);
     setError(null);
-    setToast(null);
     try {
-      await managedAdopt(tool.name, version, manager, path);
-      setAdopting(null);
-      saveAdopted(adopted.includes(key) ? adopted : [...adopted, key]);
-      onDone(); // 刷新父级工具列表
+      if (entry) {
+        // 解除命令只接收工具和版本，确认后再核对一次实际来源。
+        const current = (await managedList()).find(
+          (item) => item.tool === tool.name && item.version === source.version,
+        );
+        if (current?.target !== entry.target || current.manager !== entry.manager)
+          throw new Error("接管来源已变化，请核对更新后的记录。");
+        await managedUnadopt(tool.name, source.version);
+      } else {
+        await managedAdopt(tool.name, source.version, source.manager, source.path);
+      }
+      onDone(`已${action} ${label}`);
     } catch (e) {
-      setAdopting(null);
-      setToast(`无法接管 ${tool.name}@${version}：${errorMessage(e)}`);
+      setError(`${action} ${label} 失败：${errorMessage(e)}`);
     } finally {
+      setManaged(null);
+      setRevision((value) => value + 1);
+      setAdopting(null);
       setBusy(false);
     }
-  }
-
-  /** 解除接管：移除某版本与外部目录的链接 */
-  async function handleUnadopt(version: string, key: string) {
-    setBusy(true);
-    setAdopting(`${tool.name}@${version}`);
-    setError(null);
-    setToast(null);
-    try {
-      await managedUnadopt(tool.name, version);
-      setAdopting(null);
-      saveAdopted(adopted.filter((k) => k !== key));
-      onDone();
-    } catch (e) {
-      setAdopting(null);
-      setToast(`解除接管失败 ${tool.name}@${version}：${errorMessage(e)}`);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  /** 接管（含解除）均需二次确认 */
-  function requestAdopt(
-    version: string,
-    path: string,
-    key: string,
-    isDone: boolean,
-    manager: string,
-  ) {
-    setConfirm(
-      isDone
-        ? {
-            msg: `确认解除接管 ${tool.name}@${version} 吗？`,
-            onOk: () => handleUnadopt(version, key),
-          }
-        : {
-            msg: `确认将 ${tool.name}@${version} 接管到 mise 管理吗？`,
-            onOk: () => handleAdopt(version, path, key, manager),
-          },
-    );
   }
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent className="w-[420px] p-0" showClose={!busy}>
+      <DialogContent className="install-dialog w-[460px] p-0" showClose={!busy}>
         <div className="dialog-head">
           <DialogTitle>安装 {tool.name}</DialogTitle>
+          <DialogDescription>选择一个远程版本，或手动指定 mise 版本。</DialogDescription>
         </div>
 
         {error && (
@@ -264,16 +242,10 @@ export default function InstallDialog({ tool, external, onClose, onDone }: Props
             {error}
           </Notice>
         )}
-        {toast && (
-          <Notice tone="error" onDismiss={() => setToast(null)}>
-            {toast}
-          </Notice>
-        )}
-
         <div className="dialog-body">
           {!busy && (
             <>
-              <div className="source-row">
+              <div className="install-field">
                 <label className="field-label" htmlFor={sourceSelectId}>
                   远程源
                 </label>
@@ -292,7 +264,7 @@ export default function InstallDialog({ tool, external, onClose, onDone }: Props
                   <option value="official">官方生态源</option>
                 </select>
               </div>
-              {!loadingRemote && remote.length > 0 && (
+              {!loadingRemote && remote.length > 0 && usedSource !== source && (
                 <div className="dialog-tip">
                   当前版本列表来自：{SOURCE_LABEL[usedSource]}
                   {usedSource !== source ? "（自动回退）" : ""}
@@ -302,66 +274,115 @@ export default function InstallDialog({ tool, external, onClose, onDone }: Props
                 <StateBlock size="sm">正在获取远程版本列表…</StateBlock>
               ) : filteredRemote.length > 0 ? (
                 <>
-                  <label className="field-label" htmlFor={remoteSelectId}>
-                    选择远程版本
-                  </label>
-                  <select
-                    id={remoteSelectId}
-                    className="input"
-                    value={selected}
-                    onChange={(e) => {
-                      setSelected(e.target.value);
-                      setManual("");
-                    }}
-                  >
-                    {filteredRemote.map((v) => (
-                      <option key={v} value={v}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="install-field">
+                    <div className="install-choice-head">
+                      <label className="field-label" htmlFor={remoteSelectId}>
+                        选择远程版本
+                      </label>
+                      {!showAllVersions && availableVersions.length > filteredRemote.length && (
+                        <Button size="xs" variant="link" onClick={() => setShowAllVersions(true)}>
+                          显示全部 {availableVersions.length} 个版本
+                        </Button>
+                      )}
+                    </div>
+                    <select
+                      id={remoteSelectId}
+                      className="input"
+                      value={manual.trim() ? "" : selected}
+                      onChange={(e) => {
+                        setSelected(e.target.value);
+                        setManual("");
+                      }}
+                    >
+                      {manual.trim() && (
+                        <option value="" disabled>
+                          使用手动输入的版本
+                        </option>
+                      )}
+                      {filteredRemote.map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </>
               ) : (
-                <StateBlock size="sm">无法自动获取远程版本，可手动输入版本号</StateBlock>
+                <StateBlock size="sm">
+                  {remote.length
+                    ? "远程列表中的版本均已安装"
+                    : "无法自动获取远程版本，可手动输入版本号"}
+                </StateBlock>
               )}
 
+              <div className="install-field">
+                <label className="field-label" htmlFor={manualInputId}>
+                  或手动输入版本号
+                </label>
+                <Input
+                  id={manualInputId}
+                  placeholder="例如 22.23.2、latest"
+                  value={manual}
+                  onChange={(e) => setManual(e.target.value)}
+                />
+              </div>
               {external && external.length > 0 && (
                 <>
-                  <label className="field-label">接管已存在环境（无需重新下载）</label>
+                  <h3 className="field-label">接管已有版本</h3>
                   <div className="dialog-tip">
-                    nvm / pyenv / asdf 等用户级目录直连接管；brew 安装的版本走
-                    <strong>托管模式</strong>（应用维护软链并在 brew 升级后自动重连）。 仅
-                    <strong>系统</strong>组件（/usr/bin、Xcode CLT 等）无法接管。
+                    将已有目录接入 mise，无需下载。Homebrew 来源变更后，请在环境体检中核对并修复。
                   </div>
+                  {managedError && (
+                    <Notice tone="warn">
+                      接管记录读取失败。{managedError}{" "}
+                      <button
+                        className="link-btn"
+                        onClick={() => setRevision((value) => value + 1)}
+                      >
+                        重新读取
+                      </button>
+                    </Notice>
+                  )}
                   <div className="adopt-list">
                     {external.map((s, i) => {
                       // 系统组件（/usr/bin、Xcode CLT 等）没有独立版本目录，无法接管；
                       // brew 走托管模式（应用维护软链 + 对账自愈），其余直连
-                      const adoptable = s.manager !== "system";
-                      const key = adoptable ? adoptedKey(s.manager, s.version) : "";
-                      const done = adoptable && adopted.includes(key);
+                      const adoptable = !!s.path && s.manager !== "system";
+                      const entry = managed?.find(
+                        (item) => item.tool === tool.name && item.version === s.version,
+                      );
+                      const sameSource =
+                        entry?.manager === s.manager &&
+                        (entry.target === s.path ||
+                          (s.manager === "brew" &&
+                            entry.target === s.path + "/libexec/openjdk.jdk/Contents/Home"));
+                      const otherSource = entry && !sameSource;
                       return (
                         <div className="adopt-row" key={i}>
-                          <span className="adopt-info">
+                          <span className="adopt-info" title={s.path}>
                             {s.manager} · {s.version}
+                            {sameSource && !entry.healthy && " · 需要检查"}
                           </span>
                           {adoptable ? (
-                            <button
-                              className={`btn xs ${done ? "" : "primary"}`}
-                              disabled={busy}
-                              onClick={() => requestAdopt(s.version, s.path, key, done, s.manager)}
-                              title={
-                                done
-                                  ? "已接入 mise · 点击解除接管"
-                                  : s.manager === "brew"
-                                    ? "托管模式接管到 mise（brew 升级后自动重连）"
-                                    : "点击接管到 mise"
-                              }
+                            <Button
+                              size="sm"
+                              variant={entry ? "outline" : "secondary"}
+                              disabled={busy || !managed || !!otherSource}
+                              onClick={() => setConfirm({ source: s, entry })}
+                              title={entry?.target || s.path}
                             >
-                              {done ? "已接管 · 点击解除" : "接管"}
-                            </button>
+                              {managedError
+                                ? "状态未知"
+                                : !managed
+                                  ? "核对中…"
+                                  : otherSource
+                                    ? "已接管其他来源"
+                                    : entry
+                                      ? "解除接管"
+                                      : "接管"}
+                            </Button>
                           ) : (
-                            <span className="pill muted small">系统组件 · 不可接管</span>
+                            <span className="pill muted small">无独立目录 · 不可接管</span>
                           )}
                         </div>
                       );
@@ -369,39 +390,30 @@ export default function InstallDialog({ tool, external, onClose, onDone }: Props
                   </div>
                 </>
               )}
-
-              <label className="field-label" htmlFor={manualInputId}>
-                或手动输入版本号
-              </label>
-              <input
-                id={manualInputId}
-                className="input"
-                placeholder={`例如 20.20.2 / latest / temurin-21.0.12`}
-                value={manual}
-                onChange={(e) => setManual(e.target.value)}
-              />
-
-              <div className="dialog-tip">
-                支持输入任意 mise 识别的版本表达式，如 <code>latest</code>、 <code>22.23.2</code>。
-              </div>
             </>
           )}
 
           {busy && (
             <div className="install-area">
               <div className="install-title">
-                {adopting ? `正在接管 ${adopting}…` : `正在安装 ${tool.name}@${versionToInstall}`}
+                {adopting ?? `正在安装 ${tool.name}@${versionToInstall}`}
                 {finished && <span className="pill active small">完成</span>}
               </div>
               <div className="progress-track">
                 <div className="progress-fill" />
               </div>
-              <button type="button" className="cli-toggle" onClick={() => setShowCli((c) => !c)}>
-                {showCli ? "收起 CLI 输出 ▴" : "展开 CLI 输出 ▾"}
+              <button
+                type="button"
+                className="cli-toggle"
+                aria-expanded={showCli}
+                onClick={() => setShowCli((c) => !c)}
+              >
+                {showCli ? "收起 CLI 输出" : "展开 CLI 输出"}
+                <ChevronDown size={14} aria-hidden="true" />
               </button>
               {showCli && (
                 <pre className="terminal" ref={progressRef}>
-                  {adopting ? "正在把外部环境链接为 mise 版本…" : progress || "开始下载…"}
+                  {adopting || progress || "开始下载…"}
                 </pre>
               )}
             </div>
@@ -410,50 +422,63 @@ export default function InstallDialog({ tool, external, onClose, onDone }: Props
 
         <div className="dialog-foot">
           {busy && !adopting && jobId.current && (
-            <button
-              className="btn"
+            <Button
+              variant="secondary"
               disabled={cancelling}
               onClick={() => {
-                operationCancel(jobId.current!)
-                  .then(() => setCancelling(true))
-                  .catch((e) => setError(errorMessage(e)));
+                setCancelling(true);
+                operationCancel(jobId.current!).catch((e) => {
+                  setCancelling(false);
+                  setError(errorMessage(e));
+                });
               }}
             >
               {cancelling ? "正在取消…" : "取消安装"}
-            </button>
+            </Button>
           )}
-          <button className="btn" onClick={onClose} disabled={busy}>
-            {busy ? "安装中…" : "取消"}
-          </button>
           {!busy && (
-            <button className="btn primary" onClick={handleInstall} disabled={!versionToInstall}>
+            <Button variant="secondary" onClick={onClose}>
+              取消
+            </Button>
+          )}
+          {!busy && (
+            <Button
+              variant="default"
+              onClick={handleInstall}
+              disabled={!versionToInstall || finished}
+            >
               安装 {versionToInstall}
-            </button>
+            </Button>
           )}
         </div>
 
         {confirm && (
-          <div className="confirm-mask" onClick={() => setConfirm(null)}>
-            <div className="confirm-box" onClick={(e) => e.stopPropagation()}>
-              <p>{confirm.msg}</p>
-              <div className="confirm-actions">
-                <button className="btn" disabled={busy} onClick={() => setConfirm(null)}>
-                  取消
-                </button>
-                <button
-                  className="btn primary"
-                  disabled={busy}
-                  onClick={() => {
-                    const ok = confirm.onOk;
-                    setConfirm(null);
-                    ok();
-                  }}
-                >
-                  确认
-                </button>
+          <Dialog open onOpenChange={(open) => !open && setConfirm(null)}>
+            <DialogContent className="w-[400px] p-0">
+              <div className="dialog-head">
+                <DialogTitle>确认调整接管关系</DialogTitle>
               </div>
-            </div>
-          </div>
+              <div className="dialog-body">
+                <DialogDescription>
+                  {confirm.entry
+                    ? "解除以下目录与 mise 的接管关系，保留原目录。"
+                    : "将以下目录接入 mise，无需重新下载。"}
+                </DialogDescription>
+                <strong>
+                  {tool.name}@{confirm.source.version} · {confirm.source.manager}
+                </strong>
+                <code className="adopt-path">{confirm.entry?.target ?? confirm.source.path}</code>
+              </div>
+              <div className="dialog-foot">
+                <Button variant="secondary" disabled={busy} onClick={() => setConfirm(null)}>
+                  取消
+                </Button>
+                <Button variant="default" disabled={busy} onClick={() => void changeAdoption()}>
+                  确认
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
         )}
       </DialogContent>
     </Dialog>

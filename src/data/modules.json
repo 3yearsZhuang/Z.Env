@@ -1,0 +1,30 @@
+[
+  {
+    "id": "development",
+    "name": "开发环境",
+    "description": "运行时版本、软件安装、项目依赖、环境变量、环境体检、预设与快照",
+    "requirements": "部分操作需要 mise 或系统包管理器。npm 首次安装需本机 mise Node.js 和 npm 10 以上版本",
+    "access": "读取工具和项目依赖信息，确认后可安装软件、联网安装依赖、修改环境或在 macOS 打开终端与编辑器"
+  },
+  {
+    "id": "ai",
+    "name": "AI 工作区",
+    "description": "管理 Codex、Claude Code 和 Gemini CLI 的 MCP、Skills 与提示词",
+    "requirements": "配置编辑无需安装 AI 客户端",
+    "access": "读取项目配置，确认后写入选定的 AI 配置文件"
+  },
+  {
+    "id": "containers",
+    "name": "容器管理",
+    "description": "Docker 容器、日志与资源、运行时和上下文切换",
+    "requirements": "复用本机容器工具，Windows 仅支持查看容器",
+    "access": "读取本地引擎信息，确认后启停容器或切换上下文"
+  },
+  {
+    "id": "maintenance",
+    "name": "系统监控与维护",
+    "description": "概览资源采样、本地服务和开发缓存清理",
+    "requirements": "仅在概览可见时采样，离开后停止",
+    "access": "读取设备与服务信息，按操作管理服务和清理缓存"
+  }
+]

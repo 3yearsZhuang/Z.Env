@@ -1,0 +1,300 @@
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, ClipboardCheck, RefreshCw } from "lucide-react";
+import {
+  readProjectReadiness,
+  type Finding,
+  type ReadinessReport,
+  type Runtime,
+} from "../api/projectReadiness";
+import { domainName, headline, preferredTool, relevant, statusName } from "../lib/projectReadiness";
+import { useModules } from "../lib/modules";
+import type { Navigate } from "../lib/nav";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogTrigger } from "./ui/dialog";
+import ProjectPreparation from "./ProjectPreparation";
+import ProjectNpmReview from "./ProjectNpmReview";
+import "./ProjectReadiness.css";
+
+interface Props {
+  directory: string;
+  active: boolean;
+  dirty: boolean;
+  busy?: boolean;
+  navigate?: Navigate;
+  openAi?: (path: string) => void;
+  onPreferredTool?: (tool: Runtime | undefined) => void;
+  onCheck?: (tool: Runtime) => void;
+  onLaunch?: () => void;
+}
+
+function NextStep({
+  item,
+  directory,
+  navigate,
+  openAi,
+  onCheck,
+  busy,
+  openNpm,
+  leave,
+}: Pick<Props, "directory" | "navigate" | "openAi" | "onCheck" | "busy"> & {
+  item: Finding;
+  openNpm: () => void;
+  leave?: (jump: () => void) => void;
+}) {
+  const { domain, nextAction } = item;
+  const button = (title: string, onClick: () => void) => (
+    <Button
+      variant="link"
+      size="xs"
+      disabled={busy}
+      onClick={() => (leave ? leave(onClick) : onClick())}
+    >
+      {title}
+    </Button>
+  );
+  switch (nextAction) {
+    case "enableModule": {
+      const module = domain === "ai" ? "AI" : domain === "containers" ? "容器" : "开发环境";
+      return navigate && button("设置中启用" + module, () => navigate("settings"));
+    }
+    case "checkVersion":
+      return (
+        onCheck &&
+        (domain === "python" || domain === "node") &&
+        button("核对 " + domainName[domain], () => onCheck(domain))
+      );
+    case "openAi":
+      return openAi && button("查看 AI 配置", () => openAi(directory));
+    case "openContainers":
+      return navigate && button("查看本机容器", () => navigate("docker"));
+    case "reviewDependencies":
+      if (item.evidence.includes("package.json") && item.evidence.includes("package-lock.json"))
+        return (
+          <Button variant="link" size="xs" disabled={busy} onClick={openNpm}>
+            核对 npm 依赖
+          </Button>
+        );
+      if (leave) return null;
+      return <span>按清单核对依赖</span>;
+    case "reviewFiles":
+      return <span>先核对文件</span>;
+    case "none":
+      return null;
+  }
+}
+
+const needsReview = (item: Finding) => item.status === "conflict" || item.status === "unknown";
+
+function Findings({ report, ...props }: Props & { report: ReadinessReport; openNpm: () => void }) {
+  const found = report.domains.filter(relevant);
+  const absent = report.domains.filter((item) => !relevant(item));
+  return (
+    <div className="project-evidence">
+      {found.length > 0 && (
+        <ul aria-label="项目就绪情况">
+          {found.map((item) => (
+            <li key={item.domain}>
+              <div className="finding-title">
+                <strong>{domainName[item.domain]}</strong>
+                <Badge variant={needsReview(item) ? "warning" : "muted"}>
+                  {statusName[item.status]}
+                </Badge>
+              </div>
+              <div className="finding-detail">
+                <p>
+                  <span>需求</span>
+                  {item.required}
+                </p>
+                <p>
+                  <span>观察</span>
+                  {item.observed}
+                </p>
+                <p>
+                  <span>依据</span>
+                  <code>{item.evidence.join("、") || "没有可用文件"}</code>
+                </p>
+              </div>
+              <div className="finding-next">
+                <NextStep item={item} {...props} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {absent.length > 0 && (
+        <p>
+          未发现相关声明 ·{" "}
+          {absent
+            .map(
+              (item) =>
+                domainName[item.domain] + (item.status === "skipped" ? "（本机未采集）" : ""),
+            )
+            .join("、")}
+        </p>
+      )}
+      <p>体检只读取项目声明。AI 和容器配置只识别文件名，点击核对版本后才扫描本机实例。</p>
+    </div>
+  );
+}
+
+export default function ProjectReadiness(props: Props) {
+  const { directory, active, dirty, busy, onPreferredTool } = props;
+  const { enabled } = useModules();
+  const [report, setReport] = useState<ReadinessReport>();
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [preview, setPreview] = useState(false);
+  const [npm, setNpm] = useState<"direct" | "summary">();
+  const [npmResult, setNpmResult] = useState<string>();
+  const [running, setRunning] = useState(false);
+  const afterClose = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    let current = active;
+    if (active) {
+      setReport(undefined);
+      onPreferredTool?.(undefined);
+      setError("");
+      queueMicrotask(async () => {
+        if (!current) return;
+        try {
+          const result = await readProjectReadiness(directory, enabled);
+          if (current) {
+            onPreferredTool?.(preferredTool(result));
+            setReport(result);
+          }
+        } catch (e) {
+          if (current) setError(e instanceof Error ? e.message : String(e));
+        }
+      });
+    } else {
+      setPreview(false);
+      setNpm(undefined);
+      setRunning(false);
+    }
+    return () => {
+      current = false;
+    };
+  }, [directory, retry, active, enabled, onPreferredTool]);
+
+  function refresh() {
+    setNpmResult(undefined);
+    setReport(undefined);
+    setError("");
+    setRetry((n) => n + 1);
+  }
+  const notes = report?.domains.filter(relevant).map(headline).join(" · ");
+  const reviewNpm = npm && enabled.development;
+  const warn = error || report?.domains.some(needsReview);
+  return (
+    <div className="project-readiness">
+      <details>
+        <summary>
+          <ClipboardCheck size={16} aria-hidden="true" />
+          <strong>项目体检</strong>
+          <span className={warn ? "needs-review" : ""}>
+            {error ? "读取失败" : report ? notes || "未发现支持的声明" : "正在读取声明…"}
+            {dirty ? " · 仅显示磁盘内容" : ""}
+          </span>
+          <ChevronDown size={15} aria-hidden="true" />
+        </summary>
+        {report && (
+          <Findings
+            report={report}
+            {...props}
+            openNpm={() => {
+              setNpm("direct");
+              setPreview(true);
+            }}
+          />
+        )}
+      </details>
+      <div className="project-readiness-actions">
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          title="重新体检"
+          aria-label="重新体检"
+          onClick={refresh}
+          disabled={busy || (!report && !error)}
+        >
+          <RefreshCw size={14} aria-hidden="true" />
+        </Button>
+        <Dialog
+          open={preview}
+          onOpenChange={(open) => {
+            if (running) return;
+            setNpm(undefined);
+            if (open) refresh();
+            setPreview(open);
+          }}
+        >
+          <DialogTrigger asChild>
+            <Button size="sm" variant="outline" disabled={busy || (!preview && !report)}>
+              准备开发
+            </Button>
+          </DialogTrigger>
+          <DialogContent
+            className="project-preparation w-[600px]"
+            showClose={!running}
+            onCloseAutoFocus={(event) => {
+              if (afterClose.current) {
+                event.preventDefault();
+                afterClose.current();
+                afterClose.current = null;
+              }
+            }}
+          >
+            {reviewNpm ? (
+              <ProjectNpmReview
+                key={directory}
+                directory={directory}
+                dirty={dirty}
+                running={running}
+                setRunning={setRunning}
+                back={
+                  npm === "summary"
+                    ? (result) => {
+                        setNpm(undefined);
+                        refresh();
+                        setNpmResult(result);
+                      }
+                    : undefined
+                }
+              />
+            ) : (
+              <ProjectPreparation
+                directory={directory}
+                dirty={dirty}
+                report={report}
+                npmResult={npmResult}
+                onLaunch={
+                  props.onLaunch && enabled.development && !busy
+                    ? () => {
+                        afterClose.current = props.onLaunch ?? null;
+                        setPreview(false);
+                      }
+                    : undefined
+                }
+                error={error}
+                refresh={refresh}
+                action={(item) => (
+                  <NextStep
+                    item={item}
+                    {...props}
+                    openNpm={() => setNpm("summary")}
+                    leave={(jump) => {
+                      afterClose.current = jump;
+                      setPreview(false);
+                    }}
+                  />
+                )}
+              />
+            )}
+          </DialogContent>
+        </Dialog>
+      </div>
+      {error && !preview && <p role="alert">{error}</p>}
+    </div>
+  );
+}

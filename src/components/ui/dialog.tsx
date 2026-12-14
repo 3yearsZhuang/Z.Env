@@ -20,14 +20,14 @@ function DialogContent({
 }) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/35" />
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
           "fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2 outline-none",
           // 头尾固定、只滚内容区：整窗 overflow-y-auto 会把「取消/保存」一起滚出视野
           "flex max-h-[88vh] w-[420px] max-w-[92vw] flex-col overflow-hidden rounded-xl",
-          "border border-border bg-popover text-popover-foreground shadow-2xl",
+          "border border-border bg-popover text-popover-foreground shadow-[var(--popover-shadow)]",
           className,
         )}
         {...props}
@@ -36,7 +36,7 @@ function DialogContent({
         {showClose && (
           <DialogPrimitive.Close
             aria-label="关闭"
-            className="absolute right-3 top-3 rounded-md p-1 text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="absolute right-3 top-3 rounded-md p-2 text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
           >
             <X size={16} />
           </DialogPrimitive.Close>

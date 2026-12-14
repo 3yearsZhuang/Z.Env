@@ -1,6 +1,8 @@
 // 环境变量使用 TOML 语法树编辑，保留其他配置；文件错误不再伪装成空配置。
 use crate::{config, error::AppError};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::path::Path;
 
 /// 全局 mise config 路径：MISE_GLOBAL_CONFIG_FILE > MISE_CONFIG_DIR > XDG_CONFIG_HOME > 平台默认。
 pub fn global_config_path() -> Option<std::path::PathBuf> {
@@ -68,17 +70,23 @@ pub struct SystemEnvVar {
 #[serde(rename_all = "camelCase")]
 pub struct EnvCenterSnapshot {
     pub config_path: String,
+    pub revision: String,
     pub exists: bool,
     pub entries: Vec<GlobalEnvEntry>,
     pub conflicts: Vec<EnvConflict>,
     pub system_env: Vec<SystemEnvVar>,
 }
 
-pub fn list() -> Result<EnvCenterSnapshot, AppError> {
-    let path = global_config_path().ok_or_else(|| AppError::Io("无法定位全局配置".into()))?;
-    let content = config::read_optional(&path)?;
-    let entries = parse_env_section(content.as_deref().unwrap_or(""))?;
-    let conflicts = entries
+fn revision(path: &Path, content: Option<&str>) -> String {
+    let mut hash = Sha256::new();
+    hash.update(path.as_os_str().as_encoded_bytes());
+    hash.update([0, u8::from(content.is_some())]);
+    hash.update(content.unwrap_or_default().as_bytes());
+    format!("{:x}", hash.finalize())
+}
+
+fn conflicts(entries: &[GlobalEnvEntry]) -> impl Iterator<Item = EnvConflict> + '_ {
+    entries
         .iter()
         .filter(|e| e.kind == "simple" && e.key != "PATH")
         .filter_map(|e| {
@@ -91,13 +99,33 @@ pub fn list() -> Result<EnvCenterSnapshot, AppError> {
                     system_value,
                 })
         })
-        .collect();
-    let mut system_env: Vec<_> = std::env::vars()
-        .map(|(key, value)| SystemEnvVar { key, value })
+}
+
+// The tool overview only needs the badge. Keep values and TOML error excerpts out of that IPC.
+pub fn conflict_count() -> Result<usize, AppError> {
+    let path = global_config_path().ok_or_else(|| AppError::Io("无法定位全局配置".into()))?;
+    let content = config::read_optional(&path)?;
+    let entries = parse_env_section(content.as_deref().unwrap_or(""))?;
+    Ok(conflicts(&entries).count())
+}
+
+pub fn list() -> Result<EnvCenterSnapshot, AppError> {
+    let path = global_config_path().ok_or_else(|| AppError::Io("无法定位全局配置".into()))?;
+    let content = config::read_optional(&path)?;
+    let entries = parse_env_section(content.as_deref().unwrap_or(""))?;
+    let conflicts = conflicts(&entries).collect();
+    let mut system_env: Vec<_> = std::env::vars_os()
+        .filter_map(|(key, value)| {
+            Some(SystemEnvVar {
+                key: key.into_string().ok()?,
+                value: value.into_string().ok()?,
+            })
+        })
         .collect();
     system_env.sort_by(|a, b| a.key.cmp(&b.key));
     Ok(EnvCenterSnapshot {
         config_path: path.display().to_string(),
+        revision: revision(&path, content.as_deref()),
         exists: content.is_some(),
         entries,
         conflicts,
@@ -120,15 +148,30 @@ pub fn validate_key(key: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-pub fn set(key: &str, value: &str) -> Result<String, AppError> {
+fn update_checked(
+    path: &Path,
+    expected: &str,
+    edit: impl FnOnce(&str) -> Result<String, AppError>,
+) -> Result<(), AppError> {
+    let content = config::read_optional(path)?;
+    if revision(path, content.as_deref()) != expected {
+        return Err(AppError::Other(
+            "全局配置已在别处修改，请刷新后重新编辑。本次未写入。".into(),
+        ));
+    }
+    config::update(path, Some(content.as_deref()), edit)?;
+    Ok(())
+}
+
+pub fn set(key: &str, value: &str, expected: &str) -> Result<String, AppError> {
     let path = global_config_path().ok_or_else(|| AppError::Io("无法定位全局配置".into()))?;
-    config::update(&path, None, |s| set_env_in_config(s, key, value))?;
+    update_checked(&path, expected, |s| set_env_in_config(s, key, value))?;
     Ok(format!("已写入 {key}（全局 [env]）"))
 }
 
-pub fn remove(key: &str) -> Result<String, AppError> {
+pub fn remove(key: &str, expected: &str) -> Result<String, AppError> {
     let path = global_config_path().ok_or_else(|| AppError::Io("无法定位全局配置".into()))?;
-    config::update(&path, None, |s| remove_env_from_config(s, key))?;
+    update_checked(&path, expected, |s| remove_env_from_config(s, key))?;
     Ok(format!("已移除 {key}（全局 [env]）"))
 }
 
@@ -203,6 +246,29 @@ pub(crate) fn escape_basic(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn editing_checks_original_path_existence_and_contents_before_set_and_remove() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        let absent = revision(&path, None);
+        assert_ne!(absent, revision(&path, Some("")));
+        assert_ne!(absent, revision(&tmp.path().join("other"), None));
+        update_checked(&path, &absent, |s| set_env_in_config(s, "A", "1")).unwrap();
+        let original = std::fs::read_to_string(&path).unwrap();
+        let token = revision(&path, Some(&original));
+        let external = "[env]\nA = '2'\n";
+        std::fs::write(&path, external).unwrap();
+        assert!(update_checked(&path, &token, |s| set_env_in_config(s, "A", "3")).is_err());
+        assert!(update_checked(&path, &token, |s| remove_env_from_config(s, "A")).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), external);
+        update_checked(&path, &revision(&path, Some(external)), |s| {
+            remove_env_from_config(s, "A")
+        })
+        .unwrap();
+        assert!(parse_env_section(&std::fs::read_to_string(&path).unwrap())
+            .unwrap()
+            .is_empty());
+    }
     #[test]
     fn editing_roundtrips_unicode_newlines_and_commented_headers() {
         let original = "[tools]\nnode = '20'\n[env] # 保留\nGREETING = 'old'\n";

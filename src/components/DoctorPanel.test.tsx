@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { doctorFix, doctorRun, type DoctorCheck } from "../api";
 import DoctorPanel from "./DoctorPanel";
+import { allModules, Modules } from "../lib/modules";
 
 vi.mock("../api", () => ({
   doctorRun: vi.fn(),
@@ -37,6 +38,15 @@ const checks: DoctorCheck[] = [
   },
 ];
 
+const skipped: DoctorCheck = {
+  id: "container-runtime",
+  title: "容器运行时",
+  level: "skipped",
+  detail: "容器管理已停用，未检查引擎和上下文。",
+  hint: "",
+  fixable: false,
+};
+
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(doctorRun).mockResolvedValue(checks);
@@ -59,6 +69,39 @@ describe("DoctorPanel", () => {
     render(<DoctorPanel />);
     expect(await screen.findByText(/1 项检查全部正常/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "一键修复" })).toBeNull();
+  });
+
+  it("跳过的容器项不算正常、异常或可修复项", async () => {
+    vi.mocked(doctorRun).mockResolvedValue([checks[0], { ...skipped, fixable: true }]);
+    render(<DoctorPanel />);
+    expect(await screen.findByText("容器运行时 · 未采集")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("已检查 1 项，0 项需处理，1 项已跳过");
+    expect(screen.queryByText(/全部正常/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "一键修复" })).toBeNull();
+  });
+
+  it("停用容器后返回体检页，过期的在途结果不能把未采集项报成正常", async () => {
+    let finish!: (rows: DoctorCheck[]) => void;
+    vi.mocked(doctorRun)
+      .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+      .mockResolvedValueOnce([checks[0], skipped])
+      .mockResolvedValueOnce([checks[0], { ...skipped, level: "ok", detail: "新上下文" }]);
+    const panel = (active: boolean, containers: boolean) => (
+      <Modules.Provider value={{ enabled: { ...allModules, containers } }}>
+        <DoctorPanel active={active} />
+      </Modules.Provider>
+    );
+    const { rerender } = render(panel(true, true));
+    rerender(panel(false, false));
+    expect(doctorRun).toHaveBeenCalledTimes(1);
+    rerender(panel(true, false));
+    finish([{ ...skipped, level: "ok", detail: "旧上下文" }]);
+    expect(await screen.findByText("容器运行时 · 未采集")).toBeTruthy();
+    expect(screen.queryByText("旧上下文")).toBeNull();
+    expect(doctorRun).toHaveBeenCalledTimes(2);
+    rerender(panel(true, true));
+    expect(await screen.findByText("新上下文")).toBeTruthy();
+    expect(doctorRun).toHaveBeenCalledTimes(3);
   });
 
   it("只给可修复项提供修复入口，修复后重跑并回调", async () => {

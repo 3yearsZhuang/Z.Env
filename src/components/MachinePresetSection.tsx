@@ -19,6 +19,7 @@ import { useUserPresets } from "../lib/useUserPresets";
 import PresetLibrary, { type PresetChoice } from "./PresetLibrary";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Notice } from "./ui/notice";
+import { Button } from "./ui/button";
 
 interface Props {
   /** 切到别的 tab（弹窗里给出「装到某个项目」的出口） */
@@ -38,17 +39,22 @@ export default function MachinePresetSection({ onNavigate, installApi, channelBu
 
   // 预设装到整机：先预览工具清单与已装状态，再确认安装
   const [pending, setPending] = useState<PresetChoice | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [completed, setCompleted] = useState(false);
   const [pendingTools, setPendingTools] = useState<PresetTool[]>([]);
-  const [installedNames, setInstalledNames] = useState<Set<string>>(new Set());
+  const [installedNames, setInstalledNames] = useState<Set<string> | null>(null);
   const [recipe, setRecipe] = useState<RecipeReport | null>(null);
 
   /** 打开预设预览弹窗（解析出工具清单）；快照重建占用通道时拒绝进入 */
   async function openInstall(choice: PresetChoice) {
     const gate = installChannelGate(installBusy, channelBusy ?? false, "snapshot");
+    if (previewing || installBusy) return;
     if (gate.blocked) {
       setError(gate.blockHint);
       return;
     }
+    setPreviewing(true);
+    setCompleted(false);
     setError(null);
     setNotice(null);
     try {
@@ -64,7 +70,7 @@ export default function MachinePresetSection({ onNavigate, installApi, channelBu
           new Set(all.filter((t) => t.versions.some((v) => v.installed)).map((t) => t.name)),
         );
       } catch {
-        setInstalledNames(new Set());
+        setInstalledNames(null);
       }
       // 只读配方检查：失败只降级为“未检查”，不阻塞原有安装流程。
       try {
@@ -77,17 +83,22 @@ export default function MachinePresetSection({ onNavigate, installApi, channelBu
       setPending(choice);
     } catch (e) {
       setError(errorMessage(e));
+    } finally {
+      setPreviewing(false);
     }
   }
 
   async function confirmInstall() {
-    if (!pending) return;
+    if (!pending || channelBusy || installBusy || completed) return;
+    setError(null);
+    setNotice(null);
     const total = pendingTools.length;
     const ok = await install(pendingTools);
+    setCompleted(ok === total);
     if (ok === total) setNotice(`「${pending.name}」整机安装完成：成功 ${ok}/${total}`);
     else setError(`「${pending.name}」安装未全部完成：成功 ${ok}/${total}，成功的工具已保留`);
     if (ok < total) {
-      setInstallLog((prev) => [...prev, `⚠ ${total - ok} 个工具未装成功，详见上方日志`]);
+      setInstallLog((prev) => [...prev, `${total - ok} 个工具未装成功，详见上方日志`]);
     }
   }
 
@@ -104,12 +115,13 @@ export default function MachinePresetSection({ onNavigate, installApi, channelBu
 
   return (
     <>
-      {error && (
+      {previewing && <p className="setting-desc">正在核对预设中的工具与版本…</p>}
+      {!pending && error && (
         <Notice tone="error" onDismiss={() => setError(null)}>
           {error}
         </Notice>
       )}
-      {notice && (
+      {!pending && notice && (
         <Notice tone="success" onDismiss={() => setNotice(null)}>
           {notice}
         </Notice>
@@ -118,8 +130,8 @@ export default function MachinePresetSection({ onNavigate, installApi, channelBu
       <PresetLibrary
         presets={presets}
         useHint="点击预览并装到整机"
-        useDisabled={channelBusy}
-        useDisabledHint="快照重建进行中，暂不能安装预设"
+        useDisabled={channelBusy || previewing || installBusy}
+        useDisabledHint={channelBusy ? "快照重建进行中，暂不能安装预设" : "正在处理预设，请稍候"}
         onUse={(choice) => void openInstall(choice)}
         onExport={(choice) => void handleExportPreset(choice)}
         onImported={(file: PresetFile) =>
@@ -149,8 +161,7 @@ export default function MachinePresetSection({ onNavigate, installApi, channelBu
             {pending && (
               <>
                 <div className="dialog-tip">
-                  这些运行时会装进 mise 存储；使用前请在项目中指定版本或设为全局默认。不会改动项目的
-                  mise.toml。已装状态按本机现状标注，已装的会重新校验版本。
+                  安装到本机 mise，保留项目的 mise.toml。安装后请指定项目版本或设为全局默认。
                 </div>
                 {recipe && (
                   <div className="dialog-tip" role="status">
@@ -170,7 +181,9 @@ export default function MachinePresetSection({ onNavigate, installApi, channelBu
                       <span className="adopt-info">
                         {t.name} @ {t.version}
                       </span>
-                      {installedNames.has(t.name) ? (
+                      {!installedNames ? (
+                        <span className="pill muted">安装状态未知</span>
+                      ) : installedNames.has(t.name) ? (
                         <span className="pill active">存在已装版本，待校验</span>
                       ) : (
                         <span className="pill muted">未装</span>
@@ -178,6 +191,9 @@ export default function MachinePresetSection({ onNavigate, installApi, channelBu
                     </div>
                   ))}
                 </div>
+                {channelBusy && <Notice tone="warn">快照重建进行中，暂不能安装预设</Notice>}
+                {error && <Notice tone="error">{error}</Notice>}
+                {notice && <Notice tone="success">{notice}</Notice>}
                 {installLog.length > 0 && (
                   <pre className="terminal" ref={logRef}>
                     {installLog.join("\n")}
@@ -188,21 +204,21 @@ export default function MachinePresetSection({ onNavigate, installApi, channelBu
           </div>
           <div className="dialog-foot">
             {installBusy && (
-              <button
-                className="btn"
+              <Button
+                variant="secondary"
                 disabled={installApi.cancelRequested}
                 onClick={() => void installApi.cancel()}
               >
                 {installApi.cancelRequested ? "正在取消…" : "取消安装"}
-              </button>
+              </Button>
             )}
-            <button className="btn-ghost" onClick={() => setPending(null)} disabled={installBusy}>
+            <Button variant="outline" onClick={() => setPending(null)} disabled={installBusy}>
               关闭
-            </button>
+            </Button>
             <span style={{ flex: 1 }} />
             {onNavigate && (
-              <button
-                className="btn"
+              <Button
+                variant="secondary"
                 onClick={() => {
                   setPending(null);
                   onNavigate("projects");
@@ -211,11 +227,17 @@ export default function MachinePresetSection({ onNavigate, installApi, channelBu
                 title="只想装进某个项目？去项目配置页"
               >
                 装到某个项目
-              </button>
+              </Button>
             )}
-            <button className="btn primary" onClick={confirmInstall} disabled={installBusy}>
-              {installBusy ? "安装中…" : "一键装到整机"}
-            </button>
+            {!completed && (
+              <Button
+                variant="default"
+                onClick={confirmInstall}
+                disabled={installBusy || channelBusy}
+              >
+                {installBusy ? "安装中…" : "安装到整机"}
+              </Button>
+            )}
           </div>
         </DialogContent>
       </Dialog>

@@ -73,8 +73,32 @@ describe("全局任务反馈", () => {
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(screen.getByRole("status").textContent).toContain("上次获取的结果");
     expect(screen.getByRole("region", { name: "安装 node" })).toBeTruthy();
+    const cancel = screen.getByRole("button", { name: "取消任务：安装 node" });
+    expect(cancel).toHaveProperty("disabled", true);
+    expect(screen.getByText(/连接中断/)).toBeTruthy();
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(screen.queryByRole("status")).toBeNull();
+    expect(cancel).toHaveProperty("disabled", false);
+  });
+
+  it("隐藏时暂停轮询，恢复时立即读取，Esc 收起后焦点回到任务栏", async () => {
+    const hidden = vi.spyOn(document, "hidden", "get");
+    try {
+      await openPanel();
+      hidden.mockReturnValue(true);
+      fireEvent(document, new Event("visibilitychange"));
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      expect(operationList).toHaveBeenCalledTimes(1);
+      hidden.mockReturnValue(false);
+      await act(async () => fireEvent(document, new Event("visibilitychange")));
+      expect(operationList).toHaveBeenCalledTimes(2);
+      const list = screen.getByRole("region", { name: "任务列表" });
+      fireEvent.keyDown(list, { key: "Escape" });
+      expect(list.closest("details")).toHaveProperty("open", false);
+      expect(document.activeElement).toBe(screen.getByText("安装 node进行中…").parentElement);
+    } finally {
+      hidden.mockRestore();
+    }
   });
 });
 

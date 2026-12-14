@@ -1,3 +1,5 @@
+import { inventoryIdentity } from "./installationIdentity";
+
 /** 配方契约的纯解码器；不调用 IPC，也不签发或提升执行能力。 */
 export type RecipeTool = "node" | "python";
 export interface RecipePlanRequestV2 {
@@ -33,6 +35,23 @@ export function recipeKeys(
 
 export function recipeId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+}
+
+// 兼容旧的短 ID。真实清单 ID 还必须与配方中指定的原生实例一致。
+function reuseId(value: unknown, tool: RecipeTool, version: string, locator?: string) {
+  if (recipeId(value)) return true;
+  const id = inventoryIdentity(value);
+  return (
+    id !== null &&
+    id.tool === tool &&
+    id.provider === "mise" &&
+    id.packageId === tool &&
+    id.kind === "runtime" &&
+    id.platform === "macos" &&
+    id.version === version &&
+    recipeProjectPath(id.locator) &&
+    (locator === undefined || id.locator === locator)
+  );
 }
 
 export function recipeTimestamp(value: unknown): value is number {
@@ -127,7 +146,7 @@ export function readRecipeRequestV2(value: unknown): RecipePlanRequestV2 {
       (recipeKeys(item.selection, ["kind"]) && item.selection.kind === "install") ||
       (recipeKeys(item.selection, ["kind", "installationId"]) &&
         item.selection.kind === "reuse" &&
-        recipeId(item.selection.installationId))
+        reuseId(item.selection.installationId, item.toolId, item.version))
     )) {
       throw invalid();
     }
@@ -308,8 +327,8 @@ export function readRecipePlanV2(value: unknown): RecipeOperationPlanV2 {
       (recipeKeys(item.target, ["kind"]) && item.target.kind === "install") ||
       (recipeKeys(item.target, ["kind", "installationId", "locator"]) &&
         item.target.kind === "reuse" &&
-        recipeId(item.target.installationId) &&
-        recipeProjectPath(item.target.locator))
+        recipeProjectPath(item.target.locator) &&
+        reuseId(item.target.installationId, item.toolId, item.version, item.target.locator))
     )) {
       throw invalid();
     }

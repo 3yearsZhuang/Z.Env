@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
-  Activity,
+  Boxes,
+  Container,
   AlertCircle,
   CheckCircle2,
   Database,
-  HardDrive,
+  Search,
   Info,
   LoaderCircle,
   Play,
@@ -19,12 +20,19 @@ import {
   serviceAction,
   cacheList,
   cacheClean,
+  runtimeOverview,
   errorMessage,
   type CacheInfo,
 } from "../api";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import "./ServicesCachesView.css";
+import { humanBytes } from "../lib/bytes";
+import { opsTitle, useModules } from "../lib/modules";
 import { StateBlock } from "./ui/state-block";
+import { Button } from "./ui/button";
+import { PageHeader } from "./ui/page-header";
+import { Input } from "./ui/input";
+import type { OpsPane } from "../lib/nav";
 
 const SERVICE_ACTIONS = { start: "启动", restart: "重启", stop: "停止" } as const;
 type ServiceAction = keyof typeof SERVICE_ACTIONS;
@@ -39,6 +47,14 @@ const CLEAN_COMMANDS: Record<string, string> = {
   uv: "uv cache clean",
   gobuild: "go clean -cache",
 };
+
+const RuntimeSection = lazy(() =>
+  import("./RuntimeSection").then((m) => ({ default: m.RuntimeSection })),
+);
+const DockerSection = lazy(() => import("./DockerSection"));
+async function dockerContainers() {
+  return (await import("../api/docker")).dockerContainers();
+}
 
 function stateView(state: string): { label: string; tone: string } {
   switch (state) {
@@ -57,17 +73,10 @@ function stateView(state: string): { label: string; tone: string } {
   }
 }
 
-function humanSize(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
-  return `${(n / 1024 ** 3).toFixed(2)} GB`;
-}
-
 /** 独立维护读取状态；刷新时保留旧数据，忽略卸载或过期请求的返回。 */
-function useResource<T>(fetcher: () => Promise<T>) {
+function useResource<T>(fetcher: () => Promise<T>, active: boolean, refreshOnEnter = false) {
   const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(active);
   const [error, setError] = useState("");
   const generation = useRef(0);
   const mounted = useRef(false);
@@ -89,30 +98,36 @@ function useResource<T>(fetcher: () => Promise<T>) {
 
   useEffect(() => {
     mounted.current = true;
-    void reload();
     return () => {
       mounted.current = false;
-      generation.current += 1;
     };
-  }, [reload]);
+  }, []);
 
-  return { data, loading, error, reload };
+  // Docker 当前端点可被其他程序修改，重新进入时使用新清单。
+  const entered = useRef(false);
+  useEffect(() => {
+    if (active && !entered.current && (generation.current === 0 || refreshOnEnter)) void reload();
+    entered.current = active;
+  }, [active, reload, refreshOnEnter]);
+
+  function invalidate() {
+    generation.current++;
+    setData(null);
+    setLoading(false);
+    setError("");
+    if (entered.current) void reload();
+  }
+  return { data, loading, error, reload, invalidate };
 }
 
 function LoadError({
   title,
   message,
   hasData,
-  onRetry,
-  retryLabel,
-  disabled,
 }: {
   title: string;
   message: string;
   hasData: boolean;
-  onRetry: () => void;
-  retryLabel: string;
-  disabled: boolean;
 }) {
   return (
     <div className="ops-feedback ops-feedback-error" role="alert">
@@ -122,17 +137,23 @@ function LoadError({
         <p>{message}</p>
         {hasData && <p>当前展示上次读取的结果，请重试以获取最新状态。</p>}
       </div>
-      <button className="btn ops-button" disabled={disabled} onClick={onRetry}>
-        <RefreshCw size={14} aria-hidden="true" />
-        {retryLabel}
-      </button>
     </div>
   );
 }
 
-export default function ServicesCachesView() {
-  const services = useResource(serviceList);
-  const caches = useResource(cacheList);
+export default function ServicesCachesView({
+  section,
+  selectSection,
+}: {
+  section: OpsPane;
+  selectSection: (pane: OpsPane) => void;
+}) {
+  const { enabled } = useModules();
+  const services = useResource(serviceList, enabled.maintenance && section === "services");
+  const caches = useResource(cacheList, enabled.maintenance && section === "caches");
+  const runtimes = useResource(runtimeOverview, enabled.containers && section === "containers");
+  const docker = useResource(dockerContainers, enabled.containers && section === "docker", true);
+  const [serviceQuery, setServiceQuery] = useState("");
   const [serviceError, setServiceError] = useState("");
   const [serviceNotice, setServiceNotice] = useState("");
   const [cacheNotice, setCacheNotice] = useState("");
@@ -147,12 +168,28 @@ export default function ServicesCachesView() {
   const cancelButton = useRef<HTMLButtonElement | null>(null);
 
   const serviceItems = services.data?.services ?? [];
+  const query = serviceQuery.trim().toLowerCase();
+  const filteredServices = serviceItems.filter((item) =>
+    [
+      item.name,
+      item.manager === "brew" ? "Homebrew" : item.manager,
+      item.pid ? `PID ${item.pid}` : "",
+      stateView(item.state).label,
+    ].some((field) => field.toLowerCase().includes(query)),
+  );
   const runningCount = serviceItems.filter((service) => service.state === "started").length;
   const errorCount = serviceItems.filter((service) => service.state === "error").length;
-  const existingCaches = (caches.data ?? []).filter((cache) => cache.exists);
+  // 把最占空间的缓存排在最前，保留还未生成和只读的项目。
+  const cacheItems = [...(caches.data ?? [])].sort(
+    (a, b) => Number(b.exists) - Number(a.exists) || b.sizeBytes - a.sizeBytes,
+  );
+  const existingCaches = cacheItems.filter((cache) => cache.exists);
   const totalBytes = existingCaches.reduce((sum, cache) => sum + cache.sizeBytes, 0);
   const approx = existingCaches.some((cache) => cache.approx);
   const cleanableCount = existingCaches.filter((cache) => cache.cleanable).length;
+
+  const engineCount = runtimes.data?.engines.filter((engine) => engine.present).length;
+  const currentContext = runtimes.data?.contexts.find((context) => context.current);
 
   async function handleAction(manager: string, name: string, action: ServiceAction) {
     if (serviceOperation.current || services.loading) return;
@@ -173,7 +210,7 @@ export default function ServicesCachesView() {
   }
 
   function requestClean(cache: CacheInfo, trigger: HTMLButtonElement) {
-    if (cacheOperation.current || caches.loading) return;
+    if (cacheOperation.current || caches.loading || !cache.exists || !cache.cleanable) return;
     cleanTrigger.current = trigger;
     setCleanTarget(cache);
     setCleanError("");
@@ -200,89 +237,124 @@ export default function ServicesCachesView() {
 
   return (
     <div className="view ops-view">
-      <div className="view-head">
-        <div>
-          <div className="view-eyebrow">SERVICES & CACHES</div>
-          <h1>服务与缓存</h1>
-          <p className="view-sub">管理开发服务，查看缓存占用，让本地环境保持轻盈。</p>
-        </div>
-      </div>
-
-      <div className="ops-summary" aria-label="服务与缓存概览">
-        <div className="ops-stat">
-          <span className="ops-stat-icon">
-            <Activity size={19} aria-hidden="true" />
-          </span>
-          <div>
-            <span className="ops-stat-label">运行中的服务</span>
-            <strong>
-              {services.data ? runningCount : "—"}
-              <small>{services.data ? ` / ${serviceItems.length}` : ""}</small>
-            </strong>
-            <span className="ops-stat-caption">
-              {services.data
-                ? errorCount > 0
-                  ? `${errorCount} 项服务异常`
-                  : "已发现的本地服务"
-                : services.loading
-                  ? "正在读取服务状态"
-                  : "服务状态暂不可用"}
+      <PageHeader title={section === "caches" ? "缓存清理" : opsTitle(enabled)} />
+      {enabled.containers && section !== "caches" && (
+        <div className="ops-summary" role="group" aria-label="选择资源类型">
+          {enabled.maintenance && (
+            <button
+              aria-label="本地服务"
+              aria-pressed={section === "services"}
+              aria-controls="ops-services"
+              onClick={() => selectSection("services")}
+            >
+              <Server size={17} aria-hidden="true" />
+              <span>
+                本地服务
+                <strong>
+                  {services.error
+                    ? "读取失败"
+                    : !services.data
+                      ? services.loading
+                        ? "读取中…"
+                        : "查看服务状态"
+                      : serviceItems.length > 0
+                        ? `${runningCount} / ${serviceItems.length} 运行中`
+                        : "未发现服务"}
+                </strong>
+              </span>
+            </button>
+          )}
+          <button
+            aria-label="Docker 容器"
+            aria-pressed={section === "docker"}
+            aria-controls="ops-docker"
+            onClick={() => selectSection("docker")}
+          >
+            <Boxes size={17} aria-hidden="true" />
+            <span>
+              Docker 容器
+              <strong>
+                {docker.error
+                  ? "读取失败"
+                  : docker.loading
+                    ? "读取中…"
+                    : docker.data
+                      ? `${docker.data.containers.filter((c) => c.state === "running").length} / ${docker.data.containers.length} 运行中`
+                      : "状态与日志"}
+              </strong>
             </span>
-          </div>
-        </div>
-        <div className="ops-stat">
-          <span className="ops-stat-icon">
-            <HardDrive size={19} aria-hidden="true" />
-          </span>
-          <div>
-            <span className="ops-stat-label">缓存占用</span>
-            <strong>{caches.data ? `${approx ? "≥ " : ""}${humanSize(totalBytes)}` : "—"}</strong>
-            <span className="ops-stat-caption">
-              {caches.data
-                ? `${existingCaches.length} 项已生成缓存${approx ? " · 体积为统计下限" : ""}`
-                : caches.loading
-                  ? "正在统计缓存体积"
-                  : "缓存数据暂不可用"}
+          </button>
+          <button
+            aria-label="容器运行时"
+            aria-pressed={section === "containers"}
+            aria-controls="ops-containers"
+            onClick={() => selectSection("containers")}
+          >
+            <Container size={17} aria-hidden="true" />
+            <span>
+              容器运行时
+              <strong title={currentContext?.name}>
+                {runtimes.error
+                  ? "读取失败"
+                  : !runtimes.data
+                    ? runtimes.loading
+                      ? "读取中…"
+                      : "查看引擎和上下文"
+                    : currentContext
+                      ? `当前 · ${currentContext.name}`
+                      : `${engineCount} 个引擎`}
+              </strong>
             </span>
-          </div>
+          </button>
         </div>
-        <div className="ops-stat">
-          <span className="ops-stat-icon">
-            <Trash2 size={19} aria-hidden="true" />
-          </span>
-          <div>
-            <span className="ops-stat-label">支持清理</span>
-            <strong>
-              {caches.data ? cleanableCount : "—"}
-              <small> 项缓存</small>
-            </strong>
-            <span className="ops-stat-caption">通过工具的官方命令清理</span>
-          </div>
-        </div>
-      </div>
+      )}
 
-      <section className="ops-panel" aria-labelledby="ops-services-title">
+      <section
+        id="ops-services"
+        hidden={section !== "services"}
+        className="ops-panel"
+        aria-labelledby="ops-services-title"
+      >
         <div className="ops-panel-head">
           <div className="ops-section-title">
-            <Server size={19} aria-hidden="true" />
-            <div>
-              <h2 id="ops-services-title">本地服务</h2>
-              <p>管理 Homebrew 与 systemd 用户级服务。</p>
-            </div>
+            <h2 id="ops-services-title" tabIndex={-1}>
+              本地服务
+            </h2>
+            {errorCount > 0 && (
+              <span className="ops-badge ops-badge-error">{errorCount} 项异常</span>
+            )}
           </div>
-          <button
-            className="btn ops-button"
-            onClick={() => services.reload()}
+          {(serviceItems.length > 1 || serviceQuery) && (
+            <label className="ops-search">
+              <Search size={14} aria-hidden="true" />
+              <Input
+                type="search"
+                aria-label="搜索服务"
+                placeholder="名称、状态或 PID"
+                value={serviceQuery}
+                onChange={(event) => setServiceQuery(event.currentTarget.value)}
+              />
+            </label>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            className="ops-button"
+            onClick={() => {
+              setServiceNotice("");
+              setServiceError("");
+              void services.reload();
+            }}
             disabled={services.loading || busy !== null}
-            aria-label="刷新服务"
+            aria-label={services.error ? "重试服务" : "刷新服务"}
           >
             <RefreshCw
               size={14}
               className={services.loading ? "state-spinning" : ""}
               aria-hidden="true"
             />
-            {services.loading ? "读取中" : "刷新"}
-          </button>
+            {services.loading ? "读取中" : services.error ? "重试" : "刷新"}
+          </Button>
         </div>
 
         {services.error && (
@@ -290,9 +362,6 @@ export default function ServicesCachesView() {
             title="服务读取失败"
             message={services.error}
             hasData={services.data !== null}
-            onRetry={() => services.reload()}
-            retryLabel="重试服务"
-            disabled={services.loading || busy !== null}
           />
         )}
         {serviceError && (
@@ -327,21 +396,30 @@ export default function ServicesCachesView() {
             <StateBlock
               icon={Server}
               title="暂无可管理的服务"
-              detail="安装并配置 Homebrew 或 systemd 用户级服务后，可在这里管理。"
+              detail={
+                !services.data.notes.length
+                  ? "可管理 Homebrew 服务和 systemd 用户级服务。"
+                  : undefined
+              }
             />
           )}
-          {serviceItems.length > 0 && (
+          {serviceItems.length > 0 && filteredServices.length === 0 && (
+            <StateBlock size="sm">
+              没有匹配的服务。
+              <Button variant="link" size="xs" onClick={() => setServiceQuery("")}>
+                清空搜索
+              </Button>
+            </StateBlock>
+          )}
+          {filteredServices.length > 0 && (
             <ul className="ops-list" aria-label="本地服务列表">
-              {serviceItems.map((service) => {
+              {filteredServices.map((service) => {
                 const state = stateView(service.state);
                 const key = `${service.manager}::${service.name}`;
                 const rowBusy = busy?.key === key;
                 const running = service.state === "started";
                 return (
                   <li className="ops-row" key={key}>
-                    <span className={`ops-item-icon ops-item-icon-${state.tone}`}>
-                      <Server size={18} aria-hidden="true" />
-                    </span>
                     <div className="ops-item-info">
                       <div className="ops-item-heading">
                         <h3>{service.name}</h3>
@@ -365,8 +443,9 @@ export default function ServicesCachesView() {
                         <>
                           {running ? (
                             <>
-                              <button
-                                className="btn ops-button"
+                              <Button
+                                variant="secondary"
+                                className="ops-button"
                                 disabled={busy !== null || services.loading}
                                 onClick={() =>
                                   handleAction(service.manager, service.name, "restart")
@@ -375,27 +454,29 @@ export default function ServicesCachesView() {
                               >
                                 <RotateCw size={14} aria-hidden="true" />
                                 重启
-                              </button>
-                              <button
-                                className="btn ops-button"
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                className="ops-button"
                                 disabled={busy !== null || services.loading}
                                 onClick={() => handleAction(service.manager, service.name, "stop")}
                                 aria-label={`停止 ${service.name}`}
                               >
                                 <Square size={13} aria-hidden="true" />
                                 停止
-                              </button>
+                              </Button>
                             </>
                           ) : (
-                            <button
-                              className="btn ops-button ops-button-start"
+                            <Button
+                              variant="secondary"
+                              className="ops-button ops-button-start"
                               disabled={busy !== null || services.loading}
                               onClick={() => handleAction(service.manager, service.name, "start")}
                               aria-label={`启动 ${service.name}`}
                             >
                               <Play size={14} aria-hidden="true" />
                               启动
-                            </button>
+                            </Button>
                           )}
                         </>
                       )}
@@ -408,40 +489,50 @@ export default function ServicesCachesView() {
         </div>
       </section>
 
-      <section className="ops-panel" aria-labelledby="ops-caches-title">
+      <section
+        id="ops-caches"
+        hidden={section !== "caches"}
+        className="ops-panel"
+        aria-labelledby="ops-caches-title"
+      >
         <div className="ops-panel-head">
           <div className="ops-section-title">
-            <Database size={19} aria-hidden="true" />
-            <div>
-              <h2 id="ops-caches-title">开发缓存</h2>
-              <p>查看磁盘占用，按需清理可重新生成的缓存。</p>
-            </div>
+            <h2 id="ops-caches-title" tabIndex={-1}>
+              开发缓存
+            </h2>
+            {existingCaches.length > 0 && (
+              <>
+                <strong>
+                  {approx ? "≥ " : ""}
+                  {humanBytes(totalBytes)}
+                </strong>
+                <span>{cleanableCount} 项可清理</span>
+              </>
+            )}
           </div>
-          <button
+          <Button
+            variant="outline"
+            size="sm"
+            className="ops-button"
             ref={cacheRefresh}
-            className="btn ops-button"
-            onClick={() => caches.reload()}
+            onClick={() => {
+              setCacheNotice("");
+              void caches.reload();
+            }}
             disabled={caches.loading || cleanBusy}
-            aria-label="刷新缓存"
+            aria-label={caches.error ? "重试缓存" : "刷新缓存"}
           >
             <RefreshCw
               size={14}
               className={caches.loading ? "state-spinning" : ""}
               aria-hidden="true"
             />
-            {caches.loading ? "统计中" : "刷新"}
-          </button>
+            {caches.loading ? "统计中" : caches.error ? "重试" : "刷新"}
+          </Button>
         </div>
 
         {caches.error && (
-          <LoadError
-            title="缓存读取失败"
-            message={caches.error}
-            hasData={caches.data !== null}
-            onRetry={() => caches.reload()}
-            retryLabel="重试缓存"
-            disabled={caches.loading || cleanBusy}
-          />
+          <LoadError title="缓存读取失败" message={caches.error} hasData={caches.data !== null} />
         )}
         {cacheNotice && (
           <div className="ops-feedback ops-feedback-success" role="status">
@@ -459,54 +550,56 @@ export default function ServicesCachesView() {
               detail="缓存较多时可能需要一些时间。"
             />
           )}
-          {caches.data && caches.data.length === 0 && (
+          {caches.data && cacheItems.length === 0 && (
             <StateBlock
               icon={Database}
               title="暂无开发缓存"
               detail="尚未探测到 Homebrew、mise、npm、pip 等工具的缓存。"
             />
           )}
-          {caches.data && caches.data.length > 0 && (
+          {cacheItems.length > 0 && (
             <ul className="ops-list" aria-label="开发缓存列表">
-              {caches.data.map((cache) => (
+              {cacheItems.map((cache) => (
                 <li className="ops-row" key={cache.id}>
-                  <span className="ops-item-icon">
-                    <Database size={18} aria-hidden="true" />
-                  </span>
                   <div className="ops-item-info">
                     <div className="ops-item-heading">
                       <h3>{cache.name}</h3>
-                      {!cache.exists && <span className="ops-badge ops-badge-muted">未生成</span>}
-                      {cache.exists && !cache.cleanable && (
-                        <span className="ops-badge ops-badge-muted">仅查看</span>
-                      )}
                     </div>
                     <p className="ops-item-meta ops-path" title={cache.path}>
                       {cache.path}
                     </p>
                   </div>
                   <div className="ops-cache-actions">
+                    {cache.exists && totalBytes > 0 && (
+                      <div className="ops-share" aria-hidden="true">
+                        <div style={{ width: `${(cache.sizeBytes / totalBytes) * 100}%` }} />
+                      </div>
+                    )}
                     <span
                       className="ops-size"
                       title={cache.approx ? "体积为统计下限，实际占用可能更大" : undefined}
                     >
                       {cache.exists
-                        ? `${cache.approx ? "≥ " : ""}${humanSize(cache.sizeBytes)}`
+                        ? `${cache.approx ? "≥ " : ""}${humanBytes(cache.sizeBytes)}`
                         : "—"}
                     </span>
                     {cache.cleanable && cache.exists ? (
-                      <button
-                        className="btn ops-button"
+                      <Button
+                        variant="secondary"
+                        className="ops-button"
                         disabled={cleanBusy || caches.loading}
                         onClick={(event) => requestClean(cache, event.currentTarget)}
                         aria-label={`清理 ${cache.name} 缓存`}
                       >
                         <Trash2 size={14} aria-hidden="true" />
                         清理
-                      </button>
+                      </Button>
                     ) : (
-                      <span className="ops-readonly">
-                        {cache.exists ? "无官方清理命令" : "无需清理"}
+                      <span
+                        className="ops-readonly"
+                        title={cache.exists ? "无官方清理命令" : undefined}
+                      >
+                        {cache.exists ? "仅查看" : "未生成"}
                       </span>
                     )}
                   </div>
@@ -515,12 +608,47 @@ export default function ServicesCachesView() {
             </ul>
           )}
         </div>
-        <div className="ops-panel-foot">
-          <Info size={15} aria-hidden="true" />
-          <p>清理前可查看具体命令。体积标注「≥」表示统计下限，实际释放空间以清理结果为准。</p>
-        </div>
+        {existingCaches.length > 0 && (
+          <div className="ops-panel-foot">
+            <Info size={15} aria-hidden="true" />
+            <p>
+              按已统计的占用空间排序。{approx && "「≥」表示统计下限。"}清理前可核对实际执行的命令。
+            </p>
+          </div>
+        )}
       </section>
 
+      {enabled.containers && section === "docker" && (
+        <div id="ops-docker">
+          <Suspense fallback={<p role="status">正在打开 Docker 容器…</p>}>
+            <DockerSection
+              active={section === "docker"}
+              data={docker.data}
+              loading={docker.loading}
+              error={docker.error}
+              reload={docker.reload}
+              openRuntime={() => selectSection("containers")}
+            />
+          </Suspense>
+        </div>
+      )}
+      {enabled.containers && (section === "containers" || runtimes.data || runtimes.loading) && (
+        <div hidden={section !== "containers"} id="ops-containers">
+          <Suspense fallback={<p role="status">正在打开容器运行时…</p>}>
+            <RuntimeSection
+              data={runtimes.data}
+              loading={runtimes.loading}
+              error={runtimes.error}
+              onRetry={() => void runtimes.reload()}
+              // 切换成功后必须重读：context 变了，"当前"标记与可切换项都要跟着变。
+              onSwitched={() => {
+                docker.invalidate();
+                void runtimes.reload();
+              }}
+            />
+          </Suspense>
+        </div>
+      )}
       <Dialog
         open={cleanTarget !== null}
         onOpenChange={(open) => {
@@ -544,13 +672,8 @@ export default function ServicesCachesView() {
           }}
         >
           <div className="ops-dialog-head">
-            <span className="ops-stat-icon">
-              <Trash2 size={21} aria-hidden="true" />
-            </span>
             <DialogTitle>清理 {cleanTarget?.name} 缓存</DialogTitle>
-            <DialogDescription>
-              将运行工具的官方清理命令。后续使用时，工具可能需要重新下载或生成缓存。
-            </DialogDescription>
+            <DialogDescription>清理后，工具可能需要重新下载或生成缓存。</DialogDescription>
           </div>
           {cleanTarget && (
             <div className="ops-dialog-body">
@@ -558,7 +681,7 @@ export default function ServicesCachesView() {
                 <span>当前缓存占用</span>
                 <strong>
                   {cleanTarget.approx ? "≥ " : ""}
-                  {humanSize(cleanTarget.sizeBytes)}
+                  {humanBytes(cleanTarget.sizeBytes)}
                 </strong>
               </div>
               <p className="ops-path ops-clean-path">{cleanTarget.path}</p>
@@ -588,22 +711,28 @@ export default function ServicesCachesView() {
             </div>
           )}
           <div className="ops-dialog-foot">
-            <button
+            <Button
+              variant="secondary"
+              className="ops-button"
               ref={cancelButton}
-              className="btn ops-button"
               disabled={cleanBusy}
               onClick={() => setCleanTarget(null)}
             >
               取消
-            </button>
-            <button className="btn primary ops-button" disabled={cleanBusy} onClick={handleClean}>
+            </Button>
+            <Button
+              variant="default"
+              className="ops-button"
+              disabled={cleanBusy}
+              onClick={handleClean}
+            >
               {cleanBusy ? (
                 <LoaderCircle size={14} className="state-spinning" aria-hidden="true" />
               ) : (
                 <Trash2 size={14} aria-hidden="true" />
               )}
               {cleanBusy ? "清理中…" : cleanError ? "重试清理" : "确认清理"}
-            </button>
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

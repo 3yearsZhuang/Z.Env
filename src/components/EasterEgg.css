@@ -1,0 +1,113 @@
+.diagnostics-dialog {
+  width: min(640px, 92vw);
+}
+
+.diagnostics-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-tight);
+  padding: var(--pad-card);
+  border-bottom: 1px solid var(--border);
+}
+
+.diagnostics-dialog header p {
+  margin-top: var(--gap-tight);
+}
+
+.diagnostics-body {
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding-inline: var(--pad-card);
+}
+
+.diagnostics-body section {
+  padding-block: var(--gap-block);
+}
+
+.diagnostics-body section + section {
+  border-top: 1px solid var(--border);
+}
+
+.diagnostics-body h3 {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  margin-bottom: var(--gap-tight);
+}
+
+.diagnostics-body p,
+.diagnostics-body details,
+.diagnostics-donate {
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
+
+.diagnostics-body [role="alert"] {
+  color: var(--destructive);
+}
+
+.diagnostics-body summary {
+  margin-block: var(--gap-tight);
+  color: var(--primary);
+  cursor: pointer;
+}
+
+.diagnostics-logs {
+  overflow-y: auto;
+  max-height: 28vh;
+  padding: var(--gap-tight) var(--gap-block);
+  background: var(--surface-2);
+  border-radius: var(--r-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+
+.diagnostics-logs li {
+  display: grid;
+  grid-template-columns: 8ch 5ch minmax(0, 1fr);
+  gap: var(--gap-tight);
+}
+
+.diagnostics-logs time,
+.diagnostics-logs [data-level] {
+  color: var(--muted-foreground);
+}
+
+.diagnostics-logs [data-level="warn"] {
+  color: var(--warning);
+}
+
+.diagnostics-logs [data-level="error"] {
+  color: var(--destructive);
+}
+
+.diagnostics-donate {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap-block);
+  text-align: center;
+}
+
+.diagnostics-donate img {
+  width: min(180px, 100%);
+  aspect-ratio: 1;
+  object-fit: contain;
+  margin: 0 auto var(--gap-tight);
+}
+
+@media (max-width: 480px) {
+  .diagnostics-donate {
+    grid-template-columns: 1fr;
+  }
+
+  .diagnostics-logs li {
+    grid-template-columns: 8ch 1fr;
+  }
+
+  .diagnostics-logs li > :last-child {
+    grid-column: 1/-1;
+  }
+}

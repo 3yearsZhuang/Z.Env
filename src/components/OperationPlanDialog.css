@@ -1,89 +1,152 @@
 .operation-plan-dialog {
-  width: 650px;
-}
-.operation-plan-dialog header {
-  padding: 26px 42px 18px 26px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-}
-.operation-plan-dialog header p {
-  margin: 10px 0 0;
-  line-height: 1.7;
+  width: 640px;
 }
 .operation-plan-scroll {
   min-height: 0;
   overflow-y: auto;
-  padding: 20px 26px;
+  padding: var(--pad-card);
   font-size: var(--fs-base);
-  line-height: 1.8;
-}
-.operation-plan-scroll label {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  margin-bottom: 14px;
-}
-.operation-plan-scroll input,
-.operation-plan-scroll select {
-  width: 100%;
-  min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid transparent;
-  border-radius: var(--r-md);
-  background: var(--surface-2);
-  color: var(--foreground);
-  font: inherit;
-}
-.operation-plan-scroll input:focus,
-.operation-plan-scroll select:focus {
-  outline: none;
-  border-color: var(--primary);
-  background: var(--card);
-}
-.operation-plan-scroll dl {
-  margin: 14px 0;
-}
-.operation-plan-scroll dl > div {
-  margin: 12px 0;
-}
-.operation-plan-scroll dt {
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-  letter-spacing: 0.2px;
-  text-transform: uppercase;
-}
-.operation-plan-scroll dd {
-  margin: 0;
-}
-.operation-plan-scroll code {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  white-space: normal;
-}
-.operation-plan-scroll p,
-.operation-plan-scroll code,
-.operation-plan-scroll dd,
-.operation-plan-scroll li {
+  line-height: 1.65;
   overflow-wrap: anywhere;
 }
+.operation-plan-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap-block);
+}
+.operation-plan-fields > :is(p, small),
+.operation-plan-fields label:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.operation-plan-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-tight);
+  font-weight: 500;
+}
+.operation-plan-fields input,
+.operation-plan-fields select {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding-inline: var(--gap-grid);
+  border: 1px solid var(--control-border);
+  border-radius: var(--r-md);
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 400;
+}
+.operation-plan-fields input {
+  font-family: var(--font-mono);
+}
+.operation-plan-fields small,
+.operation-plan-dialog footer span {
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+.operation-plan-fields .operation-plan-invalid {
+  color: var(--destructive);
+}
+.operation-plan-preview {
+  display: flex;
+  margin-top: var(--gap-block);
+  justify-content: flex-end;
+}
+.operation-plan-scroll > :is(.notice, p) {
+  margin: var(--gap-block) 0 0;
+}
+.operation-plan-result {
+  margin-top: var(--gap-block);
+  border-top: 1px solid var(--border);
+}
+.operation-plan-result h3 {
+  margin: var(--gap-block) 0 var(--gap-tight);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  scroll-margin-bottom: 80px;
+}
+.operation-plan-result dl {
+  display: grid;
+  gap: var(--gap-tight);
+  padding: var(--gap-block);
+  background: var(--surface-2);
+  border-radius: var(--r-md);
+}
+.operation-plan-result dl > div {
+  display: grid;
+  grid-template-columns: 7em minmax(0, 1fr);
+  gap: var(--gap-tight);
+}
+.operation-plan-result dt {
+  color: var(--muted-foreground);
+}
+.operation-plan-scroll code {
+  font-size: var(--fs-sm);
+  white-space: normal;
+}
+.operation-plan-scroll ol,
+.operation-plan-scroll ul {
+  padding-left: var(--pad-card);
+}
 .operation-plan-scroll ol {
-  padding-left: 20px;
+  list-style: decimal;
+}
+.operation-plan-scroll ul {
+  list-style: disc;
 }
 .operation-plan-scroll li {
-  margin: 12px 0;
+  margin-block: var(--gap-tight);
 }
 .operation-plan-scroll li p {
-  margin: 2px 0;
+  color: var(--muted-foreground);
+}
+.operation-plan-scroll strong {
+  font-weight: 500;
 }
 .operation-plan-warning {
   color: var(--warning);
+  margin-bottom: var(--gap-tight);
+}
+.operation-plan-result > button {
+  display: flex;
+  margin: var(--gap-block) 0 0 auto;
 }
 .operation-plan-dialog footer {
-  display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 12px 22px;
-  border-top: 1px solid var(--border);
-  font-size: var(--fs-xs);
+}
+.operation-plan-dialog footer span {
+  flex: 1 1 240px;
+}
+@media (max-width: 580px) {
+  .operation-plan-fields,
+  .operation-plan-result dl > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .operation-plan-result dl > div {
+    gap: var(--gap-micro);
+  }
+}
+
+.operation-project-target {
+  grid-column: 1/-1;
+  display: grid;
+  gap: var(--gap-tight);
+  overflow-wrap: anywhere;
+}
+.operation-project-target code,
+.operation-project-target small {
   color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+}
+
+.operation-plan-result > details {
+  margin-block-start: var(--gap-block);
+  border-top: 1px solid var(--border);
+  padding-top: var(--gap-grid);
+}
+.operation-plan-result > details > summary {
+  cursor: pointer;
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
 }

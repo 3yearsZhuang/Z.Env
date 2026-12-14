@@ -47,22 +47,30 @@ pub enum Action {
     Uninstall,
     Bind,
     Unbind,
+    /// 切换 Docker context：改写 currentContext，不创建或删除任何实体。
+    SwitchContext,
+    StartContainer,
+    StopContainer,
+    RestartContainer,
+    InstallNpmDependencies,
 }
 impl Action {
     pub fn label(self) -> &'static str {
         self.label_for(InventoryTool::Node)
     }
     pub fn label_for(self, tool: InventoryTool) -> &'static str {
-        if tool == InventoryTool::Python {
-            return match self {
-                Self::Verify => "Python 实例重新验证",
-                Self::Install => "Python 安装",
-                Self::Uninstall => "Python 卸载",
-                Self::Bind => "Python 绑定",
-                Self::Unbind => "Python 解除绑定",
-            };
-        }
+        let python = tool == InventoryTool::Python;
         match self {
+            Self::SwitchContext => "切换 Docker context",
+            Self::StartContainer => "启动 Docker 容器",
+            Self::StopContainer => "停止 Docker 容器",
+            Self::RestartContainer => "重启 Docker 容器",
+            Self::InstallNpmDependencies => "安装项目 npm 依赖",
+            Self::Verify if python => "Python 实例重新验证",
+            Self::Install if python => "Python 安装",
+            Self::Uninstall if python => "Python 卸载",
+            Self::Bind if python => "Python 绑定",
+            Self::Unbind if python => "Python 解除绑定",
             Self::Verify => "Node.js 实例重新验证",
             Self::Install => "Node.js 安装",
             Self::Uninstall => "Node.js 卸载",
@@ -234,6 +242,7 @@ pub enum Outcome {
     Uninstalled,
     Bound,
     Unbound,
+    ContextSwitched,
     CompensationConflict,
     ScanIncomplete,
     PreconditionChanged,

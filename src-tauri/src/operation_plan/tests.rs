@@ -3,6 +3,10 @@ use super::*;
 mod preparation;
 #[cfg(unix)]
 mod recipe_cache;
+// context 切换不依赖 inventory 快照，因此不受 unix-only fixture 限制；
+// 但它的文件操作依赖 unix 权限语义，测试仍在 unix 下运行。
+#[cfg(unix)]
+mod runtime_context;
 #[cfg(unix)]
 use std::sync::atomic::AtomicUsize;
 
@@ -87,6 +91,12 @@ impl Fixture {
                     binding: None,
                 },
                 Action::Unbind => unreachable!(),
+                // context 切换不走 tool intent；fixture 只服务 Node/Python。
+                Action::SwitchContext
+                | Action::StartContainer
+                | Action::StopContainer
+                | Action::RestartContainer
+                | Action::InstallNpmDependencies => unreachable!(),
                 Action::Install => PlanIntent::Install {
                     provider_id: ProviderId::Mise,
                     package_id: "node".into(),
@@ -151,6 +161,25 @@ fn exact_version_policy_rejects_ranges_and_shell_arguments() {
     }
     assert!(exact_version("22.1.0"));
 }
+#[cfg(unix)]
+#[test]
+fn module_cycle_invalidates_only_the_affected_tool_preview() {
+    let f = Fixture::new();
+    let id = f.plan().plan_id;
+    let ai = crate::ai_workspace::Service::default();
+    crate::modules::tests::cycle_module("containers", &f.service, &ai);
+    assert!(lock(&f.service.state)
+        .plans
+        .iter()
+        .any(|p| p.view.plan_id == id));
+    crate::modules::tests::cycle_module("development", &f.service, &ai);
+    assert!(matches!(
+        f.execute(&id, |_, _, _, _| panic!("已撤销的计划不得执行")),
+        Err(PlanError::Consumed)
+    ));
+    assert!(!f._dir.path().join("journal").exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn readonly_preview_is_bound_to_snapshot_and_does_not_create_journal() {

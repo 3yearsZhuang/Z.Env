@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronUp, CircleCheck, CircleX, ListTodo, LoaderCircle, X } from "lucide-react";
 import { errorMessage, operationCancel, operationList, type Operation } from "../api";
 import "./TaskPanel.css";
+import { Button } from "./ui/button";
 
 const LABELS = {
   running: "进行中",
@@ -35,8 +36,11 @@ export default function TaskPanel() {
   const pendingRef = useRef(new Set<string>());
   useEffect(() => {
     let stopped = false;
+    let polling = false;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
+      if (stopped || polling || document.hidden) return;
+      polling = true;
       try {
         const next = await operationList();
         if (!stopped) {
@@ -52,11 +56,18 @@ export default function TaskPanel() {
       } catch {
         if (!stopped) setDisconnected(true);
       }
-      if (!stopped) timer = setTimeout(poll, 1000);
+      polling = false;
+      if (!stopped && !document.hidden) timer = setTimeout(poll, 1000);
     };
+    const resume = () => {
+      clearTimeout(timer);
+      void poll();
+    };
+    document.addEventListener("visibilitychange", resume);
     void poll();
     return () => {
       stopped = true;
+      document.removeEventListener("visibilitychange", resume);
       clearTimeout(timer);
     };
   }, []);
@@ -78,18 +89,28 @@ export default function TaskPanel() {
   if (!jobs.length) return null;
   const active = jobs.find((j) => j.status === "running");
   return (
-    <details className="task-panel task-center">
+    <details
+      className="task-center"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !event.currentTarget.open) return;
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus();
+      }}
+    >
       <summary className="task-center-toggle">
-        {active ? (
+        {active && !disconnected ? (
           <LoaderCircle size={16} className="task-center-spinner" aria-hidden="true" />
         ) : (
           <ListTodo size={16} aria-hidden="true" />
         )}
-        <span className="task-center-title">{active ? `${active.label}进行中…` : "最近任务"}</span>
+        <span className="task-center-title">
+          {active && !disconnected ? `${active.label}进行中…` : "最近任务"}
+        </span>
+        {disconnected && <span className="task-center-offline">连接中断 · 正在重试</span>}
         <span className="task-center-count">{jobs.length}</span>
         <ChevronUp size={15} className="task-center-chevron" aria-hidden="true" />
       </summary>
-      <div className="task-center-body">
+      <div className="task-center-body" tabIndex={0} role="region" aria-label="任务列表">
         {disconnected && (
           <p className="task-center-warning" role="status">
             任务状态暂时无法更新，正在重试。下方显示上次获取的结果。
@@ -98,13 +119,14 @@ export default function TaskPanel() {
         {error && (
           <div className="task-center-error" role="alert">
             <span>{error}</span>
-            <button
-              className="btn-ghost icon-only"
+            <Button
+              variant="outline"
+              className="icon-only"
               aria-label="关闭任务错误提示"
               onClick={() => setError("")}
             >
               <X size={14} />
-            </button>
+            </Button>
           </div>
         )}
         {jobs.map((job) => {
@@ -122,10 +144,7 @@ export default function TaskPanel() {
                 </span>
               </div>
               {job.steps && job.steps.length > 0 && (
-                <ol
-                  aria-label={`${job.label}的执行步骤`}
-                  style={{ paddingLeft: 20, fontSize: 12, lineHeight: 1.8 }}
-                >
+                <ol aria-label={`${job.label}的执行步骤`} className="task-center-steps">
                   {job.steps.map((step, index) => (
                     <li key={index}>
                       {STEP_LABELS[step.kind]} · {STEP_STATUSES[step.status]}
@@ -151,14 +170,16 @@ export default function TaskPanel() {
                   </pre>
                 </details>
                 {job.status === "running" && (
-                  <button
-                    className="btn xs task-center-cancel"
-                    disabled={cancelling}
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    className="task-center-cancel"
+                    disabled={cancelling || disconnected}
                     aria-label={`取消任务：${job.label}`}
                     onClick={() => void cancel(job)}
                   >
                     {cancelling ? "正在取消…" : "取消任务"}
-                  </button>
+                  </Button>
                 )}
               </div>
             </section>

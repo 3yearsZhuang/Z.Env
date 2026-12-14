@@ -60,7 +60,7 @@ struct ReadFile {
     text: Option<String>,
     stamp: Option<Stamp>,
 }
-fn read(path: &Path) -> Result<ReadFile, &'static str> {
+fn read(path: &Path, local: bool, limit: usize) -> Result<ReadFile, &'static str> {
     let canonical = match path.canonicalize() {
         Ok(p) => p,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -78,6 +78,9 @@ fn read(path: &Path) -> Result<ReadFile, &'static str> {
         }
         Err(_) => return Err("fileAccess"),
     };
+    if local && (canonical != path || path.symlink_metadata().map_or(true, |m| !m.is_file())) {
+        return Err("externalOrSpecialFile");
+    }
     let mut open = OpenOptions::new();
     open.read(true);
     #[cfg(unix)]
@@ -89,10 +92,10 @@ fn read(path: &Path) -> Result<ReadFile, &'static str> {
     let before = stamp(&canonical, &file)?;
     let mut bytes = vec![];
     (&file)
-        .take(PER_FILE as u64 + 1)
+        .take(limit as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| "fileRead")?;
-    if bytes.len() > PER_FILE {
+    if bytes.len() > limit {
         return Err("fileBudget");
     }
     if before != stamp(&canonical, &file)? || path.canonicalize().ok() != Some(canonical.clone()) {
@@ -113,9 +116,16 @@ fn read(path: &Path) -> Result<ReadFile, &'static str> {
 #[derive(Default)]
 pub(super) struct Reader {
     files: Vec<ReadFile>,
+    local: bool,
     bytes: usize,
 }
 impl Reader {
+    pub fn local() -> Self {
+        Self {
+            local: true,
+            ..Default::default()
+        }
+    }
     pub fn read(&mut self, path: &Path) -> Result<Option<String>, &'static str> {
         if let Some(file) = self
             .files
@@ -127,7 +137,7 @@ impl Reader {
         if self.files.len() >= 96 {
             return Err("fileCountBudget");
         }
-        let file = read(path)?;
+        let file = read(path, self.local, PER_FILE)?;
         self.bytes += file.text.as_ref().map_or(0, String::len);
         if self.bytes > TOTAL {
             return Err("metadataBudget");
@@ -141,7 +151,7 @@ impl Reader {
     }
     pub fn unchanged(&self) -> bool {
         self.files.iter().all(|old| {
-            read(Path::new(&old.evidence.path)).is_ok_and(|new| {
+            read(Path::new(&old.evidence.path), self.local, PER_FILE).is_ok_and(|new| {
                 new.evidence.sha256 == old.evidence.sha256
                     && new.evidence.canonical_path == old.evidence.canonical_path
                     && new.evidence.exists == old.evidence.exists
@@ -149,6 +159,11 @@ impl Reader {
             })
         })
     }
+}
+
+/// 锁文件单独设限，避免扩大常规体检中每个配置文件的读取预算。
+pub(crate) fn local_text(path: &Path, limit: usize) -> Result<Option<String>, &'static str> {
+    Ok(read(path, true, limit)?.text)
 }
 
 /// 目录成员变化可能引入此前不存在的 local/平台配置，不能只比较已读取文件。

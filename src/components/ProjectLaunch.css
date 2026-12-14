@@ -1,0 +1,82 @@
+.project-launch .dialog-body {
+  font-size: var(--fs-base);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.launch-directory,
+.launch-git,
+.project-launch label {
+  display: flex;
+  gap: var(--gap-tight);
+  align-items: center;
+}
+.launch-directory {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.launch-directory > code {
+  white-space: pre-wrap;
+  user-select: text;
+}
+.launch-directory > [role="alert"] {
+  grid-column: 2 / -1;
+}
+.launch-git {
+  flex-wrap: wrap;
+  margin-top: calc(-1 * var(--gap-tight));
+}
+.launch-git code,
+.launch-last code {
+  padding-inline: var(--gap-micro);
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+}
+.launch-git,
+.project-launch .dialog-body p {
+  font-size: var(--fs-sm);
+  color: var(--muted-foreground);
+}
+.project-launch .dialog-body .launch-warning {
+  color: var(--warning);
+}
+.project-launch [role="alert"] {
+  color: var(--destructive);
+}
+.launch-receipt strong {
+  color: var(--success);
+  font-weight: 500;
+}
+.project-launch fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-tight);
+}
+.project-launch label {
+  min-height: 44px;
+  padding: var(--gap-tight) var(--gap-grid);
+  border-radius: var(--r-md);
+  border: 1px solid var(--control-border);
+  cursor: pointer;
+  font-weight: 500;
+}
+.project-launch label:hover {
+  background: var(--surface-2);
+}
+.project-launch label:has(:checked) {
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+  border-color: var(--primary);
+}
+.project-launch label:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.project-launch input {
+  margin-left: auto;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
+.launch-last {
+  border-top: 1px solid var(--border);
+  padding-top: var(--gap-grid);
+}

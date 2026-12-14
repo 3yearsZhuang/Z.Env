@@ -9,11 +9,9 @@ use super::{
 use crate::{
     domain::{PackageKind, Platform, ProviderId},
     inventory::query::InventoryTool,
+    strict_json::UniqueJsonValue,
 };
-use serde::{
-    de::{MapAccess, SeqAccess, Visitor},
-    Deserialize, Deserializer, Serialize, Serializer,
-};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeSet;
 
 const MAX_PATH_BYTES: usize = 4096;
@@ -57,107 +55,6 @@ impl<'de> Deserialize<'de> for AnyPlanRequestV2 {
         };
         request.validate().map_err(serde::de::Error::custom)?;
         Ok(request)
-    }
-}
-
-/// 在转为 Value 前递归拒绝重复键，保留旧 Tool 直接 serde 解码的严格拒绝行为。
-/// 已经被传输层折叠的 Value 无法恢复原始键；这里保证原始 JSON 合同的解码边界。
-struct UniqueJsonValue(serde_json::Value);
-
-impl<'de> Deserialize<'de> for UniqueJsonValue {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct UniqueValueVisitor;
-
-        impl<'de> Visitor<'de> for UniqueValueVisitor {
-            type Value = UniqueJsonValue;
-
-            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-                formatter.write_str("a JSON value with unique object keys")
-            }
-
-            fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
-                Ok(UniqueJsonValue(serde_json::Value::Bool(value)))
-            }
-
-            fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E> {
-                Ok(UniqueJsonValue(serde_json::Value::Number(value.into())))
-            }
-
-            fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
-                Ok(UniqueJsonValue(serde_json::Value::Number(value.into())))
-            }
-
-            fn visit_i128<E: serde::de::Error>(self, value: i128) -> Result<Self::Value, E> {
-                let deserializer = serde::de::value::I128Deserializer::new(value);
-                serde_json::Number::deserialize(deserializer)
-                    .map(serde_json::Value::Number)
-                    .map(UniqueJsonValue)
-            }
-
-            fn visit_u128<E: serde::de::Error>(self, value: u128) -> Result<Self::Value, E> {
-                let deserializer = serde::de::value::U128Deserializer::new(value);
-                serde_json::Number::deserialize(deserializer)
-                    .map(serde_json::Value::Number)
-                    .map(UniqueJsonValue)
-            }
-
-            fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E> {
-                Ok(UniqueJsonValue(serde_json::Number::from_f64(value).map_or(
-                    serde_json::Value::Null,
-                    serde_json::Value::Number,
-                )))
-            }
-
-            fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
-                self.visit_string(value.to_owned())
-            }
-
-            fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
-                Ok(UniqueJsonValue(serde_json::Value::String(value)))
-            }
-
-            fn visit_none<E>(self) -> Result<Self::Value, E> {
-                Ok(UniqueJsonValue(serde_json::Value::Null))
-            }
-
-            fn visit_some<D: Deserializer<'de>>(
-                self,
-                deserializer: D,
-            ) -> Result<Self::Value, D::Error> {
-                UniqueJsonValue::deserialize(deserializer)
-            }
-
-            fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                Ok(UniqueJsonValue(serde_json::Value::Null))
-            }
-
-            fn visit_seq<A: SeqAccess<'de>>(
-                self,
-                mut sequence: A,
-            ) -> Result<Self::Value, A::Error> {
-                let mut values = Vec::new();
-                while let Some(value) = sequence.next_element::<UniqueJsonValue>()? {
-                    values.push(value.0);
-                }
-                Ok(UniqueJsonValue(serde_json::Value::Array(values)))
-            }
-
-            fn visit_map<A: MapAccess<'de>>(self, mut object: A) -> Result<Self::Value, A::Error> {
-                let mut values = serde_json::Map::new();
-                while let Some(key) = object.next_key::<String>()? {
-                    if values.contains_key(&key) {
-                        return Err(serde::de::Error::custom(format!(
-                            "duplicate JSON object key: {key}"
-                        )));
-                    }
-                    let value = object.next_value::<UniqueJsonValue>()?;
-                    values.insert(key, value.0);
-                }
-                Ok(UniqueJsonValue(serde_json::Value::Object(values)))
-            }
-        }
-
-        deserializer.deserialize_any(UniqueValueVisitor)
     }
 }
 
@@ -256,7 +153,7 @@ impl RecipePlanRequestV2 {
             validate_version(item.tool_id, &item.version)?;
             validate_id(&item.snapshot_request_id)?;
             if let RecipeSelectionV2::Reuse { installation_id } = &item.selection {
-                validate_id(installation_id)?;
+                validate_reuse(installation_id, item.tool_id, &item.version, None)?;
             }
         }
         Ok(())
@@ -484,7 +381,7 @@ impl RecipeOperationPlanV2 {
                 locator,
             } = &item.target
             {
-                validate_id(installation_id)?;
+                validate_reuse(installation_id, item.tool_id, &item.version, Some(locator))?;
                 validate_path(locator)?;
             }
             if item.declarations.files.len() > MAX_DECLARATION_FILES {
@@ -567,6 +464,34 @@ fn validate_id(id: &str) -> Result<(), &'static str> {
     } else {
         Err("Recipe ID must be 1..128 ASCII letters, numbers, hyphens or underscores")
     }
+}
+
+// 不放宽 planId 和 snapshotRequestId 的约束。来源、工具与版本在签发前还需用实际清单重验。
+fn validate_reuse(
+    id: &str,
+    tool: InventoryTool,
+    version: &str,
+    locator: Option<&str>,
+) -> Result<(), &'static str> {
+    if super::valid_id(id) {
+        return Ok(());
+    }
+    let fields = crate::inventory::identity_fields(id).ok_or("Invalid inventory identity")?;
+    let name = tool_name(tool);
+    if fields[..5]
+        != [
+            Some(name),
+            Some("mise"),
+            Some(name),
+            Some("runtime"),
+            Some("macos"),
+        ]
+        || fields[8] != Some(version)
+        || locator.is_some_and(|path| Some(path) != fields[5])
+    {
+        return Err("Recipe reuse identity does not match its target");
+    }
+    validate_path(fields[5].ok_or("Missing installation locator")?)
 }
 
 fn validate_path(path: &str) -> Result<(), &'static str> {

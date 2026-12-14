@@ -194,7 +194,7 @@ fn python(platform: Platform) -> CatalogTool {
     result.project_check = if platform == Platform::Macos {
         support(
             EntryState::Integrated,
-            "已接入声明、候选与 mise 绑定后的受控解析核验；已有 .venv 与终端/IDE 继承仍待核对",
+            "支持核对项目声明、候选和 .venv 基础解释器，mise 绑定后还会验证受控解析。终端/IDE 仍需单独确认。",
         )
     } else {
         support(

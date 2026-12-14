@@ -10,6 +10,7 @@ use serde::Serialize;
 pub enum DoctorLevel {
     /// 正常或平台不适用。
     Ok,
+    Skipped,
     /// 有问题但功能仍可用。
     Warn,
     /// 关键依赖缺失，核心功能不可用。
@@ -30,13 +31,25 @@ pub struct DoctorCheck {
 }
 
 /// 执行全部体检项，返回固定顺序的结果列表。
-pub fn run() -> Vec<DoctorCheck> {
+pub fn run(containers: bool) -> Vec<DoctorCheck> {
     vec![
         check_mise(),
         check_path_duplicates(),
         check_path_ghosts(),
         check_shell_integration(),
         check_managed_health(),
+        if containers {
+            check_container_runtime()
+        } else {
+            DoctorCheck {
+                id: "container-runtime".into(),
+                title: "容器运行时".into(),
+                level: DoctorLevel::Skipped,
+                detail: "容器管理已停用，未检查引擎和上下文。".into(),
+                hint: String::new(),
+                fixable: false,
+            }
+        },
     ]
 }
 
@@ -358,6 +371,53 @@ fn check_managed_health() -> DoctorCheck {
     }
 }
 
+/// 容器运行时：只报告已装却连不上的引擎，不做启停（需另行走操作计划）。
+/// 完全没装引擎记 Ok 而非 Warn——不用容器不是环境缺陷。
+fn check_container_runtime() -> DoctorCheck {
+    let overview = crate::runtimes::overview();
+    let present: Vec<String> = overview
+        .engines
+        .iter()
+        .filter(|e| e.present)
+        .map(|e| e.name.clone())
+        .collect();
+    let stopped: Vec<String> = overview
+        .engines
+        .iter()
+        .filter(|e| e.present && e.state == crate::runtimes::EngineState::Stopped)
+        .map(|e| e.name.clone())
+        .collect();
+
+    if present.is_empty() {
+        return DoctorCheck {
+            id: "container-runtime".into(),
+            title: "容器运行时".into(),
+            level: DoctorLevel::Ok,
+            detail: "未安装容器运行时，本机不涉及容器工作流".into(),
+            hint: "需要时可在「支持列表」查看 OrbStack / Docker Desktop / Podman 的安装入口".into(),
+            fixable: false,
+        };
+    }
+    if stopped.is_empty() {
+        return DoctorCheck {
+            id: "container-runtime".into(),
+            title: "容器运行时".into(),
+            level: DoctorLevel::Ok,
+            detail: format!("{} 已就绪", present.join("、")),
+            hint: String::new(),
+            fixable: false,
+        };
+    }
+    DoctorCheck {
+        id: "container-runtime".into(),
+        title: "容器运行时".into(),
+        level: DoctorLevel::Warn,
+        detail: format!("{} 已安装但当前连不上引擎", stopped.join("、")),
+        hint: "请手动启动对应引擎；本应用不代为启停容器运行时".into(),
+        fixable: false,
+    }
+}
+
 use crate::error::AppError;
 
 #[cfg(test)]
@@ -421,5 +481,39 @@ mod tests {
                 "{id} 应返回 Unsupported"
             );
         }
+    }
+
+    #[test]
+    fn container_runtime_check_is_readonly_and_never_claims_fix() {
+        let check = check_container_runtime();
+        assert_eq!(check.id, "container-runtime");
+        // 该检查只读：不得声明可一键修复，避免应用替用户启停引擎。
+        assert!(!check.fixable);
+        assert!(matches!(
+            fix("container-runtime"),
+            Err(AppError::Unsupported(_))
+        ));
+        // 未装引擎时不应把"不用容器"当成环境问题。
+        if check.detail.contains("未安装") {
+            assert_eq!(check.level, DoctorLevel::Ok);
+        }
+    }
+
+    #[test]
+    fn run_includes_container_runtime_last() {
+        let checks = run(true);
+        let ids: Vec<&str> = checks.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids.last().copied(), Some("container-runtime"));
+        assert_eq!(
+            ids,
+            vec![
+                "mise",
+                "path-duplicates",
+                "path-ghosts",
+                "shell-integration",
+                "managed-health",
+                "container-runtime",
+            ]
+        );
     }
 }

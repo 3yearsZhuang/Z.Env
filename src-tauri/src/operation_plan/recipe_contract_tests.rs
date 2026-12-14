@@ -244,3 +244,49 @@ fn exact_input_budgets_are_utf8_and_match_existing_tool_version_policies() {
         assert!(serde_json::from_value::<RecipePlanRequestV2>(value).is_ok());
     }
 }
+
+#[test]
+fn real_inventory_reuse_is_lossless_and_scoped_to_the_selected_target() {
+    let inventory: Value = serde_json::from_str(include_str!(
+        "../../../fixtures/python-inventory/contract-v1.json"
+    ))
+    .unwrap();
+    let item = &inventory["installations"][0];
+    let id = item["installationId"].as_str().unwrap();
+    assert!(id.len() > 128);
+    let mut request = contract()["requests"]["pythonReuse"].clone();
+    let row = &mut request["request"]["items"][0];
+    row["version"] = item["version"].clone();
+    row["selection"]["installationId"] = json!(id);
+    let parsed: RecipePlanRequestV2 = serde_json::from_value(request.clone()).unwrap();
+    assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+    request["request"]["items"][0]["snapshotRequestId"] = json!(id);
+    assert!(serde_json::from_value::<RecipePlanRequestV2>(request).is_err());
+
+    let mut plan = contract()["plans"]["mixed"].clone();
+    let target = &mut plan["plan"]["items"][1]["target"];
+    let locator = "/tmp/中文:路径;python";
+    let identity = format!("installation:v1:6:python;4:mise;6:python;7:runtime;5:macos;{}:{locator};-;-;7:3.13.15;5:arm64;", locator.len());
+    target["locator"] = json!(locator);
+    target["installationId"] = json!(identity);
+    let parsed: RecipeOperationPlanV2 = serde_json::from_value(plan.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), plan);
+    assert!(!parsed.plan.capability.can_execute);
+    plan["plan"]["items"][1]["target"]["locator"] = json!("/different");
+    assert!(serde_json::from_value::<RecipeOperationPlanV2>(plan).is_err());
+
+    for bad in [
+        identity.replace("4:mise", "5:pyenv"),
+        identity.replace("3.13.15", "3.13.14"),
+        identity.replace("6:python", "4:node"),
+        identity.replace("6:python", "06:python"),
+        identity.replace("中文", "中"),
+        identity.replace("arm64", "a\nm64"),
+        identity.replace("5:macos", "5:linux"),
+        format!("{identity};"),
+        format!("{identity}{}", "x".repeat(16384)),
+        id[..id.len() - 1].to_owned(),
+    ] {
+        assert!(validate_reuse(&bad, InventoryTool::Python, "3.13.15", None).is_err());
+    }
+}

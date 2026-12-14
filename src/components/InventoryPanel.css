@@ -1,0 +1,256 @@
+/* Node 与 Python 共用同一组来源、实例与证据布局。 */
+.inventory-panel {
+  min-width: 0;
+  padding: var(--pad-card);
+  border-radius: var(--r-lg);
+  background: var(--card);
+  box-shadow: var(--surface-shadow);
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.inventory-panel code {
+  font-family: var(--font-mono);
+  white-space: normal;
+}
+.inventory-head,
+.inventory-list-head,
+.inventory-actions,
+.inventory-source-head,
+.inventory-instance summary,
+.inventory-instance-title,
+.inventory-instance-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-tight);
+  min-width: 0;
+}
+.inventory-head,
+.inventory-list-head,
+.inventory-source-head {
+  justify-content: space-between;
+}
+.inventory-head {
+  margin-bottom: var(--gap-block);
+}
+.inventory-head h2 {
+  scroll-margin-top: var(--pad-page);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+.inventory-head h2:focus {
+  outline: none;
+}
+.inventory-body > [role="status"],
+.inventory-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-tight);
+  margin-bottom: var(--gap-block);
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+}
+.inventory-feedback {
+  align-items: flex-start;
+  padding: var(--gap-tight) var(--gap-block);
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 7%, var(--card));
+  border-radius: var(--r-sm);
+}
+.inventory-feedback > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.inventory-feedback > div {
+  flex: 1;
+  min-width: 0;
+}
+.inventory-feedback strong {
+  font-weight: 600;
+}
+.inventory-sources {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--gap-tight);
+  list-style: none;
+}
+.inventory-source {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--gap-tight) var(--gap-grid);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  font-size: var(--fs-sm);
+}
+.inventory-source-head {
+  flex-wrap: nowrap;
+  gap: var(--gap-micro);
+}
+.inventory-source h3 {
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+.inventory-source-refresh {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-xs);
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.inventory-source-refresh:hover:enabled {
+  background: var(--card);
+  color: var(--primary);
+}
+.inventory-source-refresh:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.inventory-source-status,
+.inventory-source-count,
+.inventory-source-time,
+.inventory-list-head p,
+.inventory-list-head h3 span,
+.inventory-fields dt,
+.inventory-footnote,
+.inventory-empty {
+  color: var(--muted-foreground);
+}
+.inventory-source-status {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-tight);
+}
+.inventory-source-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+.inventory-source-status.is-complete::before {
+  background: var(--success);
+}
+.inventory-source-flags {
+  display: grid;
+  color: var(--warning);
+}
+.inventory-source-time {
+  margin-top: auto;
+  font-size: var(--fs-xs);
+}
+.inventory-list-head {
+  margin: var(--pad-card) 0 var(--gap-tight);
+  font-size: var(--fs-sm);
+}
+.inventory-list-head h3,
+.inventory-instance-body :is(h3, h4) {
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+.inventory-list-head h3 span {
+  margin-left: var(--gap-micro);
+}
+.inventory-instance {
+  border-top: 1px solid var(--border);
+}
+.inventory-instance summary {
+  flex-wrap: nowrap;
+  padding-block: var(--gap-grid);
+  cursor: pointer;
+  list-style: none;
+  scroll-margin-top: var(--gap-block);
+}
+.inventory-instance summary::-webkit-details-marker {
+  display: none;
+}
+.inventory-instance summary:hover .inventory-instance-title strong {
+  color: var(--primary);
+}
+.inventory-instance-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  align-items: center;
+  gap: var(--gap-micro) var(--gap-block);
+  grid-template-columns: minmax(180px, 0.75fr) minmax(0, 1fr);
+}
+.inventory-instance-title strong {
+  font-size: var(--fs-md);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+.inventory-instance-meta,
+.inventory-location {
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+}
+.inventory-instance-meta > * + *::before {
+  content: "·";
+  margin-right: var(--gap-tight);
+}
+.inventory-location {
+  grid-column: 1 / -1;
+}
+.inventory-disclosure {
+  color: var(--muted-foreground);
+  flex-shrink: 0;
+}
+.inventory-instance details[open] > summary .inventory-disclosure {
+  transform: rotate(180deg);
+}
+.inventory-instance-body {
+  padding-bottom: var(--gap-block);
+  font-size: var(--fs-sm);
+}
+.inventory-instance-body > :is(h3, h4) {
+  margin-top: var(--gap-block);
+}
+.inventory-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap-tight) var(--gap-block);
+  padding-block: var(--gap-grid);
+}
+.inventory-fields > div:nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+.inventory-evidence {
+  display: grid;
+  gap: var(--gap-tight);
+  margin-top: var(--gap-tight);
+}
+.inventory-evidence li {
+  padding: var(--gap-grid);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+.inventory-empty {
+  padding: var(--gap-block);
+  text-align: center;
+  border-block: 1px solid var(--border);
+}
+.inventory-footnote {
+  margin-top: var(--gap-block);
+  font-size: var(--fs-sm);
+}
+@container (max-width: 550px) {
+  .inventory-sources {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .inventory-instance-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 260px) {
+  .inventory-sources,
+  .inventory-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

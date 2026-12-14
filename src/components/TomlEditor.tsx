@@ -3,7 +3,7 @@
 // 这里只组装真正需要的扩展（行号、历史、括号匹配、语法高亮），不引入 basicSetup
 // 全家桶（autocomplete / lint / search / 多光标指令等），chunk 体积约为原来的三分之一。
 import { useEffect, useRef } from "react";
-import { EditorState } from "@codemirror/state";
+import { Annotation, EditorState } from "@codemirror/state";
 import {
   EditorView,
   drawSelection,
@@ -16,50 +16,60 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import {
   StreamLanguage,
   bracketMatching,
-  defaultHighlightStyle,
+  HighlightStyle,
   indentOnInput,
   syntaxHighlighting,
 } from "@codemirror/language";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
+import { tags } from "@lezer/highlight";
 
 export interface TomlEditorProps {
   value: string;
   onChange: (value: string) => void;
+  onSave?: () => void;
 }
+
+const externalChange = Annotation.define<boolean>();
+const highlighting = HighlightStyle.define([
+  { tag: tags.comment, color: "var(--muted-foreground)" },
+  { tag: tags.atom, color: "var(--primary)", fontWeight: "600" },
+  { tag: [tags.string, tags.number], color: "var(--success)" },
+  { tag: tags.propertyName, fontWeight: "500" },
+]);
 
 /** 主题直接吃设计令牌：明暗由 <html>.dark 驱动，调用方不再需要传 dark。 */
 const zenvTheme = EditorView.theme({
   "&": {
-    height: "380px",
+    height: "100%",
     fontSize: "var(--fs-base)",
     backgroundColor: "var(--card)",
     color: "var(--foreground)",
-    border: "1px solid var(--border)",
-    borderRadius: "var(--r-md)",
-    overflow: "hidden",
   },
-  "&.cm-focused": { outline: "none", borderColor: "var(--primary)" },
-  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6" },
-  ".cm-content": { padding: "10px 0" },
+  "&.cm-focused": { outline: "none" },
+  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.7", overflow: "auto" },
+  ".cm-content": { padding: "16px 0", fontVariantNumeric: "tabular-nums" },
   ".cm-gutters": {
     backgroundColor: "transparent",
     color: "var(--muted-foreground)",
     border: "none",
+    paddingInline: "8px",
   },
   ".cm-activeLine": { backgroundColor: "var(--surface-2)" },
   ".cm-activeLineGutter": { backgroundColor: "transparent" },
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
-    backgroundColor: "var(--accent)",
+    backgroundColor: "color-mix(in srgb, var(--primary) 22%, transparent)",
   },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--foreground)" },
 });
 
-export default function TomlEditor({ value, onChange }: TomlEditorProps) {
+export default function TomlEditor({ value, onChange, onSave }: TomlEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   // 回调走 ref：编辑器实例只在挂载时创建一次，避免每次渲染重建并丢光标。
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
 
   useEffect(() => {
     const parent = host.current;
@@ -77,11 +87,27 @@ export default function TomlEditor({ value, onChange }: TomlEditorProps) {
           indentOnInput(),
           bracketMatching(),
           StreamLanguage.define(toml),
-          syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-          keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+          syntaxHighlighting(highlighting),
+          EditorView.contentAttributes.of({ "aria-label": "TOML 配置内容", spellcheck: "false" }),
+          keymap.of([
+            {
+              key: "Mod-s",
+              run: () => {
+                onSaveRef.current?.();
+                return true;
+              },
+            },
+            ...defaultKeymap,
+            ...historyKeymap,
+            indentWithTab,
+          ]),
           zenvTheme,
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) onChangeRef.current(update.state.doc.toString());
+            if (
+              update.docChanged &&
+              !update.transactions.some((tr) => tr.annotation(externalChange))
+            )
+              onChangeRef.current(update.state.doc.toString());
           }),
         ],
       }),
@@ -94,13 +120,16 @@ export default function TomlEditor({ value, onChange }: TomlEditorProps) {
     // 仅在挂载时创建；value 同步与回调分别由下面的 effect / ref 负责。
   }, []);
 
-  // 外部改动（切换项目、载入文件、取消编辑）时替换文档内容，保留编辑器实例。
+  // 同一项目内的预设和绑定可撤销。重新读取项目时，父组件通过会话 key 重置历史。
   useEffect(() => {
     const instance = view.current;
     if (!instance) return;
     const current = instance.state.doc.toString();
     if (current !== value) {
-      instance.dispatch({ changes: { from: 0, to: current.length, insert: value } });
+      instance.dispatch({
+        changes: { from: 0, to: instance.state.doc.length, insert: value },
+        annotations: externalChange.of(true),
+      });
     }
   }, [value]);
 

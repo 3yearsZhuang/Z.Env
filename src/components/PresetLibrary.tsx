@@ -1,4 +1,6 @@
+import { CopyPlus, Download, Import, Pencil, Plus, Trash2 } from "lucide-react";
 import { replaceTools } from "../api";
+import { confirmWrite } from "../lib/confirm";
 // 环境预设库区块：内置技术栈卡片 + 我的预设卡片 + 新建 / 导入 / 编辑 / 导出。
 // 「项目配置」页用它把预设载入项目，「环境」页用它把预设装到整机；
 // 两页共用同一个 localStorage 预设库（经 useUserPresets）。
@@ -9,6 +11,8 @@ import { PRESETS } from "../data/presets";
 import { applyPresetEdit, hasOtherSections, presetNameClash, presetToToml } from "../lib/preset";
 import type { UserPresetsApi } from "../lib/useUserPresets";
 import PresetEditorDialog, { type PresetDraft } from "./PresetEditorDialog";
+import { Button } from "./ui/button";
+import "./PresetLibrary.css";
 
 /** 卡片被点击后交给页面的载荷：toml 为 mise.toml 文本，工具清单由页面按需解析 */
 export interface PresetChoice {
@@ -50,18 +54,36 @@ export default function PresetLibrary({
   // 编辑器草稿：null = 关闭；isNew 区分新建与修改
   const [draft, setDraft] = useState<PresetDraft | null>(null);
   const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   async function handleImport() {
-    const picked = await open({
-      multiple: false,
-      title: "选择环境预设文件",
-      filters: [{ name: "Z.Env 环境预设", extensions: ["toml"] }],
-    });
-    if (!picked || typeof picked !== "string") return;
+    if (importing) return;
+    setImporting(true);
     try {
+      const picked = await open({
+        multiple: false,
+        title: "选择环境预设文件",
+        filters: [{ name: "Z.Env 环境预设", extensions: ["toml"] }],
+      });
+      if (!picked || typeof picked !== "string") return;
       const file = await presetImport(picked);
-      if (!remember(file)) return; // 用户取消了同名覆盖
+      if (!(await remember(file))) return;
       onImported(file);
+    } catch (e) {
+      onError(errorMessage(e));
+    } finally {
+      setImporting(false);
+    }
+  }
+  async function deletePreset(name: string) {
+    try {
+      if (
+        await confirmWrite(`从本机预设库中删除「${name}」？已保存的项目文件不会改动。`, {
+          title: "删除预设",
+          okLabel: "删除",
+        })
+      )
+        remove(name);
     } catch (e) {
       onError(errorMessage(e));
     }
@@ -114,9 +136,9 @@ export default function PresetLibrary({
   }) {
     if (!draft || saving) return;
     const clash = presetNameClash(userPresets, values.name, draft.originalName);
-    if (clash && !window.confirm(`已存在同名预设「${values.name}」，覆盖它吗？`)) return;
     setSaving(true);
     try {
+      if (clash && !(await confirmWrite(`已存在同名预设「${values.name}」，覆盖它吗？`))) return;
       const content = await replaceTools(
         draft.originalContent ?? "",
         Object.fromEntries(values.tools.map((t) => [t.name, t.version])),
@@ -143,121 +165,101 @@ export default function PresetLibrary({
     }
   }
 
+  function presetRow(choice: PresetChoice, tools?: Record<string, string>) {
+    const editTitle = tools ? "以这份预设为模板新建一份" : "修改这份预设";
+    return (
+      <li key={choice.name} className="preset-entry" aria-label={choice.name}>
+        <button
+          type="button"
+          className="preset-card"
+          disabled={useDisabled || importing}
+          title={useDisabled ? useDisabledHint : useHint}
+          onClick={() => onUse(choice)}
+        >
+          <strong>{choice.name}</strong>
+          <span>{choice.description || useHint}</span>
+          {tools && (
+            <code>
+              {Object.entries(tools)
+                .map(([name, version]) => (version === "latest" ? name : `${name} ${version}`))
+                .join(" · ")}
+            </code>
+          )}
+        </button>
+        <div className="preset-actions">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={editTitle}
+            title={editTitle}
+            onClick={() =>
+              tools
+                ? openCopyAs(
+                    choice.name,
+                    choice.description,
+                    Object.entries(tools).map(([name, version]) => ({ name, version })),
+                  )
+                : void openEdit(choice.name, choice.toml, choice.description)
+            }
+          >
+            {tools ? <CopyPlus size={15} /> : <Pencil size={15} />}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="导出预设"
+            title="导出为可分享的预设文件"
+            onClick={() => onExport(choice)}
+          >
+            <Download size={15} />
+          </Button>
+          {!tools && (
+            <Button
+              variant="danger"
+              size="icon-xs"
+              aria-label="删除预设"
+              title="删除该预设"
+              onClick={() => void deletePreset(choice.name)}
+            >
+              <Trash2 size={15} />
+            </Button>
+          )}
+        </div>
+      </li>
+    );
+  }
   return (
-    <>
-      <section className="panel">
-        <div className="preset-head">
-          <div>
-            <h2 className="panel-title">环境预设</h2>
-            <p className="setting-desc">选择技术栈一键生成全套环境，也可导入他人分享的预设文件</p>
-          </div>
-          <div className="preset-head-acts">
-            <button className="btn" onClick={openCreate}>
-              新建预设
-            </button>
-            <button className="btn" onClick={handleImport}>
-              导入预设
-            </button>
-          </div>
+    <section className="preset-library" aria-label="预设库">
+      <div className="preset-library-head">
+        <div>
+          <h2>内置预设</h2>
+          <p>{useDisabled && useDisabledHint ? useDisabledHint : useHint}</p>
         </div>
-        <div className="preset-grid">
-          {PRESETS.map((p) => {
-            const choice: PresetChoice = {
-              name: p.name,
-              description: p.desc,
-              toml: presetToToml(p.tools),
-            };
-            return (
-              <div className="preset-card-wrap" key={p.id}>
-                <button
-                  className="preset-card"
-                  disabled={useDisabled}
-                  title={useDisabled ? useDisabledHint : undefined}
-                  onClick={() => onUse(choice)}
-                >
-                  <span className="preset-name">{p.name}</span>
-                  <span className="preset-desc">{p.desc}</span>
-                  <span className="preset-tools">
-                    {Object.keys(p.tools).slice(0, 4).join(" · ")}
-                  </span>
-                </button>
-                <div className="preset-acts">
-                  <button
-                    className="preset-act"
-                    title="以这份预设为模板新建一份"
-                    onClick={() =>
-                      openCopyAs(
-                        p.name,
-                        p.desc,
-                        Object.entries(p.tools).map(([name, version]) => ({ name, version })),
-                      )
-                    }
-                  >
-                    ✎
-                  </button>
-                  <button
-                    className="preset-act"
-                    title="导出为可分享的预设文件"
-                    onClick={() => onExport(choice)}
-                  >
-                    ⤓
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+        <div className="preset-actions">
+          <Button variant="outline" size="sm" onClick={openCreate}>
+            <Plus size={14} />
+            新建预设
+          </Button>
+          <Button variant="outline" size="sm" onClick={handleImport} disabled={importing}>
+            <Import size={14} />
+            {importing ? "正在导入…" : "导入预设"}
+          </Button>
         </div>
-      </section>
-
+      </div>
+      <ul className="preset-entries">
+        {PRESETS.map(({ name, desc, tools }) =>
+          presetRow({ name, description: desc, toml: presetToToml(tools) }, tools),
+        )}
+      </ul>
       {userPresets.length > 0 && (
-        <section className="panel">
-          <h2 className="panel-title">我的预设</h2>
-          <div className="preset-grid">
-            {userPresets.map((up) => {
-              const choice: PresetChoice = {
-                name: up.name,
-                description: up.description ?? "",
-                toml: up.content,
-              };
-              return (
-                <div className="preset-card-wrap" key={up.name}>
-                  <button
-                    className="preset-card"
-                    disabled={useDisabled}
-                    title={useDisabled ? useDisabledHint : undefined}
-                    onClick={() => onUse(choice)}
-                  >
-                    <span className="preset-name">{up.name}</span>
-                    <span className="preset-tools">{up.description ?? useHint}</span>
-                  </button>
-                  <div className="preset-acts">
-                    <button
-                      className="preset-act"
-                      title="修改这份预设"
-                      onClick={() => void openEdit(up.name, up.content, up.description ?? "")}
-                    >
-                      ✎
-                    </button>
-                    <button
-                      className="preset-act"
-                      title="导出为可分享的预设文件"
-                      onClick={() => onExport(choice)}
-                    >
-                      ⤓
-                    </button>
-                    <button
-                      className="preset-act danger"
-                      title="删除该预设"
-                      onClick={() => remove(up.name)}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+        <>
+          <h2>我的预设</h2>
+          <ul className="preset-entries">
+            {userPresets.map(({ name, description, content }) =>
+              presetRow({ name, description: description ?? "", toml: content }),
+            )}
+          </ul>
+        </>
       )}
 
       <PresetEditorDialog
@@ -269,6 +271,6 @@ export default function PresetLibrary({
         }}
         onSave={handleEditorSave}
       />
-    </>
+    </section>
   );
 }

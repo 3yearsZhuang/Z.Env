@@ -308,7 +308,7 @@ fn standard_mise_aliases_are_observed_without_execution_and_do_not_hide_full_cov
     let f = Fixture::new();
     let source = f.options.common.mise_data_dir.join("installs/python");
     script(&source.join("3.12.12/bin/python3"), "3.12.12");
-    for alias in ["3", "3.12", "latest"] {
+    for alias in ["3", "3.12", "latest", "global"] {
         symlink("./3.12.12", source.join(alias)).unwrap();
     }
     let scan = f.scan(ProviderId::Mise);
@@ -326,7 +326,7 @@ fn standard_mise_aliases_are_observed_without_execution_and_do_not_hide_full_cov
             .iter()
             .filter(|i| i.health == Health::Unverified && i.version.is_none())
             .count(),
-        3
+        4
     );
     // A standard-looking name that points outside the exact managed directory does not acquire coverage or probe permission.
     fs::remove_file(source.join("latest")).unwrap();
@@ -382,4 +382,36 @@ fn uv_alias_pointing_outside_the_managed_directory_is_not_trusted() {
     let scan = f.scan(ProviderId::Uv);
     assert!(!scan.report.coverage.complete);
     assert_eq!(scan.report.status, ProviderStatus::Unsupported);
+}
+
+#[test]
+fn system_interpreter_link_is_observation_only_not_an_install_directory() {
+    let f = Fixture::new();
+    let source = f.options.common.mise_data_dir.join("installs/python");
+    script(&source.join("3.13.8/bin/python3"), "3.13.8");
+    let link = source.join("system (3.9.6)");
+    symlink("/usr/bin/python3", &link).unwrap();
+    let scan = f.scan(ProviderId::Mise);
+    assert_eq!(scan.report.status, ProviderStatus::Ok);
+    assert!(scan.report.coverage.complete);
+    let system = scan
+        .observations
+        .iter()
+        .find(|item| item.locator == link.to_string_lossy())
+        .unwrap();
+    assert_eq!(system.executable_path.as_deref(), link.to_str());
+    assert_ne!(system.health, Health::Healthy);
+    assert_eq!(system.version, None);
+    assert_eq!(system.ownership, Ownership::Observed);
+    fs::remove_file(&link).unwrap();
+    symlink(source.join("3.13.8/bin/python3"), &link).unwrap();
+    let bad = f.scan(ProviderId::Mise);
+    assert!(!bad.report.coverage.complete);
+    assert_eq!(
+        bad.observations
+            .iter()
+            .filter(|i| i.health == Health::Healthy)
+            .count(),
+        1
+    );
 }

@@ -1,0 +1,41 @@
+.runtime-review {
+  display: grid;
+  gap: var(--gap-grid);
+  margin-top: var(--gap-block);
+  padding: var(--pad-card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--card);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.runtime-review strong {
+  font-size: var(--fs-base);
+}
+.runtime-review p {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+.runtime-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-tight);
+}
+.runtime-review > button {
+  justify-self: start;
+}
+.runtime-review-path {
+  border-top: 1px solid var(--border);
+  padding-top: var(--gap-tight);
+}
+.runtime-review-group .runtime-review-path {
+  margin-top: var(--gap-tight);
+}
+.runtime-review code {
+  display: block;
+  white-space: normal;
+  font-family: var(--font-mono);
+  user-select: text;
+}

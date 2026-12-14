@@ -1,0 +1,117 @@
+.env-panel {
+  container-type: inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.env-heading,
+.env-actions,
+.env-search,
+.env-rows dd {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--gap-tight);
+}
+.env-heading h2 {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--foreground);
+}
+.env-heading,
+.env-file,
+.env-search,
+.env-rows,
+.env-duplicate {
+  font-size: var(--fs-sm);
+  color: var(--muted-foreground);
+}
+.env-file {
+  margin-top: var(--gap-micro);
+}
+.env-heading button,
+.env-actions {
+  margin-left: auto;
+}
+.env-actions {
+  flex-shrink: 0;
+}
+.env-duplicate {
+  color: var(--destructive);
+  margin-top: var(--gap-tight);
+}
+.env-conflicts {
+  margin-top: var(--gap-block);
+  padding: var(--gap-tight) var(--gap-block);
+  font-size: var(--fs-sm);
+  background: color-mix(in srgb, var(--warning) 7%, var(--card));
+  border-radius: var(--r-sm);
+  color: var(--warning);
+}
+.env-conflicts summary {
+  cursor: pointer;
+}
+.env-conflicts p {
+  margin-block: var(--gap-tight);
+}
+.env-form,
+.env-rows > div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 32%) minmax(0, 1fr);
+  gap: var(--gap-tight);
+}
+.env-form {
+  grid-template-columns: minmax(0, 32%) minmax(0, 1fr) auto;
+}
+.env-form,
+.env-rows,
+.env-search {
+  margin-top: var(--gap-block);
+}
+.env-rows:empty {
+  margin-top: 0;
+}
+.env-rows > div {
+  padding-block: var(--gap-grid);
+  border-top: 1px solid var(--border);
+}
+.env-rows dt {
+  color: var(--foreground);
+  font-weight: 500;
+}
+.env-rows dt .pill {
+  margin-left: var(--gap-tight);
+}
+.env-rows code {
+  white-space: pre-wrap;
+}
+.env-rows code,
+.env-file code {
+  user-select: text;
+}
+.env-search {
+  position: relative;
+  white-space: nowrap;
+}
+.env-search input {
+  padding-left: 32px;
+}
+.env-search svg {
+  position: absolute;
+  left: var(--gap-grid);
+}
+@container (max-width: 520px) {
+  .env-form {
+    grid-template-columns: 1fr auto;
+  }
+  .env-form input:first-child {
+    grid-column: 1 / -1;
+  }
+  .env-rows > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .env-rows dd,
+  .env-heading {
+    flex-wrap: wrap;
+  }
+}

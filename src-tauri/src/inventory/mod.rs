@@ -87,6 +87,35 @@ pub fn installation_id(observation: &InstallationObservation) -> InstallationId 
     InstallationId(id)
 }
 
+/// 与 installation_id 对称，用字节边界读取字段，不能按路径中可能出现的分号切分。
+pub(crate) fn identity_fields(id: &str) -> Option<[Option<&str>; 10]> {
+    if id.len() > 16_384 || id.chars().any(char::is_control) {
+        return None;
+    }
+    let mut tail = id.strip_prefix("installation:v1:")?;
+    let mut parts = [None; 10];
+    for (index, part) in parts.iter_mut().enumerate() {
+        if let Some(next) = tail.strip_prefix("-;") {
+            if index < 6 {
+                return None;
+            }
+            tail = next;
+            continue;
+        }
+        let (raw, rest) = tail.split_once(':')?;
+        if raw.starts_with('0') || raw.len() > 4 || !raw.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let size = raw.parse::<usize>().ok()?;
+        if size > 4096 {
+            return None;
+        }
+        *part = Some(rest.get(..size)?);
+        tail = rest.get(size..)?.strip_prefix(';')?;
+    }
+    tail.is_empty().then_some(parts)
+}
+
 fn valid_text(value: &str) -> bool {
     !value.trim().is_empty() && !value.contains('\0')
 }
