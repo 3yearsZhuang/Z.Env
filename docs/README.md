@@ -18,6 +18,7 @@
 | [跨平台实施方案](./cross-platform-implementation.md) | 七类工具、三平台完成线、十二个工作包与验收门槛（当前实施契约） |
 | [功能模块：选择、停用与验收](./feature-modules.md) | 首次选择、升级兼容、停用边界、项目体检和隔离验收 |
 | [项目体检与准备开发](./project-readiness.md) | 按领域核对、npm 直接依赖对比和首装、Git 基线、终端与编辑器入口 |
+| [Node.js 与 Python 重复安装核对](./installation-reuse-review.md) | 安装前的同版本提示、体检中的别名和已知绑定、空间估算边界 |
 | [重构规划](./refactor-plan.md) | 从 mise 图形界面转向本机工具中心的领域模型与六阶段路线 |
 | [发布 Runbook](./release.md) | 版本、标签、三平台打包、更新元数据与历次踩坑 |
 
