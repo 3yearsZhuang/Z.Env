@@ -2,8 +2,6 @@
 .ai-toolbar,
 .ai-foot,
 .ai-project,
-.ai-categories,
-.ai-categories button,
 .ai-item,
 .ai-clients,
 .ai-clients button,
@@ -23,9 +21,7 @@
   overflow: hidden;
 }
 .ai-context {
-  padding: 12px 16px;
-  border-radius: var(--r-md);
-  background: var(--surface-2);
+  padding: var(--gap-grid) var(--gap-block);
 }
 .ai-context strong {
   overflow-wrap: anywhere;
@@ -36,7 +32,6 @@
 .ai-foot,
 .ai-help,
 .ai-dialog p,
-.ai-empty p,
 .ai-warning {
   font-size: var(--fs-sm);
   color: var(--muted-foreground);
@@ -46,7 +41,6 @@
   display: block;
   color: inherit;
 }
-.ai-context code,
 .ai-item p,
 .ai-project code {
   min-width: 0;
@@ -56,13 +50,15 @@
 }
 .ai-context code {
   flex: 1;
+  min-width: 0;
+  user-select: text;
 }
 .ai-project {
   width: 100%;
-  padding: 16px var(--pad-card);
+  padding: var(--gap-grid) var(--pad-card);
   text-align: left;
   border-top: 1px solid var(--border);
-  gap: 16px;
+  gap: var(--gap-grid);
 }
 .ai-project:hover {
   background: var(--surface-2);
@@ -79,64 +75,85 @@
   color: var(--muted-foreground);
 }
 .ai-toolbar {
-  padding: 16px var(--pad-card);
+  padding: var(--gap-block) var(--pad-card);
   flex-wrap: wrap;
+  background: var(--workspace-wash);
 }
 .ai-toolbar h2 {
-  flex: 1;
+  flex: 1 1 auto;
   font-size: var(--fs-lg);
   font-weight: 600;
 }
-.ai-toolbar > input,
-.ai-search {
-  width: min(215px, 50%);
-}
 .ai-search {
   position: relative;
+  width: min(215px, 50%);
+}
+.ai-config-toolbar .ai-search {
+  flex: 0 1 200px;
+}
+.ai-categories,
+.ai-categories button {
+  display: flex;
+  align-items: center;
+}
+.ai-categories {
+  gap: clamp(12px, 1.8vw, 28px);
+  margin-right: auto;
+}
+.ai-categories button {
+  position: relative;
+  color: var(--glass-dim);
+  font-weight: 550;
+  font-size: var(--fs-md);
+  gap: var(--gap-tight);
+  min-height: 32px;
+  white-space: nowrap;
+}
+.ai-categories button:is(:hover, [aria-pressed="true"]) {
+  color: var(--primary);
+}
+.ai-categories button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 calc(-1 * var(--gap-block) - 1px);
+  height: 3px;
+  border-radius: var(--r-pill);
+  background: currentColor;
+}
+@media (forced-colors: active) {
+  .ai-categories button[aria-pressed="true"] {
+    text-decoration: underline;
+    text-underline-offset: var(--gap-micro);
+  }
 }
 .ai-search svg {
+  pointer-events: none;
   position: absolute;
   top: 9px;
   left: 10px;
   color: var(--muted-foreground);
 }
-.ai-search input,
-.ai-toolbar > input {
-  height: 32px;
-  font-size: var(--fs-sm);
-}
 .ai-search input {
+  height: 32px;
+  font-size: var(--fs-base);
   padding-left: 32px;
-}
-.ai-categories {
-  border-bottom: 1px solid var(--border);
-  gap: 24px;
-  overflow-x: auto;
-}
-.ai-categories button {
-  padding: 8px 0 12px;
-  white-space: nowrap;
-  flex-shrink: 0;
-  color: var(--muted-foreground);
-  border-bottom: 2px solid transparent;
-  font-weight: 500;
-  outline-offset: -2px;
-}
-.ai-categories button[aria-pressed="true"] {
-  color: var(--primary);
-  border-color: currentColor;
 }
 .ai-categories span {
   font-size: var(--fs-sm);
-  background: var(--surface-2);
-  border-radius: var(--r-xs);
+  background: var(--primary-soft);
+  border-radius: var(--r-pill);
   padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+.ai-categories [aria-pressed="true"] span {
+  background: var(--action-fill);
+  color: var(--action-ink);
 }
 .ai-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 16px;
+  gap: var(--gap-grid);
   padding: var(--gap-block) var(--pad-card);
   border-top: 1px solid var(--border);
 }
@@ -163,11 +180,11 @@
 .ai-transports button {
   color: var(--muted-foreground);
   background: var(--card);
-  border: 1px solid var(--control-border);
+  border: 1px solid var(--border);
   min-height: 32px;
   font-size: var(--fs-sm);
   padding: 4px 8px;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   gap: 6px;
 }
 .ai-clients button:hover,
@@ -199,23 +216,6 @@
 .ai-actions {
   gap: 4px;
 }
-.ai-empty {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding: 36px var(--pad-card);
-  text-align: center;
-  border-top: 1px solid var(--border);
-}
-.ai-empty svg {
-  color: var(--muted-foreground);
-}
-.ai-empty h3 {
-  font-weight: 600;
-}
-.ai-empty p {
-  max-width: 400px;
-}
 .ai-foot {
   justify-content: space-between;
   border-top: 1px solid var(--border);
@@ -224,6 +224,9 @@
 }
 .ai-help {
   line-height: 1.8;
+  padding: var(--gap-grid) var(--gap-block);
+  background: var(--glass);
+  border-radius: var(--r-md);
 }
 .ai-dialog {
   overflow-wrap: anywhere;
@@ -300,9 +303,25 @@
   color: var(--success);
   background: var(--success-soft);
 }
+@container (max-width: 722px) {
+  .ai-categories {
+    flex-basis: 100%;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: var(--gap-micro);
+  }
+  .ai-categories button {
+    min-height: 40px;
+  }
+  .ai-categories button[aria-pressed="true"]::after {
+    bottom: -1px;
+  }
+  .ai-config-toolbar .ai-search {
+    flex: 1;
+  }
+}
 @container (max-width:690px) {
   .ai-row {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 12px;
   }
   .ai-clients {
@@ -311,11 +330,12 @@
   .ai-actions {
     grid-area: 1/2;
   }
-  .ai-categories {
-    gap: 16px;
-  }
 }
 @container (max-width:480px) {
+  .ai-view .page-header-actions [data-slot="button"] {
+    padding-inline: var(--gap-tight);
+    gap: var(--gap-micro);
+  }
   .ai-context {
     flex-wrap: wrap;
   }
@@ -323,24 +343,21 @@
     flex: 0 0 100%;
     order: 3;
   }
-  .ai-toolbar h2,
   .ai-search {
     flex: 0 0 100%;
     width: 100%;
   }
-  .ai-toolbar > input {
-    flex: 1;
-    width: auto;
-  }
-  .ai-search {
+  .ai-toolbar:not(.ai-config-toolbar) .ai-search {
     order: 3;
   }
   .ai-categories {
-    gap: 12px;
+    width: 100%;
+    justify-content: space-between;
+    gap: var(--gap-micro);
   }
   .ai-categories button {
-    font-size: var(--fs-sm);
-    gap: 6px;
+    font-size: var(--fs-base);
+    gap: var(--gap-micro);
   }
   .ai-categories svg {
     display: none;

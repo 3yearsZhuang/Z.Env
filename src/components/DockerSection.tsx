@@ -1,3 +1,4 @@
+import { SearchBinding } from "./WorkspaceSearch";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
@@ -8,7 +9,6 @@ import {
   Play,
   RefreshCw,
   RotateCw,
-  Search,
   Square,
 } from "lucide-react";
 import { errorMessage } from "../api";
@@ -21,7 +21,6 @@ import {
 } from "../api/docker";
 import { confirmWrite } from "../lib/confirm";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
 import { StateBlock } from "./ui/state-block";
 import DockerDetails from "./DockerDetails";
 import "./DockerSection.css";
@@ -226,18 +225,17 @@ export default function DockerSection({
           <RefreshCw size={14} className={loading ? "state-spinning" : ""} aria-hidden="true" />
           {loading ? "读取中" : error ? "重试" : "刷新"}
         </Button>
+        <SearchBinding
+          scope="docker"
+          label="搜索容器"
+          placeholder="名称、镜像、端口或 ID"
+          value={query}
+          change={setQuery}
+          standaloneClass="ops-search"
+          standaloneVisible={rows.length > 0}
+        />
         {rows.length > 0 && (
           <div className="docker-toolbar">
-            <div className="ops-search">
-              <Search size={15} aria-hidden="true" />
-              <Input
-                type="search"
-                aria-label="搜索容器"
-                placeholder="名称、镜像、端口或 ID"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </div>
             {projects.length > 0 && (
               <select
                 value={scoped}

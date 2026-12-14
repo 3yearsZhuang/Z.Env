@@ -10,7 +10,7 @@ import {
   type ResourceSample,
 } from "../api/docker";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
+import { ModalSearchHost, SearchBinding } from "./WorkspaceSearch";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "./ui/dialog";
 
 interface Props {
@@ -77,13 +77,16 @@ function DetailBody({ data, row, logs }: { data: DockerInventory; row: Container
       {canRead && (
         <div className="docker-read-actions">
           {logs ? (
-            <Input
-              aria-label="筛选容器日志"
-              type="search"
-              placeholder="在这次读取的日志中搜索"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
+            <>
+              <ModalSearchHost />
+              <SearchBinding
+                scope="logs"
+                label="筛选容器日志"
+                placeholder="在这次读取的日志中搜索"
+                value={query}
+                change={setQuery}
+              />
+            </>
           ) : (
             <h3>资源用量</h3>
           )}

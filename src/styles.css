@@ -1,5 +1,21 @@
 /* 共用排版。布局只在这里分配一次留白，避免覆盖组件的 Tailwind 工具类。 */
+.launch-symbol {
+  --symbol-padding: 0;
+  display: grid;
+  place-items: center;
+  width: clamp(34px, 3vw, 46px);
+  aspect-ratio: 1;
+  color: var(--launch-color, var(--primary));
+  flex: none;
+}
+
 .view {
+  /* 把概览的工作台底色叠在实色卡片上，长列表和编辑器不透出插画。 */
+  --workspace-sheet: linear-gradient(var(--links-bg), var(--links-bg)), var(--card);
+  --workspace-wash: var(--resource-bg);
+  --workspace-shadow: 0 0 0 1px var(--glass-edge), var(--glass-shadow);
+  --muted-foreground: var(--glass-dim);
+  color: var(--glass-ink);
   width: 100%;
   max-width: 1248px;
   margin-inline: auto;
@@ -12,6 +28,23 @@
   min-width: 0;
   margin-block: 0;
 }
+/* 不额外包裹已有 section / details，避免重复卡片或改变折叠及焦点语义。 */
+.view
+  :where(
+    [data-slot="panel"]:is([data-variant="default"], [data-variant="flush"]),
+    .inventory-panel,
+    .doctor-results,
+    .runtime-management,
+    .project-readiness,
+    .project-environment,
+    .project-presets,
+    .preset-library,
+    .ops-panel
+  ) {
+  border-radius: var(--r-lg);
+  background: var(--workspace-sheet);
+  box-shadow: var(--workspace-shadow);
+}
 .page-header,
 .page-header-actions {
   display: flex;
@@ -20,13 +53,39 @@
   gap: var(--gap-tight);
 }
 .page-header {
-  min-height: 36px;
+  min-height: 40px;
   justify-content: space-between;
-  gap: var(--gap-block);
-  margin-bottom: var(--gap-tight);
+  gap: var(--gap-grid);
 }
 .page-header-main {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-grid);
   min-width: 0;
+}
+.page-header-icon {
+  box-sizing: content-box;
+  padding: 9px;
+  border-radius: 14px;
+  background: var(--glass);
+  color: var(--primary);
+  box-shadow: var(--workspace-shadow);
+}
+.page-header-copy,
+.page-header-actions {
+  min-width: 0;
+}
+.page-header-actions [data-slot="button"] {
+  /* 选择项目后主操作会变化；文字和底色要同时切换。 */
+  transition-property: filter, box-shadow;
+  border-radius: var(--r-pill);
+}
+.page-header-actions [data-variant="outline"] {
+  background: color-mix(in srgb, var(--card) 84%, transparent);
+}
+.page-header-actions [data-variant="outline"]:enabled:hover {
+  color: var(--primary);
+  border-color: var(--primary);
 }
 .page-header-title {
   font-size: var(--fs-3xl);
@@ -48,17 +107,129 @@
 @media (max-width: 540px) {
   .page-header {
     gap: var(--gap-tight);
-    margin-bottom: 0;
+    min-height: 36px;
+  }
+  .page-header-main {
+    gap: var(--gap-tight);
+  }
+  .page-header-icon {
+    width: 19px;
+    height: 19px;
+    padding: 7px;
+    border-radius: var(--r-md);
   }
   .page-header-title {
     font-size: var(--fs-2xl);
   }
 }
 
+/* 工具页共用两种选择器：有实时摘要的等宽分栏和只有名称的短标签。 */
+.workspace-bar,
+.workspace-switch {
+  background: var(--resource-bg);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-lg);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+.workspace-bar {
+  padding: var(--gap-tight);
+}
+.workspace-switch {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  padding: var(--gap-micro);
+  gap: var(--gap-micro);
+}
+.workspace-switch > button {
+  min-width: 0;
+  border-radius: calc(var(--r-lg) - var(--gap-micro));
+  color: var(--glass-dim);
+  cursor: pointer;
+}
+.workspace-switch > button:hover {
+  background-color: var(--primary-soft);
+  color: var(--foreground);
+}
+.workspace-switch > button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.workspace-switch > button:is([aria-pressed="true"], [aria-selected="true"]) {
+  background: var(--card);
+  color: var(--primary);
+  box-shadow: var(--surface-shadow);
+}
+.workspace-tabs {
+  background: var(--glass);
+  display: flex;
+  align-items: stretch;
+  width: fit-content;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--r-pill);
+}
+.workspace-tabs > button {
+  display: flex;
+  flex: auto;
+  justify-content: center;
+  align-items: center;
+  height: auto;
+  min-height: 34px;
+  padding: var(--gap-micro) var(--gap-block);
+  gap: var(--gap-tight);
+  border-radius: inherit;
+  font-size: var(--fs-base);
+  font-weight: 550;
+  white-space: nowrap;
+}
+.workspace-tabs > button:is([aria-pressed="true"], [aria-selected="true"]) {
+  background: var(--action-fill);
+  color: var(--action-ink);
+  box-shadow: var(--action-shadow);
+}
+
+/* 项目配置与 AI 工作区展示的是同一批目录。 */
+.project-entry:nth-child(3n + 2),
+.ai-project:nth-of-type(3n + 2) {
+  --launch-color: var(--launch-rose);
+}
+.project-entry:nth-child(3n),
+.ai-project:nth-of-type(3n) {
+  --launch-color: var(--launch-blue);
+}
+.launch-symbol,
+.project-row > svg:first-child:not(.state-spinning),
+.ai-project > svg:first-child,
+.module-row > svg,
+.doctor-result > svg,
+.ops-summary > button > svg {
+  box-sizing: content-box;
+  padding: var(--symbol-padding, var(--gap-tight));
+  border-radius: 32%;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 8%, transparent);
+}
+.project-row > svg:first-child:not(.state-spinning),
+.ai-project > svg:first-child {
+  color: var(--launch-color, var(--primary));
+}
+@media (forced-colors: active) {
+  .workspace-switch > button:is([aria-pressed="true"], [aria-selected="true"]) {
+    border: 2px solid Highlight;
+  }
+}
+.ai-project:focus-visible {
+  outline-offset: -2px;
+}
+
 /* ---------- 横幅 ---------- */
 .banner {
-  padding: var(--gap-tight) var(--gap-block);
-  border-radius: var(--r-xs);
+  padding: var(--gap-grid) var(--gap-block);
+  overflow-wrap: anywhere;
+  border-radius: var(--r-md);
   margin-bottom: var(--gap-block);
   font-size: var(--fs-base);
   line-height: 1.7;
@@ -69,6 +240,14 @@
   display: flex;
   align-items: flex-start;
   gap: var(--gap-tight);
+}
+.view > .banner.notice,
+.tools-pane > .banner.notice,
+.project-view > div > .banner.notice {
+  /* 顶层消息下面是插画，先铺实底，再叠加语义色。 */
+  --notice-tint: color-mix(in srgb, currentColor 8%, transparent);
+  background: linear-gradient(var(--notice-tint), var(--notice-tint)), var(--card);
+  box-shadow: var(--workspace-shadow);
 }
 .banner.notice > svg {
   flex: none;
@@ -152,6 +331,8 @@
  * sm/md = 纯文本提示。此前 .empty/.project-empty/.ops-empty/.support-empty 是四套几何，
  * 间距、圆角与字号各不相同，这里收敛为同一组令牌。 */
 .state-block {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--muted-foreground);
   text-align: center;
   line-height: 1.75;
@@ -166,11 +347,14 @@
   font-size: var(--fs-sm);
 }
 .state-block-lg > svg {
-  margin-bottom: 2px;
-  color: color-mix(in srgb, var(--muted-foreground) 70%, var(--background));
+  box-sizing: content-box;
+  border-radius: 32%;
+  padding: var(--gap-grid);
+  color: var(--primary);
+  background: var(--primary-soft);
 }
 .state-block-lg strong {
-  font-size: var(--fs-base);
+  font-size: var(--fs-lg);
   font-weight: 600;
   color: var(--foreground);
 }
@@ -179,16 +363,21 @@
   margin: 0;
 }
 .state-block-lg.bordered {
-  background: var(--surface-2);
-  border-radius: var(--r-lg);
+  border-top: 1px solid var(--border);
 }
 .state-block-lg.tall {
   min-height: 160px;
 }
 .state-block-sm,
 .state-block-md {
-  background: var(--surface-2);
-  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--primary) 4%, var(--card));
+  border-radius: var(--r-md);
+}
+.view [data-slot="panel"] > .state-block,
+.ops-panel .state-block {
+  border-top: 1px solid var(--border);
+  background: none;
+  border-radius: 0;
 }
 .state-block-sm {
   padding: var(--pad-page);
@@ -339,6 +528,9 @@
 
 /* ---------- 对话框 ---------- */
 .dialog-head {
+  background: var(--resource-bg);
+  color: var(--glass-ink);
+  overflow-wrap: anywhere;
   display: flex;
   /* 标题与描述要竖排：横排（原 space-between）会把描述挤到标题右边、并压住关闭按钮 */
   flex-direction: column;
@@ -351,12 +543,25 @@
 }
 .dialog-body {
   padding: var(--gap-block) var(--pad-card);
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--gap-grid);
   /* 内容超出时只滚这里，头尾保持可见（min-height:0 是 flex 子项能收缩滚动的前提） */
   overflow-y: auto;
   min-height: 0;
+}
+.dialog-body > :is(input, textarea, label, [data-slot="button"], .preset-edit-list) {
+  flex-shrink: 0;
+}
+.dialog-head > h2 {
+  font-size: var(--fs-xl);
+  line-height: 1.3;
+}
+.dialog-head > p {
+  color: var(--glass-dim);
+  line-height: 1.6;
 }
 .dialog-tip {
   font-size: var(--fs-sm);
@@ -445,6 +650,47 @@
   word-break: break-all;
 }
 
+/* 编辑框用实底；输入错误和键盘焦点不能被普通悬停覆盖。 */
+:is(.view, [data-slot="dialog-content"]) :where([data-slot="input"], textarea.input, select.input) {
+  background-color: var(--card);
+  color: var(--foreground);
+  border-radius: var(--r-md);
+}
+:is(.view, [data-slot="dialog-content"])
+  :where([data-slot="input"], textarea.input, select, .operation-plan-fields input):not(
+    [aria-invalid="true"]
+  ):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--ring) 28%, transparent);
+  outline-offset: 1px;
+  border-color: var(--ring);
+}
+:is(.view, [data-slot="dialog-content"]) :where(input, textarea)[aria-invalid="true"] {
+  border-color: var(--destructive);
+}
+:is(.view, [data-slot="dialog-content"])
+  :where(input, textarea)[aria-invalid="true"]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--destructive) 28%, transparent);
+  outline-offset: 1px;
+}
+:is(.view, [data-slot="dialog-content"])
+  [data-slot="button"][data-variant="outline"]:enabled:hover {
+  background-color: var(--card);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+:is(.view, [data-slot="dialog-content"]) [data-slot="button"][data-variant="secondary"]:enabled {
+  background: color-mix(in srgb, var(--primary) 8%, var(--card));
+}
+:is(.view, [data-slot="dialog-content"])
+  [data-slot="button"][data-variant="secondary"]:enabled:hover {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, var(--card));
+}
+.view [data-slot="badge"],
+.pill {
+  border-radius: var(--r-pill);
+}
+
 /* ---------- 表单 ---------- */
 .input {
   width: 100%;
@@ -487,10 +733,15 @@
   font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--muted-foreground);
-  margin: 12px 0 6px;
+  margin: var(--gap-micro) 0 0;
 }
 .field-label:first-child {
   margin-top: 0;
+}
+.dialog-body > .field-label {
+  color: var(--foreground);
+  font-size: var(--fs-base);
+  margin-bottom: calc(-1 * var(--gap-micro));
 }
 /* 行内跳转按钮：看起来像链接，实际切 tab 或页内滚动 */
 .link-btn {
@@ -544,13 +795,29 @@
   color: var(--muted-foreground);
 }
 .dialog-foot {
+  background: color-mix(in srgb, var(--primary) 4%, var(--card));
   display: flex;
   justify-content: flex-end;
-  gap: var(--gap-grid);
+  gap: var(--gap-tight);
   border-top: 1px solid var(--border);
   flex-shrink: 0;
   padding: var(--gap-block) var(--pad-card);
   flex-wrap: wrap;
+}
+@media (max-height: 560px) {
+  .dialog-head,
+  .dialog-foot {
+    padding-block: var(--gap-grid);
+  }
+}
+@media (max-width: 440px) {
+  .preset-edit-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .preset-edit-row > :first-child {
+    grid-column: 1 / -1;
+  }
 }
 /* ---------- 指标 ---------- */
 .stat-tile {

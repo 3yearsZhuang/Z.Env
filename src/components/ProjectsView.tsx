@@ -1,3 +1,4 @@
+import { SearchBinding } from "./WorkspaceSearch";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -16,9 +17,9 @@ import {
   Layers,
   LoaderCircle,
   RefreshCw,
+  Search,
   Save,
   ScanLine,
-  Search,
   X,
 } from "lucide-react";
 import {
@@ -48,7 +49,7 @@ import { StateBlock } from "./ui/state-block";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Panel } from "./ui/panel";
-import { PageHeader } from "./ui/page-header";
+import { WorkspaceHeader } from "./Navigation";
 import { Badge } from "./ui/badge";
 import { Notice } from "./ui/notice";
 
@@ -101,7 +102,10 @@ export default function ProjectsView({
   useEffect(() => {
     if (!session) return;
     editorSection.current?.focus({ preventScroll: true });
-    editorSection.current?.scrollIntoView({ block: "nearest" });
+    // 编辑区常高于可用视口。只确保文件名可见，不能为了滚到保存按钮而把页头、路径和核对提示推走。
+    editorSection.current
+      ?.querySelector("#project-editor-title")
+      ?.scrollIntoView({ block: "nearest" });
   }, [session]);
   useEffect(() => {
     if (error || notice) feedback.current?.scrollIntoView({ block: "nearest" });
@@ -400,8 +404,8 @@ export default function ProjectsView({
 
   return (
     <div className="view project-view">
-      <PageHeader
-        title="项目配置"
+      <WorkspaceHeader
+        page="projects"
         actions={
           <>
             <Button
@@ -432,7 +436,7 @@ export default function ProjectsView({
         }
       />
       <form
-        className="project-path-form"
+        className="workspace-bar project-path-form"
         onSubmit={(event) => {
           event.preventDefault();
           handleLoad();
@@ -522,19 +526,17 @@ export default function ProjectsView({
             </h2>
             <div className="project-picker-tools">
               {!!discovered?.length && (
-                <div className="project-search">
-                  <Search size={15} aria-hidden="true" />
-                  <Input
-                    type="search"
-                    aria-label="搜索项目名称或路径"
-                    placeholder="搜索名称或路径"
-                    value={search}
-                    onChange={(event) => {
-                      setSearch(event.target.value);
-                      setPage(0);
-                    }}
-                  />
-                </div>
+                <SearchBinding
+                  scope="projects"
+                  label="搜索项目名称或路径"
+                  placeholder="搜索名称或路径"
+                  value={search}
+                  change={(value) => {
+                    setSearch(value);
+                    setPage(0);
+                  }}
+                  standaloneClass="project-search"
+                />
               )}
               <Button
                 size={discovered?.length ? "icon-sm" : "sm"}
@@ -598,7 +600,7 @@ export default function ProjectsView({
           ) : (
             discovered !== null && (
               <ul className="project-list" aria-label="发现的项目列表" aria-busy={scanning}>
-                {visibleProjects.map((project) => {
+                {visibleProjects.map((project, index) => {
                   const current =
                     target?.replace(/[\\/]\.?mise\.toml$/, "").replace(/\\/g, "/") ===
                     project.path.replace(/\\/g, "/").replace(/\/$/, "");
@@ -608,6 +610,7 @@ export default function ProjectsView({
                       <button
                         type="button"
                         className="project-row"
+                        aria-describedby={`project-path-${index} project-state-${index} project-tools-${index}`}
                         aria-label={`载入 ${project.name}`}
                         aria-current={current ? "true" : undefined}
                         onClick={() => loadProjectAt(project.path)}
@@ -623,10 +626,13 @@ export default function ProjectsView({
                         )}
                         <span className="project-row-info">
                           <strong>{project.name}</strong>
-                          <span className="project-path">{project.path}</span>
+                          <span className="project-path" id={`project-path-${index}`}>
+                            {project.path}
+                          </span>
                         </span>
                         <span
                           className="project-tools"
+                          id={`project-tools-${index}`}
                           title={
                             project.tools.length
                               ? "仅按项目文件推断，版本与实际生效情况需核对"
@@ -635,7 +641,13 @@ export default function ProjectsView({
                         >
                           {project.tools.length > 0 && <>推断 · {project.tools.join(" / ")}</>}
                         </span>
-                        <span className="project-row-state">{state}</span>
+                        <Badge
+                          id={`project-state-${index}`}
+                          className="project-row-state"
+                          variant={project.hasMiseToml ? "secondary" : "muted"}
+                        >
+                          {state}
+                        </Badge>
                         {current ? (
                           <Check size={16} aria-hidden="true" />
                         ) : (

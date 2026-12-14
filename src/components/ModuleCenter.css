@@ -26,9 +26,12 @@
   font-size: var(--fs-lg);
   font-weight: 600;
 }
-.module-row > svg,
 .module-center h2 svg {
-  color: var(--muted-foreground);
+  color: var(--primary);
+}
+.preferences-view .module-intro {
+  background: var(--workspace-wash);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
 }
 .module-center header span,
 .module-center footer span,
@@ -37,6 +40,10 @@
   font-size: var(--fs-sm);
   line-height: 1.55;
   color: var(--muted-foreground);
+}
+.module-center header span {
+  color: var(--primary);
+  font-weight: 550;
 }
 .module-center .module-policy,
 .module-center [role="alert"] {
@@ -54,26 +61,37 @@
   font-size: var(--fs-sm);
   padding: 6px var(--gap-grid);
   color: var(--muted-foreground);
-  border-radius: var(--r-md);
+  border-radius: var(--r-pill);
   cursor: pointer;
-  background: var(--surface-2);
+  background: var(--card);
+  box-shadow: var(--surface-shadow-sm);
 }
-.module-presets button:hover {
+.module-presets button:hover:not([aria-pressed="true"]) {
   color: var(--foreground);
 }
 .module-presets [aria-pressed="true"] {
-  background: var(--primary-soft);
-  color: var(--primary);
-  font-weight: 500;
+  background: var(--action-fill);
+  color: var(--action-ink);
+  box-shadow: var(--action-shadow);
+  font-weight: 550;
 }
 .module-row {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: var(--gap-grid);
   border-top: 1px solid var(--border);
 }
 .module-row > svg {
-  margin-top: 3px;
+  color: var(--primary);
+}
+.module-row[data-module="ai"] > svg {
+  color: var(--launch-blue);
+}
+.module-row[data-module="containers"] > svg {
+  color: var(--launch-rose);
+}
+.module-row[data-module="maintenance"] > svg {
+  color: var(--launch-teal);
 }
 .module-row label {
   font-size: var(--fs-md);
@@ -116,10 +134,8 @@
   content: "";
   pointer-events: none;
   position: absolute;
-  inset: 0 0 0 -6%;
-  background:
-    linear-gradient(105deg, transparent, color-mix(in srgb, var(--background) 82%, transparent)),
-    url("/atelier.webp") 44% 40% / cover;
+  inset: 0;
+  background: url("/atelier.webp") 44% 40% / cover no-repeat;
   z-index: -1;
 }
 .module-welcome > div {

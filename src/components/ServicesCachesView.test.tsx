@@ -369,6 +369,21 @@ it("按占用排序，保留只读及尚未生成的缓存且不提供清理入�
   expect(within(list).getByText("未生成")).toBeTruthy();
 });
 
+it("资源选择器区分尚未读取、已读取和失败，键盘与读屏可获得相同摘要", async () => {
+  const user = userEvent.setup();
+  vi.mocked(runtimeOverview).mockRejectedValueOnce(new Error("引擎不可用"));
+  render(<Maintenance initial="services" />);
+  await screen.findByRole("button", { name: "本地服务", description: "1 / 1 运行中" });
+  const runtime = screen.getByRole("button", { name: "容器运行时", description: "未读取" });
+  expect(runtimeOverview).not.toHaveBeenCalled();
+  runtime.focus();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("button", { name: "容器运行时", description: "读取失败" });
+  await user.click(await screen.findByRole("button", { name: "重试容器运行时" }));
+  await screen.findByRole("button", { name: "容器运行时", description: "当前 · orbstack" });
+  expect(runtimeOverview).toHaveBeenCalledTimes(2);
+});
+
 it("只在首次进入服务、容器、缓存时分别读取，来回切换不重复扫描", async () => {
   const user = userEvent.setup();
   render(

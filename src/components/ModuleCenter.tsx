@@ -46,34 +46,36 @@ export default function ModuleCenter({ welcome = false }: { welcome?: boolean })
   }
   return (
     <Panel spacing="none" variant="flush" className="module-center" aria-labelledby="module-title">
-      <header>
-        <h2 id="module-title">
-          <Layers size={17} aria-hidden="true" />
-          功能模块
-        </h2>
-        <span>
-          {ids.filter((id) => draft[id]).length} / {ids.length} 已选
-        </span>
-      </header>
-      <p className="module-policy">
-        项目编辑、历史和任务始终可用。停用模块会停止相关检测并撤销待执行的计划，保留配置和已有资源。
-      </p>
-      <div className="module-presets" role="group" aria-label="模块组合">
-        {presets.map((p) => (
-          <button
-            key={p.label}
-            aria-pressed={sameSelection(p.value, draft)}
-            disabled={pending}
-            onClick={() => select(p.value)}
-          >
-            {p.label}
-          </button>
-        ))}
+      <div className="module-intro">
+        <header>
+          <h2 id="module-title">
+            <Layers size={17} aria-hidden="true" />
+            功能模块
+          </h2>
+          <span>
+            {ids.filter((id) => draft[id]).length} / {ids.length} 已选
+          </span>
+        </header>
+        <p className="module-policy">
+          项目编辑、历史和任务始终可用。停用模块会停止相关检测并撤销待执行的计划，保留配置和已有资源。
+        </p>
+        <div className="module-presets" role="group" aria-label="模块组合">
+          {presets.map((p) => (
+            <button
+              key={p.label}
+              aria-pressed={sameSelection(p.value, draft)}
+              disabled={pending}
+              onClick={() => select(p.value)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
       </div>
       {catalog.modules.map((m) => {
         const Icon = icons[m.id];
         return (
-          <div key={m.id} className="module-row">
+          <div key={m.id} className="module-row" data-module={m.id}>
             <Icon size={17} aria-hidden="true" />
             <div>
               <label htmlFor={"module-" + m.id}>{m.name}</label>

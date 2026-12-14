@@ -57,6 +57,33 @@ it("项目选择仅加载用户明确选中的项目，支持目录选择", asyn
   expect(invoke).not.toHaveBeenCalled();
 });
 
+it("项目搜索无匹配时可原地清除，不自动载入目录", async () => {
+  const select = vi.fn();
+  render(<AiWorkspace project="" selectProject={select} />);
+  await screen.findByRole("button", { name: /app.*work/ });
+  fill("搜索 AI 工作区项目", "no-such-project");
+  expect(screen.getByRole("status").textContent).toContain("没有匹配的项目");
+  click("清除搜索");
+  expect(screen.getByRole("button", { name: /app.*work/ })).toBeTruthy();
+  expect(select).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it("清除筛选后仍保留当前配置类别和原始列表，不触发配置写入", async () => {
+  launch();
+  await screen.findByText("文档检索");
+  click(/^Skills/);
+  fill("搜索当前配置", "no-such-skill");
+  expect(screen.getByRole("status").textContent).toContain("没有匹配的配置");
+  click("清除搜索");
+  expect(screen.getByRole("button", { name: /^Skills/ }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText("变更审查")).toBeTruthy();
+  expect(screen.queryByText("文档检索")).toBeNull();
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(submitted).not.toHaveBeenCalled();
+});
+
 it("新建 stdio 服务保留独立参数，确认前不写入，确认只传后端预览 ID", async () => {
   launch();
   fireEvent.click(await screen.findByRole("button", { name: "新建服务" }));

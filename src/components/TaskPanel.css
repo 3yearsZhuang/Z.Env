@@ -1,75 +1,124 @@
-.task-center {
-  flex: none;
-  border-top: 1px solid var(--border);
+.workspace {
+  --task-size: 44px;
+  --task-clearance: calc(var(--task-size) + var(--gap-grid) + var(--gap-tight));
+}
+.task-center-toggle {
+  position: fixed;
+  z-index: 12;
+  right: var(--gap-grid);
+  bottom: var(--gap-grid);
+  width: var(--task-size);
+  height: var(--task-size);
+  border-radius: var(--r-pill);
+  color: var(--glass-ink);
+  border-color: var(--glass-edge);
+  background: var(--glass);
+  box-shadow: var(--popover-shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+.task-center-toggle:hover,
+.task-center-toggle:focus-visible {
+  color: var(--primary);
   background: var(--card);
 }
-
-.task-center > * {
-  width: 100%;
-  max-width: 1248px;
-  margin-inline: auto;
+.task-center-toggle[data-offline="true"] {
+  color: var(--warning);
+}
+.task-center-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding-inline: 4px;
+  border: 1px solid var(--card);
+  border-radius: var(--r-pill);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: var(--fs-2xs);
+  font-weight: 650;
+  line-height: 1;
 }
 
-.task-center .task-center-toggle {
+/* 桌面把入口放在正文侧边的留白中，概览借用左侧留白保留原来的仪表宽度。 */
+@media (min-width: 721px) {
+  .workspace-frame .content {
+    padding-inline-end: max(var(--frame-x), var(--task-clearance));
+  }
+  .overview .workspace-frame .content {
+    margin-inline-start: calc(-1 * max(var(--frame-x), var(--task-clearance)));
+  }
+}
+/* 窄窗优先保留正文宽度；快捷入口避开悬浮按钮，末行可以完全滚到按钮上方。 */
+@media (max-width: 720px) {
+  .workspace-frame .content {
+    scroll-padding-bottom: var(--task-clearance);
+  }
+  .workspace-frame .content :is(.view, .dashboard-view) {
+    padding-bottom: var(--task-clearance);
+  }
+  .overview .home-launchers {
+    padding-inline-end: max(0px, var(--task-clearance) - var(--frame-x) - var(--home-pad));
+  }
+  .preview-note ~ .task-center-toggle {
+    bottom: 32px;
+  }
+}
+
+.task-center[data-slot="dialog-content"] {
+  inset: auto var(--gap-grid) var(--gap-grid) auto;
+  translate: none;
+  width: min(410px, calc(100vw - 2 * var(--gap-grid)));
+  max-width: none;
+  max-height: min(520px, calc(100dvh - 64px));
+  border-radius: var(--r-xl);
+}
+.task-center-head {
   display: flex;
   align-items: center;
-  gap: var(--gap-grid);
-  padding: var(--gap-grid) var(--pad-page);
-  min-height: 40px;
-  cursor: pointer;
-  color: var(--muted-foreground);
-  list-style: none;
+  flex: none;
+  gap: var(--gap-tight);
+  padding: var(--gap-grid) var(--gap-block);
+  border-bottom: 1px solid var(--border);
 }
-
-.task-center-toggle::-webkit-details-marker {
-  display: none;
+.task-center-head h2 {
+  font-size: var(--fs-lg);
+  font-weight: 650;
 }
-
-.task-center-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--foreground);
-  font-size: var(--fs-sm);
-  font-weight: 600;
+.task-center-head button {
+  margin-inline-start: auto;
 }
-
 .task-center-count {
   padding: 1px var(--gap-tight);
-  border-radius: var(--r-xs);
+  border-radius: var(--r-pill);
   background: var(--secondary);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
-
-.task-center[open] > .task-center-toggle {
-  border-bottom: 1px solid var(--border);
-}
-
-.task-center[open] .task-center-chevron {
-  transform: rotate(180deg);
-}
-
 .task-center-body {
-  padding: 0 var(--pad-page) var(--gap-micro);
-  overflow-y: auto;
+  min-height: 0;
+  padding: 0 var(--gap-block) var(--gap-micro);
+  overflow: auto;
   overscroll-behavior: contain;
-  max-height: min(360px, 45dvh);
 }
-
+.task-center-body:focus-visible {
+  outline-offset: -3px;
+}
+.task-center-empty {
+  text-align: center;
+  padding: var(--pad-page) 0;
+  font-size: var(--fs-base);
+  color: var(--muted-foreground);
+}
 .task-center-steps {
   list-style: decimal;
   padding-left: 20px;
   font-size: var(--fs-xs);
   line-height: 1.8;
   color: var(--muted-foreground);
-}
-
-.task-center-offline {
-  color: var(--warning);
-  font-size: var(--fs-xs);
 }
 
 .task-center section.task-center-entry {
@@ -150,7 +199,14 @@
   color: var(--muted-foreground);
 }
 
+.task-center-entry > [role="status"] {
+  margin-top: var(--gap-tight);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
+
 .task-center .terminal {
+  min-height: 0;
   margin: 10px 0 0;
   max-height: 180px;
   font-size: var(--fs-xs);

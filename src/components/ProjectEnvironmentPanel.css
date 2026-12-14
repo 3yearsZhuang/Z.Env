@@ -7,9 +7,6 @@
 .project-environment {
   container: checks / inline-size;
   padding: var(--pad-card);
-  border-radius: var(--r-lg);
-  box-shadow: var(--surface-shadow);
-  background: var(--card);
   font-size: var(--fs-base);
   line-height: 1.65;
   overflow-wrap: anywhere;
@@ -42,7 +39,7 @@
 }
 .project-env-contexts {
   padding: var(--gap-block);
-  background: var(--surface-2);
+  background: var(--workspace-wash);
   border-radius: var(--r-md);
 }
 .project-env-contexts section,
@@ -118,25 +115,25 @@
 .project-tool-select {
   display: inline-flex;
   align-items: center;
-  padding: 3px;
+  padding: var(--gap-micro);
   gap: var(--gap-micro);
-  background: var(--surface-2);
-  border-radius: var(--r-md);
+  background: var(--primary-soft);
+  border-radius: var(--r-pill);
 }
 .project-tool-select button {
   padding: var(--gap-micro) var(--gap-grid);
   color: var(--muted-foreground);
   font-size: var(--fs-sm);
-  border-radius: var(--r-sm);
+  border-radius: inherit;
 }
 .project-tool-select button:hover {
   color: var(--foreground);
 }
 .project-tool-select button[aria-pressed="true"] {
-  color: var(--foreground);
-  font-weight: 500;
-  background: var(--card);
-  box-shadow: var(--surface-shadow);
+  color: var(--action-ink);
+  font-weight: 550;
+  background: var(--action-fill);
+  box-shadow: var(--action-shadow);
 }
 .project-env-declarations .project-env-mismatch strong {
   color: var(--warning);

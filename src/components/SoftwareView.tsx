@@ -1,3 +1,4 @@
+import { SearchBinding } from "./WorkspaceSearch";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -43,7 +44,7 @@ import type {
   InventoryTool,
 } from "../lib/inventoryNavigation";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
+import { Panel } from "./ui/panel";
 
 type LoadState = { status: "loading" | "ready" | "error"; error?: string };
 type CopyFeedback = { ok: boolean; message: string; command: string };
@@ -635,7 +636,7 @@ export default function SoftwareView({
           : { status: "ready" };
 
   return (
-    <div className="support-view">
+    <Panel variant="flush" spacing="none" className="support-view" aria-label="软件目录">
       {toolCatalogState.status === "loading" && (
         <p className="support-channel-hint" role="status">
           正在读取工具能力…
@@ -720,18 +721,15 @@ export default function SoftwareView({
       )}
 
       <div className="support-toolbar">
-        <label className="support-search-field">
-          <Search size={16} aria-hidden="true" />
-          <Input
-            ref={searchField}
-            className="support-search"
-            type="search"
-            aria-label="搜索支持的软件或运行时"
-            placeholder="搜索名称、用途或安装渠道…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
+        <SearchBinding
+          scope="software"
+          label="搜索支持的软件或运行时"
+          placeholder="搜索名称、用途或安装渠道…"
+          value={query}
+          change={setQuery}
+          standaloneClass="support-search-field"
+          inputRef={searchField}
+        />
         <select
           className="input support-kind-filter"
           aria-label="工具类型"
@@ -1067,6 +1065,6 @@ export default function SoftwareView({
           onClose={() => setChannel(null)}
         />
       )}
-    </div>
+    </Panel>
   );
 }

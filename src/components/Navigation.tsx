@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import {
   AppWindow,
   Blocks,
@@ -21,7 +21,6 @@ import {
   Moon,
   PackageOpen,
   PanelLeftClose,
-  PanelLeftOpen,
   Search,
   Server,
   Settings2,
@@ -31,10 +30,12 @@ import {
   Variable,
   type LucideIcon,
 } from "lucide-react";
+import { useModules, visible, opsTitle, type Selection } from "../lib/modules";
+import { useWorkspaceSearch, type SearchScope } from "./WorkspaceSearch";
+import { PageHeader } from "./ui/page-header";
 import { projectName } from "../lib/recentProjects";
 import { pageOf, type Navigate, type Tab, type Page } from "../lib/nav";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
-import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 export type Theme = "auto" | "light" | "dark";
 export const themes = [
@@ -43,7 +44,6 @@ export const themes = [
   { id: "auto", label: "跟随系统", icon: Monitor },
 ] as const;
 
-import { useModules, visible, opsTitle, type Selection } from "../lib/modules";
 interface Destination {
   tab: Tab;
   label: string;
@@ -127,9 +127,33 @@ const settings: Destination = {
   keywords: "功能模块 模块管理 modules 更新 开机 自启 偏好 关于 settings",
 };
 const pages: Destination[] = [...groups.flatMap((group) => [...group.items]), settings];
-export function pageTitle(page: Page) {
-  return pages.find((item) => item.tab === page)!.label;
+export function pageDestination(page: Page) {
+  return pages.find((item) => item.tab === page)!;
 }
+export function pageTitle(page: Page) {
+  return pageDestination(page).label;
+}
+
+/** 页头复用侧栏的图标和名称，单模块模式也保留实际可用的范围。 */
+export function WorkspaceHeader({
+  page,
+  ...props
+}: Omit<ComponentProps<typeof PageHeader>, "title" | "icon"> & { page: Page }) {
+  const registry = useWorkspaceSearch();
+  const { enabled } = useModules();
+  if (registry) return <PageHeader {...props} />;
+  const { icon: Icon, label } = pageDestination(page);
+  return (
+    <>
+      <h1 className="workspace-page-title">
+        <Icon aria-hidden="true" size={22} />
+        {page === "ops" ? opsTitle(enabled) : label}
+      </h1>
+      <PageHeader {...props} />
+    </>
+  );
+}
+
 const details: Destination[] = [
   { tab: "node", label: "Node.js 实例", icon: Terminal, keywords: "nodejs npm nvm" },
   { tab: "python", label: "Python 实例", icon: PackageOpen, keywords: "uv pyenv python3" },
@@ -187,30 +211,24 @@ interface NavigationProps {
   current: Page;
   conflictCount: number;
   navigate: Navigate;
-  collapsed: boolean;
-  toggle: () => void;
+  close: () => void;
   theme: Theme;
   setTheme: (theme: Theme) => void;
-  openSearch: () => void;
 }
 
 export function Navigation({
   current,
   conflictCount,
   navigate,
-  collapsed,
-  toggle,
+  close,
   theme,
   setTheme,
-  openSearch,
 }: NavigationProps) {
   const { enabled } = useModules();
-  const keyHint = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K";
-  const currentTheme = themes.find((t) => t.id === theme)!;
   const link = ({ tab, label: base, icon: Icon }: Destination) => {
     const label = tab === "ops" ? opsTitle(enabled) : base;
     const active = current === tab;
-    const button = (
+    return (
       <button
         key={label}
         className="nav-item"
@@ -219,7 +237,7 @@ export function Navigation({
         aria-current={active ? "page" : undefined}
       >
         <Icon size={17} />
-        {!collapsed && <span>{label}</span>}
+        <span>{label}</span>
         {tab === "env" && conflictCount > 0 && (
           <span
             className="nav-conflicts"
@@ -231,57 +249,29 @@ export function Navigation({
         )}
       </button>
     );
-    return collapsed ? (
-      <Tooltip key={label}>
-        <TooltipTrigger asChild>{button}</TooltipTrigger>
-        <TooltipContent side="right" sideOffset={8}>
-          {label}
-        </TooltipContent>
-      </Tooltip>
-    ) : (
-      button
-    );
   };
   return (
     <>
       <div className="brand">
-        {!collapsed && (
-          <>
-            <img
-              className="zenv-icon"
-              src="/zenv-icon.png"
-              alt=""
-              width={34}
-              height={34}
-              draggable={false}
-            />
-            <strong>Z.Env</strong>
-          </>
-        )}
+        <img
+          className="zenv-icon"
+          src="/zenv-icon.png"
+          alt=""
+          width={34}
+          height={34}
+          draggable={false}
+        />
+        <strong>Z.Env</strong>
+
         <button
           className="nav-toggle"
-          onClick={toggle}
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? "展开导航" : "收起导航"}
-          title={collapsed ? "展开导航" : "收起导航"}
+          onClick={close}
+          aria-label="收起导航"
+          title="收起导航（Esc）"
         >
-          {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+          <PanelLeftClose size={17} />
         </button>
       </div>
-      <button
-        className="nav-search"
-        aria-label="快速跳转"
-        title={`快速跳转（${keyHint}）`}
-        onClick={openSearch}
-      >
-        <Search size={16} />
-        {!collapsed && (
-          <>
-            <span>快速跳转</span>
-            <kbd>{keyHint}</kbd>
-          </>
-        )}
-      </button>
       <nav className="navigation-groups" aria-label="主导航">
         {groups
           .map((group) => ({
@@ -292,37 +282,26 @@ export function Navigation({
           .filter((group) => group.items.length)
           .map((group) => (
             <div key={group.title} role="group" aria-label={group.title || "概览"}>
-              {!collapsed && group.title && <p>{group.title}</p>}
+              {group.title && <p>{group.title}</p>}
               {group.items.map(link)}
             </div>
           ))}
       </nav>
       <div className="sidebar-footer">
         {link(settings)}
-        {collapsed ? (
-          <button
-            className="nav-item"
-            title={`当前主题：${currentTheme.label}`}
-            aria-label={`切换主题，当前为${currentTheme.label}`}
-            onClick={() => setTheme(themes[(themes.indexOf(currentTheme) + 1) % themes.length].id)}
-          >
-            <currentTheme.icon size={17} />
-          </button>
-        ) : (
-          <div className="theme-choices" role="group" aria-label="外观">
-            {themes.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                aria-pressed={theme === id}
-                aria-label={label}
-                title={label}
-                onClick={() => setTheme(id)}
-              >
-                <Icon size={15} />
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="theme-choices" role="group" aria-label="外观">
+          {themes.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              aria-pressed={theme === id}
+              aria-label={label}
+              title={label}
+              onClick={() => setTheme(id)}
+            >
+              <Icon size={15} />
+            </button>
+          ))}
+        </div>
       </div>
     </>
   );
@@ -336,17 +315,26 @@ export function QuickJump({
   recent,
   close,
   restoreFocus,
+  scope,
+  localFirst = false,
+  localOnly = false,
 }: {
   navigate: (target: Tab, search?: string) => void;
   openProject: (path: string) => void;
   recent: string[];
   close: () => void;
   restoreFocus: (event: Event) => void;
+  scope?: SearchScope;
+  localFirst?: boolean;
+  localOnly?: boolean;
 }) {
   const { enabled } = useModules();
   const [query, setQuery] = useState("");
+  const [local, setLocal] = useState(localFirst || localOnly);
+  const localScope = local ? scope : undefined;
   const [index, setIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const term = query.trim().toLowerCase();
   const words = term.split(/\s+/);
   function priority(item: Destination) {
@@ -419,25 +407,63 @@ export function QuickJump({
         className="jump-dialog"
         aria-describedby={undefined}
         onCloseAutoFocus={restoreFocus}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          field.current?.focus({ preventScroll: true });
+        }}
       >
         <DialogTitle className="visually-hidden">快速跳转</DialogTitle>
+        {scope && !localOnly && (
+          <div className="search-scopes" role="group" aria-label="搜索范围">
+            <button
+              type="button"
+              aria-pressed={!local}
+              onClick={() => {
+                setLocal(false);
+                field.current?.focus();
+              }}
+            >
+              全局
+            </button>
+            <button
+              type="button"
+              aria-pressed={local}
+              onClick={() => {
+                setLocal(true);
+                field.current?.focus();
+              }}
+            >
+              当前页
+            </button>
+          </div>
+        )}
         <div className="jump-search">
           <Search size={18} />
           <input
+            ref={field}
             role="combobox"
-            aria-label="搜索页面和工具"
-            placeholder="搜索功能、最近项目，或输入「安装 Python」"
+            aria-label={localScope?.label ?? "搜索页面和工具"}
+            placeholder={localScope?.placeholder ?? "搜索功能、最近项目，或输入「安装 Python」"}
             aria-expanded="true"
-            aria-controls="jump-list"
-            aria-autocomplete="list"
-            aria-activedescendant={active ? `jump-${index}` : undefined}
-            value={query}
+            aria-controls={localScope ? "jump-local-feedback" : "jump-list"}
+            aria-autocomplete={localScope ? "none" : "list"}
+            aria-activedescendant={!localScope && active ? `jump-${index}` : undefined}
+            value={localScope?.value ?? query}
             onChange={(event) => {
+              if (localScope) return localScope.change(event.target.value);
               setQuery(event.target.value);
               setIndex(0);
             }}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || !matches.length) return;
+              if (event.nativeEvent.isComposing) return;
+              if (localScope) {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  close();
+                }
+                return;
+              }
+              if (!matches.length) return;
               if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
                 setIndex(
@@ -454,34 +480,49 @@ export function QuickJump({
             <kbd>Esc</kbd>
           </button>
         </div>
-        <div role="listbox" id="jump-list" aria-label="可跳转位置" ref={listRef}>
-          {matches.map((item, i) => (
+        {localScope ? (
+          <div className="search-local-actions" id="jump-local-feedback">
+            <span role="status">实时筛选，按 Enter 返回结果</span>
             <button
-              role="option"
-              tabIndex={-1}
-              aria-selected={index === i}
-              id={`jump-${i}`}
-              key={item.project ?? item.label}
-              title={item.project ?? item.label}
-              onClick={() => choose(item)}
-              onPointerMove={() => setIndex(i)}
+              type="button"
+              disabled={!localScope.value}
+              onClick={() => localScope.change("")}
             >
-              <item.icon size={16} />
-              <span className="jump-label">{item.label}</span>
-              <span className="jump-group">
-                {item.project ?? (item.search ? "软件安装" : groupName(item.tab, enabled))}
-              </span>
-              {index === i && <CornerDownLeft size={14} />}
+              清除筛选
             </button>
-          ))}
-        </div>
-        {!matches.length && <p role="status">没有匹配的页面或工具</p>}
-        <div className="jump-hints">
-          <ArrowUp size={13} />
-          <ArrowDown size={13} />
-          选择 <CornerDownLeft size={13} />
-          打开
-        </div>
+          </div>
+        ) : (
+          <>
+            <div role="listbox" id="jump-list" aria-label="可跳转位置" ref={listRef}>
+              {matches.map((item, i) => (
+                <button
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={index === i}
+                  id={`jump-${i}`}
+                  key={item.project ?? item.label}
+                  title={item.project ?? item.label}
+                  onClick={() => choose(item)}
+                  onPointerMove={() => setIndex(i)}
+                >
+                  <item.icon size={16} />
+                  <span className="jump-label">{item.label}</span>
+                  <span className="jump-group">
+                    {item.project ?? (item.search ? "软件安装" : groupName(item.tab, enabled))}
+                  </span>
+                  {index === i && <CornerDownLeft size={14} />}
+                </button>
+              ))}
+            </div>
+            {!matches.length && <p role="status">没有匹配的页面或工具</p>}
+            <div className="jump-hints">
+              <ArrowUp size={13} />
+              <ArrowDown size={13} />
+              选择 <CornerDownLeft size={13} />
+              打开
+            </div>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

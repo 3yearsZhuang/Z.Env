@@ -1,0 +1,200 @@
+/* 壁纸保持原图；玻璃与对比度只作用于前景。 */
+html:root {
+  --material-accent: var(--zenv-accent, var(--primary));
+  --material-panel: var(--card);
+  --material-wash: var(--surface-2);
+  --material-control: var(--card);
+  --material-secondary: var(--surface-2);
+  --material-overlay: var(--popover);
+  --material-overlay-blur: none;
+  --glass: var(--card);
+  --glass-blur: none;
+  --glass-edge: var(--control-border);
+  --links-bg: var(--card);
+  --glass-ink: var(--foreground);
+  --glass-dim: var(--muted-foreground);
+  --material-rim: inset 0 1px var(--glass-edge);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and
+  (color: color-mix(in srgb, black, white)) {
+  html:root {
+    --material-white: rgb(255 255 255 / 54%);
+    --material-wash-color: color-mix(in srgb, var(--material-accent) 9%, var(--card));
+    --glass: color-mix(in srgb, var(--card) 76%, transparent);
+    --glass-dim: color-mix(in srgb, var(--foreground) 88%, var(--card));
+    --glass-edge: rgb(255 255 255 / 80%);
+    --glass-shadow: 0 8px 28px rgb(45 37 96 / 9%), var(--material-rim);
+    --glass-blur: blur(12px) saturate(122%);
+    --material-overlay-blur: blur(20px) saturate(118%);
+    --material-panel: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--card) 85%, transparent),
+      color-mix(in srgb, var(--material-wash-color) 80%, transparent)
+    );
+    --material-wash: linear-gradient(
+      115deg,
+      color-mix(in srgb, var(--material-wash-color) 85%, transparent),
+      color-mix(in srgb, var(--card) 80%, transparent)
+    );
+    --material-overlay: color-mix(in srgb, var(--popover) 88%, transparent);
+    --material-control: color-mix(in srgb, var(--card) 66%, transparent);
+    --material-secondary: color-mix(in srgb, var(--material-wash-color) 74%, transparent);
+    --material-rim: inset 0 1px 0 var(--material-white), inset 0 -1px 0 rgb(66 56 124 / 5%);
+  }
+  html.dark {
+    --glass: color-mix(in srgb, var(--card) 79%, transparent);
+    --material-white: rgb(255 255 255 / 12%);
+    --glass-edge: rgb(239 235 255 / 21%);
+    --glass-shadow: 0 9px 30px rgb(7 5 22 / 21%), var(--material-rim);
+    --material-overlay: color-mix(in srgb, var(--popover) 92%, transparent);
+  }
+}
+
+/* WebKit 可能不识别该偏好，连否定查询也不匹配。只在明确请求降低透明度时覆盖增强。 */
+@media (prefers-reduced-transparency: reduce) {
+  html:root {
+    --material-panel: var(--card);
+    --material-wash: var(--surface-2);
+    --material-control: var(--card);
+    --material-secondary: var(--surface-2);
+    --material-overlay: var(--popover);
+    --material-overlay-blur: none;
+    --glass: var(--card);
+    --glass-blur: none;
+    --glass-edge: var(--control-border);
+  }
+}
+
+/* 插画关闭时沿用主题画布，前景不依赖有图才能辨认。 */
+.app:not(.illustrated) {
+  --glass-blur: none;
+}
+
+/* 字标与数字共用同一层反光。对比边缘贴合字形，不给文字或图片添加底板。 */
+.workspace {
+  --clock-edge: rgb(255 255 255 / 90%);
+  --clock-reflection: rgb(106 94 149 / 93%);
+  --clock-glint: rgb(69 59 116 / 93%);
+  --clock-shade: rgb(35 27 65 / 98%);
+  --clock-shadow: rgb(33 24 73 / 35%);
+  --clock-date-shadow: rgb(255 255 255 / 94%);
+}
+.dark .workspace {
+  --clock-edge: rgb(15 12 41 / 88%);
+  --clock-reflection: rgb(255 255 255 / 95%);
+  --clock-glint: rgb(239 230 255 / 95%);
+  --clock-shade: rgb(186 174 224 / 93%);
+  --clock-shadow: rgb(6 4 24 / 90%);
+  --clock-date-shadow: rgb(6 4 24 / 90%);
+}
+.workspace-frame .overview-clock,
+.overview-brand strong {
+  color: var(--glass-ink);
+}
+.illustrated .workspace-frame .overview-clock,
+.illustrated .overview-brand {
+  text-shadow:
+    0 0 1px var(--clock-date-shadow),
+    0 0 2px var(--clock-date-shadow),
+    0 1px 4px var(--clock-date-shadow);
+}
+.illustrated .workspace-frame .overview-clock span {
+  -webkit-text-stroke: 1.4px var(--clock-date-shadow);
+  paint-order: stroke fill;
+}
+@supports ((background-clip: text) or (-webkit-background-clip: text)) {
+  .workspace-frame .overview-clock strong,
+  .overview-brand strong {
+    background-image: linear-gradient(
+      155deg,
+      var(--clock-reflection) 2%,
+      var(--clock-glint) 43%,
+      var(--clock-reflection) 47%,
+      var(--clock-shade) 62%,
+      var(--clock-glint) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    -webkit-text-stroke: 1.2px var(--clock-edge);
+    paint-order: stroke fill;
+    filter: drop-shadow(0 0 1px var(--clock-edge)) drop-shadow(0 2px 2px var(--clock-shadow));
+    text-shadow: none;
+  }
+}
+@media (forced-colors: active), (prefers-reduced-transparency: reduce) {
+  .illustrated .workspace-frame .overview-clock span {
+    -webkit-text-stroke: 0;
+  }
+  .workspace-frame .overview-clock strong,
+  .overview-brand strong {
+    background-image: none;
+    color: var(--glass-ink);
+    -webkit-text-fill-color: currentColor;
+    -webkit-text-stroke: 0;
+    text-shadow: inherit;
+    filter: none;
+  }
+}
+
+/* 只对少数独立面板采样；长列表和嵌套控件直接复用材质色。 */
+.workspace-frame .view {
+  --workspace-sheet: var(--material-panel);
+  --workspace-wash: var(--material-wash);
+}
+.workspace .workspace-frame .page-header,
+.workspace .dashboard-panels > [data-slot="panel"] {
+  background: var(--material-panel);
+}
+.workspace .dashboard-panels > :is(.resource-monitor, .module-summary)[data-slot="panel"],
+.workspace .workspace-bar,
+.workspace .workspace-switch,
+[data-slot="dialog-content"] .dialog-head {
+  background: var(--material-wash);
+}
+/* 小字保留语义色相；额外的局部底色抵御高反差壁纸。 */
+.workspace .live-status {
+  background: color-mix(in srgb, currentColor 7%, var(--card) 64%);
+}
+.workspace .live-status:not(.failed, .paused) {
+  color: color-mix(in srgb, var(--success) 68%, var(--foreground));
+}
+.workspace .overview-link,
+.workspace .device-list a,
+.workspace .links-header > div button:is([aria-pressed="true"], :hover) {
+  color: color-mix(in srgb, var(--primary) 52%, var(--foreground));
+}
+.workspace .overview-nav nav,
+.workspace .overview-tools button:not(:hover, [aria-current]),
+.workspace .start-search:not(:hover) {
+  box-shadow: var(--glass-shadow);
+}
+:where(.workspace-frame, [data-slot="dialog-content"])
+  [data-slot="button"]:where([data-variant="outline"], [data-variant="secondary"]):not(
+    :hover,
+    :active,
+    [aria-pressed="true"]
+  ) {
+  background: var(--material-control);
+  box-shadow: var(--material-rim);
+}
+:is(.view, [data-slot="dialog-content"])
+  [data-slot="button"][data-variant="secondary"]:enabled:not(
+    :hover,
+    :active,
+    [aria-pressed="true"]
+  ) {
+  background: var(--material-secondary);
+}
+html .dialog-shade {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html [data-slot="dialog-content"],
+html .module-welcome > div {
+  background: var(--material-overlay);
+  -webkit-backdrop-filter: var(--material-overlay-blur);
+  backdrop-filter: var(--material-overlay-blur);
+}

@@ -20,7 +20,7 @@ function DialogContent({
 }) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/35" />
+      <DialogPrimitive.Overlay className="dialog-shade fixed inset-0 z-50" />
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
@@ -36,7 +36,7 @@ function DialogContent({
         {showClose && (
           <DialogPrimitive.Close
             aria-label="关闭"
-            className="absolute right-3 top-3 rounded-md p-2 text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="absolute right-3 top-3 rounded-full p-2 text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
           >
             <X size={16} />
           </DialogPrimitive.Close>

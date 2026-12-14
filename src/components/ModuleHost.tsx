@@ -68,7 +68,7 @@ export default function ModuleHost({
               <img src="/zenv-icon.png" width="38" height="38" alt="" />
               欢迎使用 Z.Env
             </h1>
-            <p>选择这台设备需要的功能。以后可以在设置中调整。</p>
+            <p>稍后可在设置中调整模块。</p>
             <Suspense fallback={<p>正在加载模块…</p>}>
               <ModuleCenter welcome />
             </Suspense>

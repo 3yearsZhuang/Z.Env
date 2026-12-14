@@ -1,3 +1,4 @@
+import { SearchBinding } from "./WorkspaceSearch";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
@@ -20,11 +21,11 @@ import {
 import { version as packageVersion } from "../../package.json";
 import { errorMessage, historyList, type HistoryEntry } from "../api";
 import { StateBlock } from "./ui/state-block";
+import { Notice } from "./ui/notice";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
 import { Panel } from "./ui/panel";
 import { Switch } from "./ui/switch";
-import { PageHeader } from "./ui/page-header";
+import { WorkspaceHeader } from "./Navigation";
 import ModuleCenter from "./ModuleCenter";
 import "./SettingsView.css";
 
@@ -292,10 +293,7 @@ function historyTime(seconds: number) {
 export function HistoryView() {
   return (
     <div className="view preferences-view">
-      <PageHeader
-        title="操作历史"
-        description="查看本机最近 200 条管理记录，按操作类型或内容搜索。"
-      />
+      <WorkspaceHeader page="history" />
       <HistoryPanel />
     </div>
   );
@@ -346,19 +344,17 @@ function HistoryPanel() {
         </h2>
         <div className="preferences-actions">
           {!!entries?.length && (
-            <label className="preferences-search">
-              <Search size={14} aria-hidden="true" />
-              <Input
-                type="search"
-                value={query}
-                aria-label="搜索历史"
-                placeholder="搜索历史"
-                onChange={(e) => {
-                  setQuery(e.currentTarget.value);
-                  setLimit(PAGE_SIZE);
-                }}
-              />
-            </label>
+            <SearchBinding
+              scope="history"
+              label="搜索历史"
+              placeholder="搜索最近 200 条"
+              value={query}
+              change={(value) => {
+                setQuery(value);
+                setLimit(PAGE_SIZE);
+              }}
+              standaloneClass="preferences-search"
+            />
           )}
           <Button variant="outline" size="sm" disabled={loading} onClick={reload}>
             <RefreshCw
@@ -371,24 +367,28 @@ function HistoryPanel() {
         </div>
       </div>
       {failure && (
-        <p role="alert">
+        <Notice tone="error">
           读取历史失败：{failure}
           {entries && "。下方保留上次读取的结果。"}
-        </p>
+        </Notice>
       )}
       {loading && !entries && <StateBlock size="sm">正在读取操作历史…</StateBlock>}
       {entries?.length === 0 && (
-        <StateBlock size="sm">
-          还没有管理动作记录。安装、接入或修复工具后，记录会显示在这里。
-        </StateBlock>
+        <StateBlock
+          icon={History}
+          detail="还没有管理动作记录。安装、接入或修复工具后，记录会显示在这里。"
+        />
       )}
       {entries && entries.length > 0 && matches.length === 0 && (
-        <StateBlock size="sm">
-          没有匹配的操作。
-          <Button size="xs" variant="link" onClick={() => setQuery("")}>
-            清空搜索
-          </Button>
-        </StateBlock>
+        <StateBlock
+          icon={Search}
+          title="没有匹配的操作。"
+          action={
+            <Button size="sm" variant="outline" onClick={() => setQuery("")}>
+              清空搜索
+            </Button>
+          }
+        />
       )}
       {matches.length > 0 && (
         <ol aria-label="操作历史" aria-busy={loading}>
@@ -423,7 +423,7 @@ function HistoryPanel() {
 export default function SettingsView({ onEaster }: { onEaster: () => void }) {
   return (
     <div className="view preferences-view">
-      <PageHeader title="设置" />
+      <WorkspaceHeader page="settings" />
       <ModuleCenter />
       <Panel spacing="none" variant="flush" aria-labelledby="preferences-title">
         <div className="preferences-head">

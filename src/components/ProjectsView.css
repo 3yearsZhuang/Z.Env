@@ -64,6 +64,9 @@
   color: var(--muted-foreground);
   font-size: var(--fs-sm);
 }
+.project-section-head {
+  background: var(--workspace-wash);
+}
 .project-section-head h2 {
   color: var(--foreground);
   font-size: var(--fs-lg);
@@ -96,7 +99,7 @@
   min-width: 0;
   width: 100%;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) minmax(0, 30%) 5em auto;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 23%) auto auto;
   gap: var(--gap-block);
   align-items: center;
   padding: var(--gap-grid) var(--pad-card);
@@ -105,7 +108,7 @@
   font-size: var(--fs-sm);
 }
 .project-row:hover:not(:disabled) {
-  background: var(--surface-2);
+  background: var(--card);
 }
 .project-row:focus-visible {
   outline-offset: -2px;
@@ -123,12 +126,13 @@
   white-space: nowrap;
 }
 .project-row strong {
-  font-weight: 500;
+  font-weight: 600;
   font-size: var(--fs-md);
   color: var(--foreground);
 }
-.project-row-state {
-  text-align: right;
+.project-row-state[data-variant="secondary"] {
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 .project-path {
   font-family: var(--font-mono);
@@ -150,8 +154,8 @@
   display: flex;
   align-items: flex-start;
   gap: var(--gap-tight);
-  border-radius: var(--r-sm);
-  padding: var(--gap-block);
+  border-radius: var(--r-md);
+  padding: var(--gap-grid) var(--gap-block);
   color: var(--destructive);
   background: var(--destructive-soft);
   font-size: var(--fs-base);
@@ -172,6 +176,7 @@
   color: var(--warning);
 }
 .project-editor {
+  background: var(--card);
   flex: 1;
   min-width: 0;
   position: relative;
@@ -233,9 +238,6 @@
   outline: none;
 }
 .project-presets {
-  background: var(--card);
-  border-radius: var(--r-lg);
-  box-shadow: var(--surface-shadow);
   padding: 0 var(--pad-card);
 }
 .project-presets[open] {
@@ -333,9 +335,24 @@
   .project-row {
     grid-template-columns: auto minmax(0, 1fr) auto;
     padding-inline: var(--gap-grid);
+    row-gap: var(--gap-micro);
+  }
+  .project-row-info {
+    display: contents;
+  }
+  .project-row > svg:first-child {
+    grid-row: 1 / 3;
+  }
+  .project-row > svg:last-child {
+    display: none;
+  }
+  .project-path {
+    grid-area: 2 / 2 / 3 / 4;
   }
   .project-row-state {
-    display: none;
+    grid-area: 1 / 3;
+    font-size: var(--fs-xs);
+    padding: 1px var(--gap-micro);
   }
   .project-picker-tools:has(.project-search),
   .project-search {
@@ -344,5 +361,17 @@
   .project-path-form {
     align-items: stretch;
     flex-direction: column;
+  }
+}
+@container projects (max-width: 310px) {
+  .project-row {
+    column-gap: var(--gap-micro);
+    padding-inline-end: var(--gap-micro);
+  }
+  .project-row > svg:first-child:not(.state-spinning) {
+    display: none;
+  }
+  .project-row strong {
+    grid-column: 2;
   }
 }

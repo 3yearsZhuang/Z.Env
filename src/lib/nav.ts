@@ -10,6 +10,10 @@ export type AiPane = "mcp" | "skill" | "prompt";
 export type Tab = Page | ToolPane | OpsPane | AiPane;
 export type Navigate = (target: Tab) => void;
 
+export function quickJumpKey() {
+  return /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K";
+}
+
 export function pageOf(target: Tab): Page {
   switch (target) {
     case "node":

@@ -7,12 +7,20 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { LoaderCircle, Menu, Search } from "lucide-react";
-import { Navigation, QuickJump, pageTitle, type Theme } from "./components/Navigation";
+import { LoaderCircle } from "lucide-react";
+import {
+  Navigation,
+  QuickJump,
+  pageDestination,
+  pageTitle,
+  type Theme,
+} from "./components/Navigation";
 import type { Sample } from "./lib/resourceHistory";
 import { useRecentProjects } from "./lib/recentProjects";
 import Dashboard from "./components/Dashboard";
 import OverviewNav from "./components/OverviewNav";
+import { useAppearance } from "./lib/appearance";
+import OverviewStart from "./components/OverviewStart";
 import TaskPanel from "./components/TaskPanel";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -27,7 +35,13 @@ import {
   type OpsPane,
 } from "./lib/nav";
 import { useModules, visible, opsTitle } from "./lib/modules";
+import {
+  WorkspaceSearchProvider,
+  useWorkspaceSearch,
+  type ScopeKey,
+} from "./components/WorkspaceSearch";
 import "./App.css";
+import "./components/WorkspaceHierarchy.css";
 
 const EnvironmentView = lazy(() => import("./components/EnvironmentView"));
 const AiWorkspace = lazy(() => import("./components/AiWorkspace"));
@@ -66,7 +80,15 @@ function useMedia(query: string) {
   return matches;
 }
 
-export default function App({ initialHistory }: { initialHistory?: Sample[] }) {
+export default function App(props: { initialHistory?: Sample[] }) {
+  return (
+    <WorkspaceSearchProvider>
+      <AppShell {...props} />
+    </WorkspaceSearchProvider>
+  );
+}
+
+function AppShell({ initialHistory }: { initialHistory?: Sample[] }) {
   const { enabled } = useModules();
   const [tab, setTab] = useState<Page>("dashboard");
   const [aiProject, setAiProject] = useState("");
@@ -83,18 +105,13 @@ export default function App({ initialHistory }: { initialHistory?: Sample[] }) {
     const saved = localStorage.getItem("zenv-theme");
     return saved === "light" || saved === "dark" ? saved : "auto";
   });
-  const [desktopCollapsed, setDesktopCollapsed] = useState(
-    () => localStorage.getItem("zenv-sidebar-collapsed") === "1",
-  );
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [illustrated, setIllustrated] = useState(
     () => localStorage.getItem("zenv-artwork") !== "off",
   );
   const overview = tab === "dashboard";
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState<"global" | "local">();
   const [easter, setEaster] = useState(false);
-  const narrow = useMedia("(max-width: 900px), (max-height: 635px)");
-  const mobile = useMedia("(max-width: 720px)");
   const systemDark = useMedia("(prefers-color-scheme: dark)");
   const currentPage = tab === "ops" ? opsTitle(enabled) : pageTitle(tab);
   const chosenOps = visible(opsPane, enabled)
@@ -102,6 +119,23 @@ export default function App({ initialHistory }: { initialHistory?: Sample[] }) {
     : enabled.maintenance
       ? "services"
       : "docker";
+  const search = useWorkspaceSearch();
+  const scopeKey: ScopeKey | undefined = search?.modalHost
+    ? "logs"
+    : tab === "ops"
+      ? chosenOps === "services"
+        ? "services"
+        : chosenOps === "docker"
+          ? "docker"
+          : undefined
+      : tab === "software" ||
+          tab === "projects" ||
+          tab === "env" ||
+          tab === "ai" ||
+          tab === "history"
+        ? tab
+        : undefined;
+  const scope = (scopeKey && search?.scopes[scopeKey]) || undefined;
   useEffect(() => {
     if (!enabled.development) {
       setToolRequest(undefined);
@@ -115,8 +149,9 @@ export default function App({ initialHistory }: { initialHistory?: Sample[] }) {
   };
   const restoreFocus = (event: Event) => {
     event.preventDefault();
-    // 抽屉内打开搜索、或目标页已经聚焦具体工具时，避免将焦点拉回导航。
-    if (document.querySelector('[role="dialog"]')) return;
+    // 如果另一个弹窗还开着，只恢复到该弹窗内的入口。
+    const dialog = document.querySelector('[role="dialog"]');
+    if (dialog && !dialog.contains(opener.current)) return;
     if (opener.current?.isConnected && opener.current !== document.body) {
       opener.current.focus({ preventScroll: true });
     } else if (document.activeElement === document.body) {
@@ -130,14 +165,12 @@ export default function App({ initialHistory }: { initialHistory?: Sample[] }) {
   useEffect(() => {
     if (easter) logInfo("打开了彩蛋面板");
   }, [easter]);
+  const appearance = useAppearance(theme === "dark" || (theme === "auto" && systemDark));
   useLayoutEffect(() => {
     const dark = theme === "dark" || (theme === "auto" && systemDark);
     document.documentElement.classList.toggle("dark", dark);
     document.body.dataset.theme = dark ? "dark" : "light";
   }, [theme, systemDark]);
-  useEffect(() => {
-    setDrawerOpen(false);
-  }, [mobile, narrow]);
   useLayoutEffect(() => {
     if (contentRef.current) contentRef.current.scrollTop = 0;
   }, [tab, toolRequest, aiPane, opsPane]);
@@ -145,18 +178,43 @@ export default function App({ initialHistory }: { initialHistory?: Sample[] }) {
     function jump(event: KeyboardEvent) {
       if (
         !(event.metaKey || event.ctrlKey) ||
-        event.key.toLowerCase() !== "k" ||
+        event.repeat ||
         event.isComposing ||
         event.defaultPrevented ||
         event.altKey ||
         event.shiftKey
       )
         return;
-      if (document.querySelector('[role="dialog"],[role="alertdialog"],[aria-modal="true"]'))
+      const key = event.key.toLowerCase();
+      if (key !== "k" && key !== "b") return;
+      if (
+        key === "b" &&
+        event.target instanceof Element &&
+        event.target.closest('input, textarea, select, [contenteditable="true"]')
+      )
         return;
+      const modal = document.querySelector(
+        '[role="dialog"],[role="alertdialog"],[aria-modal="true"]',
+      );
+      if (modal) {
+        // 只允许同一个快捷键收回导航；不穿透项目、安装或确认弹窗。
+        if (key === "b" && modal.classList.contains("nav-drawer")) {
+          event.preventDefault();
+          setDrawerOpen(false);
+        }
+        const modalSearch = modal.querySelector<HTMLButtonElement>(
+          ".modal-search-host .start-search",
+        );
+        if (key === "k" && modalSearch) {
+          event.preventDefault();
+          modalSearch.click();
+        }
+        return;
+      }
       event.preventDefault();
       rememberOpener();
-      setSearchOpen(true);
+      if (key === "b") setDrawerOpen(true);
+      else setSearchOpen("global");
     }
     window.addEventListener("keydown", jump);
     return () => window.removeEventListener("keydown", jump);
@@ -192,34 +250,13 @@ export default function App({ initialHistory }: { initialHistory?: Sample[] }) {
       setTheme(mode);
     },
     theme,
-    openSearch: () => {
-      if (!drawerOpen) rememberOpener();
-      setDrawerOpen(false);
-      setSearchOpen(true);
-    },
   };
-  const collapsed = narrow || desktopCollapsed;
-  const toggle = () => {
-    if (narrow) {
-      rememberOpener();
-      setDrawerOpen(true);
-      return;
-    }
-    localStorage.setItem("zenv-sidebar-collapsed", desktopCollapsed ? "0" : "1");
-    setDesktopCollapsed(!desktopCollapsed);
-  };
-
   return (
     <TooltipProvider delayDuration={350}>
       <div className={`app${overview ? " overview" : ""}${illustrated ? " illustrated" : ""}`}>
         <a className="workspace-skip-link" href="#workspace-content">
           跳到主要内容
         </a>
-        {!mobile && !overview && (
-          <aside className={`sidebar${collapsed ? " collapsed" : ""}`}>
-            <Navigation {...navigationProps} collapsed={collapsed} toggle={toggle} />
-          </aside>
-        )}
         {drawerOpen && (
           <Dialog open onOpenChange={setDrawerOpen}>
             <DialogContent
@@ -229,123 +266,120 @@ export default function App({ initialHistory }: { initialHistory?: Sample[] }) {
               aria-describedby={undefined}
             >
               <DialogTitle className="visually-hidden">导航</DialogTitle>
-              <Navigation
-                {...navigationProps}
-                collapsed={false}
-                toggle={() => setDrawerOpen(false)}
-              />
+              <Navigation {...navigationProps} close={() => setDrawerOpen(false)} />
             </DialogContent>
           </Dialog>
         )}
         <main className="workspace">
-          {overview && (
-            <OverviewNav
-              navigate={navigate}
-              theme={theme}
-              setTheme={navigationProps.setTheme}
-              illustrated={illustrated}
-              setIllustrated={(on) => {
-                localStorage.setItem("zenv-artwork", on ? "on" : "off");
-                setIllustrated(on);
-              }}
-              openMenu={() => {
-                rememberOpener();
-                setDrawerOpen(true);
-              }}
-            />
-          )}
-          {mobile && !overview && (
-            <div className="mobile-bar">
-              <button aria-label="打开导航" onClick={toggle}>
-                <Menu size={19} />
-              </button>
-              <img className="zenv-icon" src="/zenv-icon.png" alt="" width={26} height={26} />
-              Z.Env
-              <button aria-label="快速跳转" onClick={navigationProps.openSearch}>
-                <Search size={18} />
-              </button>
-            </div>
-          )}
+          <OverviewNav
+            current={tab === "ops" ? chosenOps : tab}
+            navigate={navigate}
+            theme={theme}
+            appearance={appearance}
+            setTheme={navigationProps.setTheme}
+            illustrated={illustrated}
+            setIllustrated={(on) => {
+              localStorage.setItem("zenv-artwork", on ? "on" : "off");
+              setIllustrated(on);
+            }}
+            menuOpen={drawerOpen}
+            openMenu={(trigger) => {
+              opener.current = trigger;
+              setDrawerOpen(true);
+            }}
+          />
           {initialHistory && <div className="preview-note">浏览器预览 · 示例数据，仅供查看</div>}
-          <div
-            id="workspace-content"
-            ref={contentRef}
-            className="content"
-            tabIndex={-1}
-            aria-label={currentPage}
-          >
-            <div hidden={tab !== "dashboard"}>
-              <Dashboard
-                onNavigate={navigate}
-                openSearch={navigationProps.openSearch}
-                active={tab === "dashboard"}
-                initialHistory={initialHistory}
-                projects={{
-                  recent: recent.paths,
-                  forgetProject: recent.forget,
-                  openProject,
-                  openAi,
-                }}
-              />
-            </div>
-            {enabled.development && toolRequest && (
-              <div hidden={!toolsActive}>
-                <PageContent name={pageTitle(pageOf(toolRequest.pane))}>
-                  <EnvironmentView
-                    onNavigate={navigate}
-                    active={toolsActive}
-                    onConflictCount={setConflictCount}
-                    toolRequest={toolRequest}
-                  />
-                </PageContent>
-              </div>
-            )}
-            {projectsVisited && (
-              <div hidden={tab !== "projects"}>
-                <PageContent name="项目配置">
-                  <ProjectsView
-                    onNavigate={navigate}
-                    active={tab === "projects"}
-                    openAi={enabled.ai ? openAi : undefined}
-                    openRequest={projectRequest}
-                    onOpened={recent.remember}
-                  />
-                </PageContent>
-              </div>
-            )}
-            {enabled.ai && tab === "ai" && (
-              <PageContent name="AI 工作区">
-                <AiWorkspace
-                  project={aiProject}
-                  kind={aiPane}
-                  setKind={setAiPane}
-                  selectProject={setAiProject}
-                  openProject={openProject}
-                  onOpened={recent.remember}
-                  preview={!!initialHistory}
-                />
-              </PageContent>
-            )}
-            {visible(tab, enabled) && (tab === "ops" || tab === "caches") && (
-              <PageContent name={pageTitle(tab)}>
-                <ServicesCachesView
-                  section={tab === "caches" ? "caches" : chosenOps}
-                  selectSection={(pane) => {
-                    if (visible(pane, enabled)) setOpsPane(pane);
+          <div className="workspace-frame">
+            <OverviewStart
+              onNavigate={navigate}
+              title={currentPage}
+              icon={pageDestination(tab).icon}
+              openSearch={(event) => {
+                opener.current = event.currentTarget;
+                setSearchOpen(scopeKey ? "local" : "global");
+              }}
+              preview={!!initialHistory}
+              openProject={openProject}
+            />
+            <div
+              id="workspace-content"
+              ref={contentRef}
+              className="content"
+              tabIndex={-1}
+              aria-label={currentPage}
+            >
+              <div hidden={tab !== "dashboard"}>
+                <Dashboard
+                  onNavigate={navigate}
+                  active={overview}
+                  initialHistory={initialHistory}
+                  projects={{
+                    recent: recent.paths,
+                    forgetProject: recent.forget,
+                    openProject,
+                    openAi,
                   }}
                 />
-              </PageContent>
-            )}
-            {tab === "history" && (
-              <PageContent name="操作历史">
-                <HistoryView />
-              </PageContent>
-            )}
-            {tab === "settings" && (
-              <PageContent name="设置">
-                <SettingsView onEaster={() => setEaster(true)} />
-              </PageContent>
-            )}
+              </div>
+              {enabled.development && toolRequest && (
+                <div hidden={!toolsActive}>
+                  <PageContent name={pageTitle(pageOf(toolRequest.pane))}>
+                    <EnvironmentView
+                      onNavigate={navigate}
+                      active={toolsActive}
+                      onConflictCount={setConflictCount}
+                      toolRequest={toolRequest}
+                    />
+                  </PageContent>
+                </div>
+              )}
+              {projectsVisited && (
+                <div hidden={tab !== "projects"}>
+                  <PageContent name="项目配置">
+                    <ProjectsView
+                      onNavigate={navigate}
+                      active={tab === "projects"}
+                      openAi={enabled.ai ? openAi : undefined}
+                      openRequest={projectRequest}
+                      onOpened={recent.remember}
+                    />
+                  </PageContent>
+                </div>
+              )}
+              {enabled.ai && tab === "ai" && (
+                <PageContent name="AI 工作区">
+                  <AiWorkspace
+                    project={aiProject}
+                    kind={aiPane}
+                    setKind={setAiPane}
+                    selectProject={setAiProject}
+                    openProject={openProject}
+                    onOpened={recent.remember}
+                    preview={!!initialHistory}
+                  />
+                </PageContent>
+              )}
+              {visible(tab, enabled) && (tab === "ops" || tab === "caches") && (
+                <PageContent name={pageTitle(tab)}>
+                  <ServicesCachesView
+                    section={tab === "caches" ? "caches" : chosenOps}
+                    selectSection={(pane) => {
+                      if (visible(pane, enabled)) setOpsPane(pane);
+                    }}
+                  />
+                </PageContent>
+              )}
+              {tab === "history" && (
+                <PageContent name="操作历史">
+                  <HistoryView />
+                </PageContent>
+              )}
+              {tab === "settings" && (
+                <PageContent name="设置">
+                  <SettingsView onEaster={() => setEaster(true)} />
+                </PageContent>
+              )}
+            </div>
           </div>
           <TaskPanel />
         </main>
@@ -354,7 +388,10 @@ export default function App({ initialHistory }: { initialHistory?: Sample[] }) {
             navigate={navigate}
             openProject={openProject}
             recent={recent.paths}
-            close={() => setSearchOpen(false)}
+            close={() => setSearchOpen(undefined)}
+            scope={scope}
+            localFirst={searchOpen === "local"}
+            localOnly={scopeKey === "logs"}
             restoreFocus={restoreFocus}
           />
         )}

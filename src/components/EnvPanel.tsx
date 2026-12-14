@@ -1,5 +1,6 @@
+import { SearchBinding } from "./WorkspaceSearch";
 import { useState } from "react";
-import { ChevronDown, ChevronUp, Plus, RefreshCw, Search } from "lucide-react";
+import { ChevronDown, ChevronUp, Plus, RefreshCw } from "lucide-react";
 import { envCenterRemove, envCenterSet, errorMessage, type EnvCenterSnapshot } from "../api";
 import { confirmWrite } from "../lib/confirm";
 import { Notice } from "./ui/notice";
@@ -292,21 +293,17 @@ export default function EnvPanel({ snap, reload, readError, loading }: Props) {
             </div>
             {showSys && (
               <>
-                <label className="env-search">
-                  <Search size={16} aria-hidden="true" />
-                  <Input
-                    type="search"
-                    aria-label="搜索进程变量"
-                    placeholder="搜索变量名或值…"
-                    value={sysFilter}
-                    autoComplete="off"
-                    onChange={(e) => {
-                      setSysFilter(e.target.value);
-                      setLimit(SYSTEM_ENV_RENDER_LIMIT);
-                    }}
-                  />
-                  <span>{sysFiltered.length} 项</span>
-                </label>
+                <SearchBinding
+                  scope="env"
+                  label="搜索进程变量"
+                  placeholder="搜索变量名或值…"
+                  value={sysFilter}
+                  change={(value) => {
+                    setSysFilter(value);
+                    setLimit(SYSTEM_ENV_RENDER_LIMIT);
+                  }}
+                  standaloneClass="env-search"
+                />
                 <dl className="env-rows">
                   {sysFiltered.slice(0, limit).map((v) => (
                     <div key={v.key}>
