@@ -57,6 +57,14 @@ impl Drop for Journal {
     }
 }
 
+#[cfg(unix)]
+fn lock_error(error: std::fs::TryLockError) -> PlanError {
+    match error {
+        std::fs::TryLockError::WouldBlock => PlanError::JournalBusy,
+        std::fs::TryLockError::Error(_) => PlanError::Journal,
+    }
+}
+
 impl Journal {
     pub fn new(path: PathBuf) -> Self {
         Self {
@@ -102,7 +110,7 @@ impl Journal {
         if !lock.metadata().map_err(|_| PlanError::Journal)?.is_file() {
             return Err(PlanError::Journal);
         }
-        lock.try_lock().map_err(|_| PlanError::JournalBusy)?;
+        lock.try_lock().map_err(lock_error)?;
         self.lock = Some(lock);
         Ok(())
     }
@@ -289,6 +297,24 @@ mod tests {
             }],
             outcome: None,
             compensation: None,
+        }
+    }
+
+    #[test]
+    fn only_lock_contention_is_reported_as_another_instance() {
+        use std::fs::TryLockError;
+        assert!(matches!(
+            lock_error(TryLockError::WouldBlock),
+            PlanError::JournalBusy
+        ));
+        for kind in [
+            std::io::ErrorKind::Unsupported,
+            std::io::ErrorKind::PermissionDenied,
+        ] {
+            assert!(matches!(
+                lock_error(TryLockError::Error(kind.into())),
+                PlanError::Journal
+            ));
         }
     }
 
