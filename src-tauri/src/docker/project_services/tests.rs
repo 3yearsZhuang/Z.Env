@@ -83,7 +83,7 @@ impl Fixture {
     fn set(&self, key: &str, value: &str) {
         fs::write(self.tmp.path().join(key), value).unwrap();
     }
-    fn observe(&self) -> Result<ProjectServices> {
+    fn observe(&self) -> CheckResult<ProjectServices> {
         observe(&self.path, || Ok(Source::fixture(self.tmp.path())))
     }
     fn trace(&self) -> String {
@@ -238,7 +238,7 @@ fn no_inspection_for_ineligible_states_or_over_budget_and_no_sampling() {
 }
 
 #[test]
-fn partial_duplicate_unexpected_or_stale_details_cannot_produce_health_counts() {
+fn partial_duplicate_or_unexpected_details_cannot_produce_health_counts() {
     let targets = BTreeMap::from([
         (format!("{:064x}", 1), "running".to_owned()),
         (format!("{:064x}", 2), "running".to_owned()),
@@ -251,7 +251,7 @@ fn partial_duplicate_unexpected_or_stale_details_cannot_produce_health_counts() 
     for last in [
         first.to_string(),
         detail(3, "running", "healthy", 0).to_string(),
-        detail(2, "exited", "healthy", 0).to_string(),
+        detail(2, "unknown", "healthy", 0).to_string(),
         detail(2, "running", "PRIVATE", 0).to_string(),
         extra.to_string(),
         missing.to_string(),
@@ -259,6 +259,42 @@ fn partial_duplicate_unexpected_or_stale_details_cannot_produce_health_counts() 
         String::new(),
     ] {
         assert!(summarize(&format!("{first}\n{last}"), targets.clone()).is_err());
+    }
+}
+
+#[test]
+fn only_a_complete_set_of_recognized_states_can_report_a_transition() {
+    let f = Fixture::new();
+    let mut exited = row(&f.path, 2);
+    exited["state"] = "exited".into();
+    f.set("rows", &lines(&[row(&f.path, 1), exited]));
+    let stopped = detail(1, "exited", "healthy", 137);
+    let restarted = detail(2, "running", "starting", 0);
+    for (items, status) in [
+        (vec![restarted, stopped.clone()], "stateChanged"),
+        (
+            vec![detail(1, "paused", "", 0), detail(2, "exited", "", 0)],
+            "stateChanged",
+        ),
+        (vec![stopped.clone()], "unavailable"),
+        (vec![stopped.clone(), stopped.clone()], "unavailable"),
+        (vec![stopped, detail(3, "running", "", 0)], "unavailable"),
+        (
+            vec![
+                detail(1, "running", "healthy", 0),
+                detail(2, "PRIVATE", "", 0),
+            ],
+            "unavailable",
+        ),
+    ] {
+        f.set("details", &lines(&items));
+        let report = f.observe().unwrap();
+        assert_eq!(report.states["running"], 1);
+        assert_eq!(report.states["exited"], 1);
+        assert_eq!(
+            serde_json::to_value(report.details).unwrap(),
+            json!({"status":status})
+        );
     }
 }
 
@@ -403,7 +439,7 @@ fn overrides_remote_or_malformed_context_never_reach_engine_queries() {
             reject_overrides(|candidate| candidate == key)?;
             Ok(Source::fixture(f.tmp.path()))
         });
-        assert_eq!(result.unwrap_err(), OVERRIDE);
+        assert_eq!(result.unwrap_err(), ProjectServiceError::Environment);
     }
     assert!(f.trace().is_empty());
     let local = r#"{"Name":"local","Current":true,"DockerEndpoint":"unix:///tmp/mock.sock"}"#;
@@ -416,34 +452,68 @@ fn overrides_remote_or_malformed_context_never_reach_engine_queries() {
         local.replace("true", "false"),
     ] {
         f.set("contexts", &text);
-        assert!(f.observe().is_err());
+        assert_eq!(f.observe().unwrap_err(), ProjectServiceError::Context);
     }
     assert!(f.trace().lines().all(|c| c.starts_with("context ls")));
 }
 
 #[test]
 fn changed_engine_context_files_or_project_and_cli_failure_discard_matches() {
-    for change in [
-        "engine",
-        "context",
-        "config",
-        "new",
-        "file",
-        "directory",
-        "off",
-        "inspect-engine",
-        "inspect-file",
+    use ProjectServiceError::{Changed, List};
+    for (change, expected) in [
+        ("engine", Changed),
+        ("context", Changed),
+        ("config", Changed),
+        ("new", ProjectFiles),
+        ("file", ProjectFiles),
+        ("directory", ProjectFiles),
+        ("off", List),
+        ("inspect-engine", Changed),
+        ("inspect-file", ProjectFiles),
     ] {
         let f = Fixture::new();
         f.set("rows", &row(&f.path, 1).to_string());
         f.set("details", &detail(1, "running", "healthy", 0).to_string());
         f.set("change", change);
         let err = f.observe().unwrap_err();
-        assert!(
-            matches!(err, CHANGED | PROJECT | OFFLINE),
-            "{change}: {err}"
-        );
-        assert!(!err.contains("PRIVATE"));
+        assert_eq!(err, expected, "{change}");
         assert_eq!(f.trace().matches("container ls").count(), 1);
+    }
+}
+
+#[test]
+fn diagnostics_distinguish_missing_client_engine_and_incomplete_list() {
+    let f = Fixture::new();
+    f.set("engine", "");
+    assert_eq!(f.observe().unwrap_err(), ProjectServiceError::Engine);
+    assert!(!f.trace().contains("container ls"));
+
+    f.set("engine", "mock-engine");
+    f.set("rows", &format!("{}\nPRIVATE", row(&f.path, 1)));
+    assert_eq!(f.observe().unwrap_err(), ProjectServiceError::List);
+    assert!(!f.trace().contains("container inspect"));
+
+    fs::remove_file(f.tmp.path().join("docker")).unwrap();
+    assert_eq!(f.observe().unwrap_err(), ProjectServiceError::Client);
+    for stage in [ProjectServiceError::List, ProjectServiceError::Context] {
+        assert_eq!(classify(TIMEOUT, stage), ProjectServiceError::Timeout);
+    }
+}
+
+#[test]
+fn failures_serialize_only_the_fixed_codes_used_by_the_project_page() {
+    use ProjectServiceError::*;
+    for (error, code) in [
+        (ProjectFiles, "projectFiles"),
+        (Environment, "environment"),
+        (Client, "client"),
+        (Context, "context"),
+        (Engine, "engine"),
+        (List, "list"),
+        (Timeout, "timeout"),
+        (Changed, "changed"),
+        (Unavailable, "unavailable"),
+    ] {
+        assert_eq!(serde_json::to_value(error).unwrap(), code);
     }
 }

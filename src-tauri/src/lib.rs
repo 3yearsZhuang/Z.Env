@@ -708,13 +708,13 @@ async fn runtime_context_execute(
 async fn docker_project_services(
     access: modules::Access,
     path: String,
-) -> Result<docker::ProjectServices, String> {
+) -> Result<docker::ProjectServices, docker::ProjectServiceError> {
     tauri::async_runtime::spawn_blocking(move || {
         let _access = access;
-        docker::project_services(&path).map_err(String::from)
+        docker::project_services(&path)
     })
     .await
-    .map_err(|_| "项目容器线索核对中断，请重试。".to_string())?
+    .map_err(|_| docker::ProjectServiceError::Unavailable)?
 }
 
 #[tauri::command(async)]

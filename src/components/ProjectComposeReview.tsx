@@ -3,6 +3,7 @@ import {
   containerStates,
   exitCodes,
   healthStates,
+  ProjectServiceError,
   type ComposeFile,
   type ProjectServices,
 } from "../api/projectServices";
@@ -14,8 +15,39 @@ export type ComposeReview = {
   directory: string;
   file: ComposeFile;
   from: "direct" | "summary";
-  result?: ProjectServices | null;
+  result?: ProjectServices | ProjectServiceError;
 };
+
+type OpenContainers = (target: "docker" | "containers") => void;
+
+function Failure({
+  error,
+  open,
+  refresh,
+}: {
+  error: ProjectServiceError;
+  open?: OpenContainers;
+  refresh?: () => void;
+}) {
+  const runtime = ["client", "context", "engine", "list", "timeout", "changed"].includes(
+    error.code,
+  );
+  return (
+    <div>
+      <p role="alert">无法核对容器线索。{error.message}</p>
+      {error.code === "projectFiles" && refresh && (
+        <Button size="xs" variant="link" onClick={refresh}>
+          重新读取项目声明
+        </Button>
+      )}
+      {runtime && open && (
+        <Button size="xs" variant="link" onClick={() => open("containers")}>
+          查看容器运行时
+        </Button>
+      )}
+    </div>
+  );
+}
 
 const tones: Partial<Record<string, "danger" | "success" | "warning">> = {
   unhealthy: "danger",
@@ -52,6 +84,12 @@ function Details({ report }: { report: ProjectServices }) {
         个。本次只显示列表状态，未核对健康检查和退出码。
       </p>
     );
+  if (details.status === "stateChanged")
+    return (
+      <p className="needs-review">
+        核对期间容器状态发生变化。上方仅显示变化前的列表快照，请重新核对。
+      </p>
+    );
   if (details.status === "unavailable")
     return <p className="needs-review">无法完整核对容器详情。上方仅显示列表快照，请重新核对。</p>;
   if (!states.running && !states.exited) return null;
@@ -74,7 +112,7 @@ function Details({ report }: { report: ProjectServices }) {
   );
 }
 
-function Counts({ report, viewAll }: { report: ProjectServices; viewAll?: () => void }) {
+function Counts({ report, open }: { report: ProjectServices; open?: OpenContainers }) {
   const { observedAt, states } = report;
   const entries = Object.keys(containerStates) as (keyof typeof containerStates)[];
   const total = Object.values(states).reduce((sum, count) => sum + count, 0);
@@ -84,8 +122,8 @@ function Counts({ report, viewAll }: { report: ProjectServices; viewAll?: () => 
         <time dateTime={new Date(observedAt).toISOString()}>
           列表时间 {new Date(observedAt).toLocaleString()}
         </time>
-        {viewAll && (
-          <Button size="xs" variant="link" onClick={viewAll}>
+        {open && (
+          <Button size="xs" variant="link" onClick={() => open("docker")}>
             查看全部本机容器
           </Button>
         )}
@@ -112,12 +150,14 @@ export default function ProjectComposeReview({
   review,
   retry,
   back,
-  viewAll,
+  open,
+  refresh,
 }: {
   review: ComposeReview;
-  retry: () => void;
+  retry?: () => void;
   back?: () => void;
-  viewAll?: () => void;
+  open?: OpenContainers;
+  refresh?: () => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);
@@ -138,18 +178,20 @@ export default function ProjectComposeReview({
         </code>
         {result === undefined ? (
           <p role="status">正在核对本机容器线索…</p>
-        ) : result === null ? (
-          <p role="alert">
-            无法核对容器线索。请确认项目根目录中只有一个常规 Compose 文件，Docker
-            使用本机套接字，且没有设置 DOCKER_HOST、DOCKER_CONTEXT 或 DOCKER_CONFIG。
-          </p>
+        ) : result instanceof ProjectServiceError ? (
+          <Failure error={result} open={open} refresh={refresh} />
         ) : (
-          <Counts report={result} viewAll={viewAll} />
+          <Counts report={result} open={open} />
         )}
         <p>路径标签不能证明项目归属或配置已加载。检查通过不保证服务可用。不会登记或启停容器。</p>
       </div>
       <div className="dialog-foot">
-        <Button size="sm" variant="outline" disabled={result === undefined} onClick={retry}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!retry || result === undefined}
+          onClick={retry}
+        >
           重新核对
         </Button>
         {back && (

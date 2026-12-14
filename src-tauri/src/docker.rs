@@ -27,17 +27,37 @@ pub(crate) struct ProjectServices {
     details: project_services::Details,
 }
 
+// 只把失败阶段交给项目页。错误中不携带路径、端点、标签或 CLI 输出。
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProjectServiceError {
+    ProjectFiles,
+    Environment,
+    Client,
+    Context,
+    Engine,
+    List,
+    Timeout,
+    Changed,
+    Unavailable,
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) use project_services::project_services;
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub(crate) fn project_services(_path: &str) -> Result<ProjectServices> {
-    Err("此平台尚不支持项目容器线索核对。")
+pub(crate) fn project_services(
+    _path: &str,
+) -> std::result::Result<ProjectServices, ProjectServiceError> {
+    Err(ProjectServiceError::Unavailable)
 }
 
 pub(crate) type Result<T> = std::result::Result<T, &'static str>;
 const CHANGED: &str = "Docker 上下文、引擎或容器已变化，请刷新列表。";
 const INVALID: &str = "Docker 返回了不完整的容器数据，请检查 CLI 版本后刷新。";
 const OFFLINE: &str = "无法连接本地 Docker 引擎，请检查引擎状态和当前上下文。";
+const TIMEOUT: &str = "Docker 请求超时，请刷新后核对实际状态。";
+const MISSING_CLI: &str = "未找到 Docker CLI，请安装 Docker 或检查应用的 PATH。";
+const CLI_IO: &str = "无法运行 Docker CLI，请检查安装和执行权限。";
 const LIST_FORMAT: &str = r#"{"id":{{json .ID}},"name":{{json .Names}},"image":{{json .Image}},"state":{{json .State}},"status":{{json .Status}},"ports":{{json .Ports}},"project":{{json (.Label "com.docker.compose.project")}},"service":{{json (.Label "com.docker.compose.service")}}}"#;
 const INSPECT_FORMAT: &str = r#"{"id":{{json .Id}},"name":{{json .Name}},"imageId":{{json .Image}},"state":{{json .State.Status}},"autoRemove":{{json .HostConfig.AutoRemove}},"started":{{json .State.StartedAt}},"finished":{{json .State.FinishedAt}},"restarts":{{json .RestartCount}}}"#;
 const STATS_FORMAT: &str = r#"{"id":{{json .ID}},"cpu":{{json .CPUPerc}},"memory":{{json .MemUsage}},"network":{{json .NetIO}},"disk":{{json .BlockIO}},"pids":{{json .PIDs}}}"#;
@@ -181,7 +201,7 @@ impl Source {
                 })
             })
             .find(|p| p.is_file())
-            .ok_or("未找到 Docker CLI，请安装 Docker 或检查应用的 PATH。")?;
+            .ok_or(MISSING_CLI)?;
         let config = runtime_context::config_path()
             .filter(|dir| dir.is_absolute())
             .ok_or("无法定位 Docker 配置目录。")?;
@@ -219,10 +239,10 @@ impl Source {
             max_output_bytes: bytes,
         };
         run_probe(command.args(args), &limits, token).map_err(|e| match e {
-            ProbeError::Timeout => "Docker 请求超时，请刷新后核对实际状态。",
+            ProbeError::Timeout => TIMEOUT,
             ProbeError::OutputLimit => "Docker 输出超过读取上限，未展示不完整结果。",
             ProbeError::Cancelled => "已取消 Docker 请求，请刷新后核对实际状态。",
-            ProbeError::Io(_) => "无法运行 Docker CLI，请检查安装和执行权限。",
+            ProbeError::Io(_) => CLI_IO,
         })
     }
 

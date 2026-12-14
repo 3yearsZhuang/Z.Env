@@ -185,6 +185,80 @@ it("准备开发不探测；只有容器模块也可查。区分无法核对和�
   expect(commands()).toEqual(["project_readiness", "project_readiness", command, command]);
 });
 
+it("连接失败时可用键盘进入容器运行时，只跳转，不自动切换上下文或打开容器操作", async () => {
+  const user = userEvent.setup();
+  enabled = { ...allModules, maintenance: false };
+  render(page());
+  await expand();
+  vi.mocked(invoke).mockRejectedValueOnce("engine");
+  click(check);
+  expect((await modal().findByRole("alert")).textContent).toContain("无法连接本机 Docker 引擎");
+  expect(modal().queryByText(/没有匹配|常规 Compose 文件|查看全部本机容器/)).toBeNull();
+  expect(navigate).not.toHaveBeenCalled();
+  const link = modal().getByRole("button", { name: "查看容器运行时" });
+  link.focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(navigate.mock.calls).toEqual([["containers"]]));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(commands()).toEqual(["project_readiness", command]);
+});
+
+it("项目文件改名后不展示其他文件的计数，重新读取声明只刷新清单，再次点击才核对", async () => {
+  render(page());
+  await expand();
+  files = ["docker-compose.yml"];
+  const renamed = { ...receipt(), configFile: files[0] };
+  vi.mocked(invoke).mockResolvedValueOnce(renamed);
+  click(check);
+  expect((await modal().findByRole("alert")).textContent).toContain("项目目录或 Compose 文件");
+  expect(modal().queryByText(/匹配的容器线索|通过 1 个|查看容器运行时/)).toBeNull();
+  fireEvent.click(modal().getByRole("button", { name: "重新读取项目声明" }));
+  expect(await modal().findByText(/docker-compose.yml/)).toBeTruthy();
+  expect(commands()).toEqual(["project_readiness", command, "project_readiness"]);
+  vi.mocked(invoke).mockResolvedValueOnce(renamed);
+  fireEvent.click(modal().getByRole("button", { name: check }));
+  expect(await modal().findByText(path + "/docker-compose.yml")).toBeTruthy();
+  expect(await modal().findByText("通过 1 个")).toBeTruthy();
+  expect(modal().queryByRole("alert")).toBeNull();
+  expect(probes()).toHaveLength(2);
+});
+
+it("区分失败阶段，重试时清除旧统计和提示，不展示未知错误原文或拼接的错误码", async () => {
+  render(page());
+  await expand();
+  click(check);
+  await modal().findByText("通过 1 个");
+  for (const [failure, text, runtime] of [
+    ["projectFiles", "常规 Compose 文件", false],
+    ["environment", "DOCKER_HOST", false],
+    ["client", "无法调用 Docker CLI", true],
+    ["context", "本机 Unix 套接字", true],
+    ["list", "完整的容器列表", true],
+    ["timeout", "请求超时", true],
+    ["changed", "引擎发生变化", true],
+    ["unavailable", "容器模块", false],
+    ["engine PRIVATE", "容器模块", false],
+    ["__proto__", "容器模块", false],
+    ["constructor", "容器模块", false],
+    [{ code: "engine", message: "PRIVATE" }, "容器模块", false],
+    [new Error("PRIVATE"), "容器模块", false],
+  ] as const) {
+    vi.mocked(invoke).mockRejectedValueOnce(failure);
+    click("重新核对");
+    expect(modal().queryByRole("alert")).toBeNull();
+    expect((await modal().findByRole("alert")).textContent).toContain(text);
+    expect(!!modal().queryByRole("button", { name: "查看容器运行时" })).toBe(runtime);
+    expect(modal().queryByText(/PRIVATE|通过 1 个|非零 1 个|没有匹配/)).toBeNull();
+  }
+  vi.mocked(invoke).mockResolvedValueOnce({ ...receipt(), observedAt: now - 1 });
+  click("重新核对");
+  expect((await modal().findByRole("alert")).textContent).toContain("不完整或已过期");
+  click("重新核对");
+  await modal().findByText("通过 1 个");
+  expect(modal().queryByRole("alert")).toBeNull();
+  expect(navigate).not.toHaveBeenCalled();
+});
+
 it.each([
   ["Dockerfile"],
   [".devcontainer/devcontainer.json"],
@@ -303,6 +377,28 @@ it("详情不可用或超限时保留状态快照，隐藏旧结果，重试后�
   expect(probes()).toHaveLength(4);
 });
 
+it("同一批容器的状态变化时只展示原列表，重试后按新状态统计", async () => {
+  render(page());
+  await expand();
+  click(check);
+  await modal().findByText("通过 1 个");
+  vi.mocked(invoke).mockResolvedValueOnce({ ...receipt(), details: { status: "stateChanged" } });
+  click("重新核对");
+  expect(await modal().findByText(/核对期间容器状态发生变化/)).toBeTruthy();
+  expect(modal().getByText("运行中 2 · 已退出 1")).toBeTruthy();
+  expect(modal().queryByText(/通过 1 个|非零 1 个|无法完整核对/)).toBeNull();
+  expect(modal().queryByRole("alert")).toBeNull();
+  vi.mocked(invoke).mockResolvedValueOnce({
+    ...receipt(),
+    states: { exited: 3 },
+    details: { ...emptyDetails, exits: { nonzero: 3 } },
+  });
+  click("重新核对");
+  expect(await modal().findByText("非零 3 个")).toBeTruthy();
+  expect(modal().queryByText(/变化前|运行中/)).toBeNull();
+  expect(probes()).toHaveLength(3);
+});
+
 it("拒绝与运行或退出总数不符、超限、缺项、未知详情或夹带私有内容的回执", async () => {
   const { details } = receipt();
   for (const change of [
@@ -319,6 +415,9 @@ it("拒绝与运行或退出总数不符、超限、缺项、未知详情或夹�
     { details: { ...details, exits: { other: 1 } } },
     { details: { ...details, log: "PRIVATE" } },
     { details: { ...details, status: "unavailable" } },
+    { details: { ...details, status: "stateChanged" } },
+    { states: { paused: 1 }, details: { status: "stateChanged" } },
+    { states: { exited: 65 }, details: { status: "stateChanged" } },
     { details: { status: "tooMany", limit: 64 } },
     { states: {}, details: { status: "unavailable" } },
     { states: { running: 65 }, details: { status: "tooMany", limit: 63 } },
@@ -333,7 +432,7 @@ it("拒绝与运行或退出总数不符、超限、缺项、未知详情或夹�
 it("拒绝过期、跨目录、跨文件、越界、未知状态和夹带标签或计划的响应", async () => {
   for (const change of [
     { projectDirectory: other },
-    { configFile: "compose.yml" },
+    { configFile: "nested/compose.yml" },
     { observedAt: now - 1 },
     { observedAt: now + 1 },
     { states: { running: 0 } },

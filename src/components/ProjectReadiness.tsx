@@ -18,7 +18,7 @@ import {
   checkProjectServices,
   isComposeFile,
   type ComposeFile,
-  type ProjectServices,
+  ProjectServiceError,
 } from "../api/projectServices";
 import ProjectNpmReview from "./ProjectNpmReview";
 import "./ProjectReadiness.css";
@@ -203,9 +203,11 @@ export default function ProjectReadiness(props: Props) {
     const request: ComposeReview = { directory, file, from };
     setCompose(request);
     setPreview(true);
-    const settle = (result: ProjectServices | null) =>
+    const settle = (result: ComposeReview["result"]) =>
       setCompose((previous) => (previous === request ? { ...request, result } : previous));
-    void checkProjectServices(directory, file).then(settle, () => settle(null));
+    void checkProjectServices(directory, file).then(settle, (error: unknown) =>
+      settle(error instanceof ProjectServiceError ? error : new ProjectServiceError("unavailable")),
+    );
   }
 
   useEffect(() => {
@@ -322,12 +324,22 @@ export default function ProjectReadiness(props: Props) {
             {showCompose && compose ? (
               <ProjectComposeReview
                 review={compose}
-                retry={() => inspectCompose(compose.file, compose.from)}
+                retry={busy ? undefined : () => inspectCompose(compose.file, compose.from)}
                 back={compose.from === "summary" ? () => setCompose(undefined) : undefined}
-                viewAll={
+                open={
                   props.navigate && !busy
-                    ? () => leave(() => props.navigate?.("docker"))
+                    ? (target) => leave(() => props.navigate?.(target))
                     : undefined
+                }
+                refresh={
+                  busy
+                    ? undefined
+                    : () => {
+                        // 回到只读准备清单，重新读取文件名。再次查询 Docker 仍须用户点击。
+                        afterClose.current = null;
+                        setCompose(undefined);
+                        refresh();
+                      }
                 }
               />
             ) : reviewNpm ? (
