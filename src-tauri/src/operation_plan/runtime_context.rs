@@ -439,7 +439,7 @@ fn current_record(service: &OperationPlanService, id: &str) -> Option<ExecutionR
     state.journal.records.iter().find(|r| r.id == id).cloned()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 impl StoredContextPlan {
     /// 仅测试：直接构造计划，绕开 `docker context ls` 探测。
     pub(super) fn for_test(view: OperationPlan, target: &str, snapshot: ConfigSnapshot) -> Self {

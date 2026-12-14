@@ -2,12 +2,15 @@
 //! 本模块只探测与展示，不启动或停止引擎、不创建或删除机器、不切换 context；
 //! 任何写操作都必须另行经 operation_plan 签发。解析均为纯函数，便于单测。
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(target_os = "macos")]
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// 单条探测命令的上限；引擎未启动时 CLI 偶发挂起，靠它兜底。
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 /// 数据目录体积统计的条目预算，超出即标记为下限值。
+#[cfg(any(target_os = "macos", all(test, unix)))]
 const SIZE_BUDGET: usize = 120_000;
 
 /// 引擎运行状态。Missing 表示本机没有该引擎；Unknown 表示装了但状态读不出来
@@ -17,6 +20,7 @@ const SIZE_BUDGET: usize = 120_000;
 pub enum EngineState {
     Running,
     Stopped,
+    #[cfg(any(target_os = "macos", windows, test))]
     Unknown,
     Missing,
 }
@@ -233,6 +237,7 @@ fn engine_detail(name: &str, present: bool, state: EngineState) -> String {
     match state {
         EngineState::Running => format!("{name} 正在运行"),
         EngineState::Stopped => format!("{name} 已安装但未连接，命令会失败直到引擎启动"),
+        #[cfg(any(target_os = "macos", windows, test))]
         EngineState::Unknown => format!("{name} 已安装，但运行状态读取失败"),
         EngineState::Missing => format!("未检测到 {name}"),
     }
@@ -279,7 +284,7 @@ pub(crate) fn docker_contexts() -> Vec<ContextInfo> {
 
 /// 指定 Docker 配置目录时，CLI 会读那份配置里的 context 列表。
 /// context 切换计划用它保证"预览看到的"与"执行写入的"是同一份配置。
-pub(crate) fn docker_contexts_in(config_dir: Option<&std::path::Path>) -> Vec<ContextInfo> {
+pub(crate) fn docker_contexts_in(config_dir: Option<&Path>) -> Vec<ContextInfo> {
     let mut command = std::process::Command::new("docker");
     command.args(["context", "ls", "--format", "{{json .}}"]);
     if let Some(dir) = config_dir {
@@ -650,6 +655,7 @@ fn number_at(value: Option<&serde_json::Value>, key: &str) -> Option<u64> {
     value?.get(key)?.as_u64()
 }
 
+#[cfg(target_os = "macos")]
 fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
@@ -719,7 +725,7 @@ fn decode_wsl_text(bytes: &[u8]) -> String {
 }
 
 /// 递归统计实际分配字节数：稀疏镜像按块数计，不按表观长度。
-#[cfg(unix)]
+#[cfg(any(target_os = "macos", all(unix, test)))]
 fn allocated_size(dir: &Path, budget: &mut usize) -> (u64, bool) {
     use std::os::unix::fs::MetadataExt;
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -749,7 +755,7 @@ fn allocated_size(dir: &Path, budget: &mut usize) -> (u64, bool) {
     (total, approx)
 }
 
-#[cfg(not(unix))]
+#[cfg(all(not(unix), test))]
 fn allocated_size(dir: &Path, budget: &mut usize) -> (u64, bool) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return (0, false);
@@ -920,6 +926,7 @@ mod tests {
         assert_eq!(decode_wsl_text(text.as_bytes()), text);
     }
 
+    #[cfg(unix)]
     #[test]
     fn allocated_size_counts_real_blocks_not_apparent_length() {
         let tmp = tempfile::tempdir().unwrap();
@@ -935,6 +942,14 @@ mod tests {
             size < 64 * 1024 * 1024,
             "稀疏文件应按实际分配统计，实际得到 {size}"
         );
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn allocated_size_counts_logical_length_without_unix_block_metadata() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("data"), b"abc").unwrap();
+        assert_eq!(allocated_size(tmp.path(), &mut 10), (3, false));
     }
 
     #[test]

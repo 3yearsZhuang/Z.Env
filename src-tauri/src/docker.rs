@@ -167,7 +167,7 @@ impl Source {
         Ok(Self { program, config })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn fixture(root: &Path) -> Self {
         Self {
             program: root.join("docker"),
