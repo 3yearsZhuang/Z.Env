@@ -30,13 +30,13 @@ export function useProjectEditor() {
     const request = ++generation.current;
     const doc = await readProjectConfig(path);
     if (request !== generation.current) return false;
-    // 会话保存的是 macOS 已核对的实际目录。重读时路径可能改指别处，核对后才可替换草稿。
-    if (
-      requireExactDirectory &&
-      doc?.path !== path + "/mise.toml" &&
-      doc?.path !== path + "/.mise.toml"
-    )
-      throw new Error("会话目录已变化，未切换项目。请重新选择项目目录。");
+    // 先核对原生回执的实际目录再替换草稿；不折叠大小写，POSIX 文件名可含反斜杠。
+    if (requireExactDirectory) {
+      const separator = path.startsWith("/") ? "/" : "\\";
+      const prefix = path.endsWith(separator) ? path : path + separator;
+      if (doc?.path !== prefix + "mise.toml" && doc?.path !== prefix + ".mise.toml")
+        throw new Error("会话目录已变化，未切换项目。请重新选择项目目录。");
+    }
     revision.current++;
     setState({ path: doc.path, target: doc.path, content: doc.content, original: doc.original });
     return true;
