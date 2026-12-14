@@ -8,6 +8,15 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      recover_windows_076:
+        description: "仅从 main 为 v0.7.6 原草稿补齐 Windows；不重建其他平台"
+        type: boolean
+        default: false
+
+concurrency:
+  group: zenv-release
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -20,10 +29,17 @@ jobs:
       matrix:
         # Linux 用 22.04 而非 24.04：AppImage 产物依赖构建机的 glibc，
         # 22.04 兼容更老的发行版（20.04 runner 已被 GitHub 淘汰，不可再用）
-        os: [macos-latest, windows-latest, ubuntu-22.04]
+        os: ${{ fromJSON(inputs.recover_windows_076 && '["windows-latest"]' || '["macos-latest","windows-latest","ubuntu-22.04"]') }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.recover_windows_076 && '5ff820f3f8d01150497addeccc6f9ed7c47562c0' || '' }}
+        # 旧标签没有 .gitattributes。仅在检出这一步关闭自动转码，不改全局配置或格式门禁。
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: "false"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -48,19 +64,46 @@ jobs:
           workspaces: src-tauri
       - name: Backend release gates
         run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check && cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings && cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Guard manual release target
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOVER: ${{ inputs.recover_windows_076 }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          tag="v$(node -p 'require("./package.json").version' | tr -d '\r')"
+          # tauri-action 的 releaseDraft 只影响新建；手动运行不能触碰已公开的版本。
+          gh api --paginate "$repo/releases?per_page=100" |
+            jq -es --arg tag "$tag" '[.[][] | select(.tag_name == $tag)] | length <= 1 and all(.[]; .draft == true)'
+          if [[ "$RECOVER" == true ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main && "$tag" == v0.7.6 ]] || exit 1
+            sha=5ff820f3f8d01150497addeccc6f9ed7c47562c0
+            [[ "$(git rev-parse HEAD | tr -d '\r')" == "$sha" ]] || exit 1
+            gh api "$repo/git/ref/tags/$tag" | jq -e --arg sha "$sha" '.object.type == "commit" and .object.sha == $sha'
+            gh api "$repo/releases/482393864" | jq -e '
+              .id == 482393864 and .tag_name == "v0.7.6" and .draft == true and .prerelease == false and
+              ([.assets[].id] | sort) == [882090275,882090345,882090482,882096523,882096618,882096664,882096730,882096774,882097126,882097254] and
+              any(.assets[]; .id == 882097254 and .name == "latest.json" and
+                .digest == "sha256:85d5fc691961b1682f7b11c466c08a84d26dbb9a4459679af0aa19c526582b9b") and
+              all(.assets[]; .state == "uploaded")'
+          fi
       # macOS 签名：当前未配置 Developer ID 证书，tauri.conf 的 signingIdentity "-" 走 ad-hoc 签名。
       # 切勿在 Build 步骤注入空的 APPLE_* / TAURI_SIGNING_IDENTITY 环境变量——
       # 空值会覆盖 "-" 并触发 `security import` 失败。
       # 日后配置证书后，需在此补回证书导入步骤并在 Build 注入对应 APPLE_* env。
       - name: Build & publish artifacts
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # 应用内更新签名：私钥需配置到 GitHub Secrets（本地生成于 ~/.tauri/zenv.key，无密码）
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: v__VERSION__
+          # 指定 releaseId 时 Action 不会替换 __VERSION__，更新清单必须显式使用原标签。
+          releaseId: ${{ inputs.recover_windows_076 && '482393864' || '' }}
+          tagName: ${{ inputs.recover_windows_076 && 'v0.7.6' || 'v__VERSION__' }}
           releaseName: "Z.Env v__VERSION__"
           releaseBody: |
             - **Z.Env** 自动打包产物（macOS / Windows / Linux）
@@ -68,3 +111,17 @@ jobs:
             - 失败即中止，产物不可复现即视为发布失败
           releaseDraft: true
           prerelease: false
+      - name: Confirm Windows uploads stayed in the original draft
+        if: inputs.recover_windows_076
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/482393864" | jq -e '
+            .id == 482393864 and .tag_name == "v0.7.6" and .draft == true and .prerelease == false and
+            (.assets | length) == 14 and all(.assets[]; .state == "uploaded") and
+            ([882090275,882090345,882090482,882096523,882096618,882096664,882096730,882096774,882097126] - [.assets[].id]) == [] and
+            (["latest.json","Z.Env_0.7.6_x64_en-US.msi","Z.Env_0.7.6_x64_en-US.msi.sig",
+              "Z.Env_0.7.6_x64-setup.exe","Z.Env_0.7.6_x64-setup.exe.sig"] - [.assets[].name]) == [] and
+            all(.assets[]; .id != 882097254)'

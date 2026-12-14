@@ -1,0 +1,2 @@
+# Prettier 检查 src：在 Windows 检出时也保留 LF，不处理二进制文件。
+src/** text=auto eol=lf
