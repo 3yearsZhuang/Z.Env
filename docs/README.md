@@ -55,7 +55,7 @@
 | [配方父作用域 2026-11-07](./recipe-parent-stage-core-2026-11-07.md) | 内部阶段核心、父互斥与取消、唯一查询身份；执行仍关闭 |
 | [配方未签发准备 2026-11-07](./recipe-unissued-preparation-2026-11-07.md) | 准备/签发分离、原子清单身份核对、冻结项目与 Node 请求匹配 |
 | [Node/Python 卡片入口 2026-11-06](./tool-card-actions-2026-11-06.md) | 清单导航、渠道计划、读取会话与交互验收 |
-| [跨平台执行底座](./cross-platform-foundation.md) | Windows 有界探针、Job 对象、稳定文件身份与显式环境策略 |
+| [跨平台执行底座](./cross-platform-foundation.md) | macOS 子进程并发启动、Windows 有界探针、Job 对象、稳定文件身份与显式环境策略 |
 | [原生 launcher](./cross-platform-launcher.md) | 按实例启动、显式环境与 shim/桌面接入边界 |
 | [统一操作计划 v2](./operation-plan-v2.md) | tagged subject、步骤图投影、v1 兼容与执行边界 |
 | [Docker 容器管理](./docker-containers.md) | Compose 分组、端口搜索、日志、资源采样和单容器启停 |

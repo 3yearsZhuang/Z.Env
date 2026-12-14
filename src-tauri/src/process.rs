@@ -10,6 +10,44 @@ pub mod probe;
 
 const MAX_OUTPUT: usize = 2 * 1024 * 1024;
 
+// macOS 上创建管道和设置 FD_CLOEXEC 分两步。并发 spawn 时，另一个进程可能
+// 继承写端，导致已退出的探针等不到 EOF。只保护 spawn，不锁住读取和等待。
+#[cfg(target_os = "macos")]
+static PIPE_SPAWN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(target_os = "macos")]
+fn pipe_spawn_guard<E>(
+    check: impl Fn() -> Result<(), E>,
+) -> Result<std::sync::MutexGuard<'static, ()>, E> {
+    use std::sync::TryLockError;
+    loop {
+        check()?;
+        match PIPE_SPAWN.try_lock() {
+            Ok(guard) => return Ok(guard),
+            Err(TryLockError::Poisoned(e)) => return Ok(e.into_inner()),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(1)),
+        }
+    }
+}
+
+// 供原来直接调用 Command::output 的系统信息和 asdf 查询使用，保留原有环境和输出。
+pub(crate) fn capture(command: &mut Command) -> std::io::Result<Output> {
+    #[cfg(target_os = "macos")]
+    {
+        let child = {
+            let _guard = PIPE_SPAWN.lock().unwrap_or_else(|e| e.into_inner());
+            command
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()?
+        };
+        child.wait_with_output()
+    }
+    #[cfg(not(target_os = "macos"))]
+    command.output()
+}
+
 /// 旧入口保留 mise PATH；领域调用方可以明确保留其已配置的环境。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EnvironmentPolicy {
@@ -73,7 +111,22 @@ pub fn run_with_environment(
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    let mut child = command.spawn().map_err(|error| {
+    #[cfg(target_os = "macos")]
+    let start = Instant::now();
+    let spawned = {
+        #[cfg(target_os = "macos")]
+        let _guard = pipe_spawn_guard(|| {
+            if job.is_some_and(operations::cancelled) {
+                return Err(AppError::Other("任务已取消".into()));
+            }
+            if start.elapsed() >= timeout {
+                return Err(AppError::Other("等待启动超时，未执行命令".into()));
+            }
+            Ok(())
+        })?;
+        command.spawn()
+    };
+    let mut child = spawned.map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound
             && std::path::Path::new(command.get_program())
                 .file_name()
@@ -107,6 +160,7 @@ pub fn run_with_environment(
         });
     }
     drop(tx);
+    #[cfg(not(target_os = "macos"))]
     let start = Instant::now();
     let mut out = Vec::new();
     let mut err = Vec::new();
@@ -195,6 +249,92 @@ fn kill_tree(child: &mut std::process::Child) {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_keeps_both_streams_and_exit_code() {
+        let output = capture(
+            Command::new("/bin/sh").args(["-c", "printf ready; printf warning >&2; exit 9"]),
+        )
+        .unwrap();
+        assert_eq!(output.stdout, b"ready");
+        assert_eq!(output.stderr, b"warning");
+        assert_eq!(output.status.code(), Some(9));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn queued_probes_and_commands_can_expire_before_spawn() {
+        use probe::{run_probe, CancellationToken, ProbeError, ProbeLimits};
+        let _busy = PIPE_SPAWN.lock().unwrap();
+        // 若越过互斥，启动不存在的程序会立刻返回 IO 错误。
+        let mut command = Command::new("/zenv-missing-queued-command");
+        let mut limits = ProbeLimits {
+            timeout: Duration::from_millis(15),
+            max_output_bytes: 64,
+        };
+        let token = CancellationToken::default();
+        assert!(matches!(
+            run_probe(&mut command, &limits, &token),
+            Err(ProbeError::Timeout)
+        ));
+        let error = run_with_environment(
+            &mut command,
+            limits.timeout,
+            None,
+            EnvironmentPolicy::AsConfigured,
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("等待启动超时"));
+        limits.timeout = Duration::from_secs(2);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(5));
+                token.cancel();
+            });
+            assert!(matches!(
+                run_probe(&mut command, &limits, &token),
+                Err(ProbeError::Cancelled)
+            ));
+        });
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn streaming_command_can_wait_for_an_independent_probe() {
+        use probe::{run_probe, CancellationToken, ProbeLimits};
+        let directory = tempfile::tempdir().unwrap();
+        let script = |body: &str| {
+            let mut command = Command::new("/bin/sh");
+            command
+                .current_dir(directory.path())
+                .env_clear()
+                .args(["-c", body]);
+            command
+        };
+        // 第一个进程要等第二个创建文件才退出。若互斥覆盖整个运行期，两者会互相等待。
+        let mut probe = None;
+        let result = run_with_environment(
+            &mut script("echo ready; while [ ! -f done ]; do /bin/sleep 0.02; done"),
+            Duration::from_secs(3),
+            None,
+            EnvironmentPolicy::AsConfigured,
+            |line| {
+                if line == "ready" {
+                    probe = Some(run_probe(
+                        &mut script("printf ok; : > done"),
+                        &ProbeLimits {
+                            timeout: Duration::from_secs(1),
+                            max_output_bytes: 64,
+                        },
+                        &CancellationToken::default(),
+                    ));
+                }
+            },
+        );
+        assert_eq!(probe.unwrap().unwrap().stdout, b"ok");
+        assert!(result.unwrap().status.success());
+    }
 
     #[test]
     fn configured_environment_preserves_explicit_path_cwd_and_literal_values() {
