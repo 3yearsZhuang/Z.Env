@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Code2, Copy, Folder, GitBranch, SquareTerminal } from "lucide-react";
 import {
   discardLaunch,
@@ -7,7 +7,6 @@ import {
   previewLaunch,
   type Baseline,
   type LaunchPreview,
-  type LaunchReceipt,
   type LaunchTarget,
 } from "../api/projectLaunch";
 import { useModules } from "../lib/modules";
@@ -21,6 +20,12 @@ import {
   DialogTrigger,
 } from "./ui/dialog";
 import ProjectTargetRuntime from "./ProjectTargetRuntime";
+import {
+  GitHead,
+  SessionRegistration,
+  type AcceptedLaunch,
+  type SessionControls,
+} from "./ProjectSession";
 import "./ProjectLaunch.css";
 
 interface Props {
@@ -29,22 +34,11 @@ interface Props {
   busy: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  sessions?: SessionControls;
 }
-type LastRequest = { receipt: LaunchReceipt; baseline: Baseline };
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const actionName = (target: LaunchTarget) =>
   target === "terminal" ? "用终端打开" : "用 " + launchNames[target] + " 打开";
-
-function GitHead({ baseline }: { baseline: Baseline }) {
-  if (baseline.kind !== "commit")
-    return baseline.kind === "absent" ? "当前目录未发现 .git" : "无法读取当前目录的 Git 基线";
-  return (
-    <>
-      <bdi>{baseline.branch ?? "分离的 HEAD"}</bdi>
-      <code title={baseline.oid}>{baseline.oid.slice(0, 8)}</code>
-    </>
-  );
-}
 
 function baselineChange(previous?: Baseline, current?: Baseline) {
   if (previous?.kind !== "commit" || !current) return;
@@ -86,11 +80,12 @@ function LaunchReview({
   setSending,
   last,
   onSent,
-}: Pick<Props, "directory" | "dirty"> & {
+  sessions,
+}: Pick<Props, "directory" | "dirty" | "sessions"> & {
   sending: boolean;
   setSending: (value: boolean) => void;
-  last?: LastRequest;
-  onSent: (last: LastRequest) => void;
+  last?: AcceptedLaunch;
+  onSent: (last: AcceptedLaunch) => void;
 }) {
   const { catalog, preview, enabled } = useModules();
   const demo = !!preview || catalog?.platform === "browser";
@@ -101,6 +96,14 @@ function LaunchReview({
   const [sent, setSent] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const pending = useRef<LaunchPreview | undefined>(undefined);
+  const submitting = useRef<LaunchPreview | undefined>(undefined);
+  // 切走或重开对话框时，旧请求可能已交给系统，但迟到回执不能改变新会话。
+  useLayoutEffect(
+    () => () => {
+      submitting.current = undefined;
+    },
+    [directory, attempt, demo, manual],
+  );
 
   useEffect(() => {
     if (manual) return;
@@ -146,16 +149,29 @@ function LaunchReview({
   async function submit() {
     if (!target || demo || manual || !data?.permit || error || pending.current !== data) return;
     pending.current = undefined;
+    submitting.current = data;
+    const submittedAt = Date.now();
     setSending(true);
     try {
       const receipt = await executeLaunch(data, target);
-      onSent({ receipt, baseline: data.baseline });
+      if (submitting.current !== data) return;
+      const request = {
+        receipt,
+        baseline: data.baseline,
+        submittedAt,
+        expiresAt: data.permit.expiresAt,
+      };
+      onSent(request);
+      sessions?.record(request, "update");
       setSent(true);
     } catch (err) {
       discardLaunch(data);
-      setError(message(err));
+      if (submitting.current === data) setError(message(err));
     } finally {
-      setSending(false);
+      if (submitting.current === data) {
+        submitting.current = undefined;
+        setSending(false);
+      }
     }
   }
 
@@ -231,7 +247,12 @@ function LaunchReview({
           enabled.development &&
           last.receipt.projectDirectory === directory &&
           last.receipt.target === target && (
-            <ProjectTargetRuntime key={last.receipt.planId} receipt={last.receipt} />
+            <>
+              {sessions && (
+                <SessionRegistration key={last.receipt.planId} request={last} controls={sessions} />
+              )}
+              <ProjectTargetRuntime key={"check-" + last.receipt.planId} receipt={last.receipt} />
+            </>
           )}
         {last && !sent && (
           <p className="launch-last">
@@ -266,9 +287,19 @@ function LaunchReview({
   );
 }
 
-export default function ProjectLaunch({ directory, dirty, busy, open, onOpenChange }: Props) {
+export default function ProjectLaunch({
+  directory,
+  dirty,
+  busy,
+  open,
+  onOpenChange,
+  sessions,
+}: Props) {
   const [sending, setSending] = useState(false);
-  const [last, setLast] = useState<LastRequest>();
+  const [last, setLast] = useState<AcceptedLaunch>();
+  useLayoutEffect(() => {
+    if (!open) setSending(false);
+  }, [open]);
   return (
     <Dialog open={open} onOpenChange={(next) => !sending && onOpenChange(next)}>
       <DialogTrigger asChild>
@@ -278,14 +309,17 @@ export default function ProjectLaunch({ directory, dirty, busy, open, onOpenChan
         </Button>
       </DialogTrigger>
       <DialogContent className="project-launch w-[496px]" showClose={!sending}>
-        <LaunchReview
-          directory={directory}
-          dirty={dirty}
-          sending={sending}
-          setSending={setSending}
-          last={last}
-          onSent={setLast}
-        />
+        {open && (
+          <LaunchReview
+            sessions={sessions}
+            directory={directory}
+            dirty={dirty}
+            sending={sending}
+            setSending={setSending}
+            last={last}
+            onSent={setLast}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );

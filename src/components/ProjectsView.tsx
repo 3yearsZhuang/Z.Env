@@ -37,6 +37,7 @@ import { exportPresetFile } from "../lib/presetFileIO";
 import { useProjectEditor } from "../lib/useProjectEditor";
 import ProjectReadiness from "./ProjectReadiness";
 import ProjectLaunch from "./ProjectLaunch";
+import ProjectSession, { useProjectSessions } from "./ProjectSession";
 import { useModules } from "../lib/modules";
 import { projectDirectory } from "../lib/recentProjects";
 import { useUserPresets } from "../lib/useUserPresets";
@@ -78,7 +79,7 @@ export default function ProjectsView({
   onOpened,
   active = true,
 }: Props) {
-  const { enabled } = useModules();
+  const { enabled, preview, catalog } = useModules();
   const editor = useProjectEditor();
   const { path, setPath, content, setContent, target, original } = editor;
   const presets = useUserPresets();
@@ -111,6 +112,8 @@ export default function ProjectsView({
   const directory = target ? projectDirectory(target) : "";
   const [launchOpen, setLaunchOpen] = useState(false);
   const canLaunch = !!directory && enabled.development;
+  const canRegister = enabled.development && !preview && (!catalog || catalog.platform === "macos");
+  const sessions = useProjectSessions(directory, canRegister);
   useEffect(() => {
     if (!canLaunch || !active) setLaunchOpen(false);
   }, [active, canLaunch]);
@@ -416,6 +419,7 @@ export default function ProjectsView({
                 dirty={hasEdits}
                 busy={busy}
                 open={launchOpen && active}
+                sessions={canRegister && active ? sessions : undefined}
                 onOpenChange={setLaunchOpen}
               />
             )}
@@ -465,6 +469,10 @@ export default function ProjectsView({
             </Notice>
           )}
         </div>
+      )}
+
+      {active && sessions.session && (
+        <ProjectSession directory={directory} session={sessions.session} onEnd={sessions.end} />
       )}
 
       {directory && (

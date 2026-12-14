@@ -1,0 +1,49 @@
+.project-session,
+.project-session dl,
+.session-registration {
+  display: grid;
+  gap: var(--gap-tight);
+  min-width: 0;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.session-registration {
+  justify-items: start;
+}
+.project-session header,
+.project-session dd,
+.project-session .session-baseline {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-tight);
+  flex-wrap: wrap;
+}
+.project-session header span,
+.project-session dt,
+.project-session time {
+  color: var(--muted-foreground);
+}
+.project-session h2 {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.project-session header button {
+  margin-left: auto;
+}
+.project-session dl {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: var(--gap-grid);
+}
+.project-session code {
+  user-select: text;
+  white-space: pre-wrap;
+}
+.project-session .session-baseline {
+  min-width: 0;
+}
+.project-session .session-baseline code {
+  border-radius: var(--r-xs);
+  padding-inline: var(--gap-micro);
+  background: var(--surface-2);
+}

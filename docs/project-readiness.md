@@ -51,6 +51,15 @@
 
 Git 基线只读取项目根目录内的 `.git/HEAD`、对应的本地分支引用及必要时的 `packed-refs`，支持分离的 HEAD。不会运行 Git、遍历父目录或跟随指向其他位置的 `gitdir`。链接工作树、引用不可读或尚无提交时可能无法取得基线。读到的引用不证明工作区干净，也不核验对象库。不会把上次请求写入项目文件或操作历史。
 
+## 开发会话
+
+1. 在 macOS 上从已载入的项目发送打开请求。系统接收后，可在这次弹窗里点「登记开发会话」。只打开工具不会自动创建会话，登记也不会再次打开工具。登记须在本次打开计划的两分钟时限内完成，关闭弹窗后不能用上次请求补登。
+2. 点「完成」回到项目页，查看登记时间、目录和最近一次请求。已登记的项目再次收到新的有效回执时，保留首次请求，更新最近一次的目标、时间和打开时的 Git 基线。基线不是当前工作区状态，回执不证明外部进程仍在运行。
+3. 同一窗口内，按成功读取并经原生回执核对的实际目录区分项目。同名目录互不影响。切换时只显示当前项目，重新载入原目录可以找回它的摘要。输入框中的路径、未读取成功的目录和迟到的旧回执都不能更新摘要。
+4. 「结束会话」只忘记当前项目的摘要，不影响其他项目或打开弹窗原有的「上次请求」提示。停用开发环境或退出应用会清空本窗口的全部会话。不会关闭外部应用或停止服务。
+
+[会话摘要](../src/components/ProjectSession.tsx)不写入项目、操作历史或持久化存储，不保存授权、核对命令、粘贴的解释器路径和版本。它不登记服务资源，也不判断容器归属或健康状态。其他平台和浏览器示例无法登记。
+
 ## 接口与复查
 
 原生 [`project_readiness`](../src-tauri/src/lib.rs) 接受项目绝对目录，保留[原始声明](../src-tauri/src/project_environment/readiness.rs)，并按本机模块设置生成[领域汇总](../src-tauri/src/project_environment/readiness/summary.rs)。`domains` 数组中每项包含 `domain`、`required`、`observed`、`status`、`evidence`、`scope` 和 `nextAction`。最后一项只表达界面导航或人工核对建议。[前端](../src/api/projectReadiness.ts)核对项目目录、领域完整性、模块状态及动作类型，拒绝混用不同项目或不同模块选择的结果。
@@ -64,7 +73,7 @@ Git 基线只读取项目根目录内的 `.git/HEAD`、对应的本地分支引�
 可在仓库根目录运行以下测试。
 
 ```sh
-npm test -- src/components/ProjectReadiness.test.tsx src/components/ProjectNpmReview.test.tsx src/components/ProjectLaunch.test.tsx src/api/projectTargetRuntime.test.ts src/components/ProjectsView.test.tsx
+npm test -- src/components/ProjectReadiness.test.tsx src/components/ProjectNpmReview.test.tsx src/components/ProjectLaunch.test.tsx src/components/ProjectSession.test.tsx src/api/projectTargetRuntime.test.ts src/components/ProjectsView.test.tsx
 cargo test --manifest-path src-tauri/Cargo.toml --lib operation_plan::project_launch
 cargo test --manifest-path src-tauri/Cargo.toml --lib operation_plan::project_npm
 cargo test --manifest-path src-tauri/Cargo.toml --lib project_environment::readiness
