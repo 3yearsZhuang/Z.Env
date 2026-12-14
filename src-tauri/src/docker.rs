@@ -13,6 +13,25 @@ use std::{
     time::Duration,
 };
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod project_services;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProjectServices {
+    project_directory: String,
+    config_file: &'static str,
+    observed_at: u64,
+    states: std::collections::BTreeMap<String, usize>,
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) use project_services::project_services;
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) fn project_services(_path: &str) -> Result<ProjectServices> {
+    Err("此平台尚不支持项目容器线索核对。")
+}
+
 pub(crate) type Result<T> = std::result::Result<T, &'static str>;
 const CHANGED: &str = "Docker 上下文、引擎或容器已变化，请刷新列表。";
 const INVALID: &str = "Docker 返回了不完整的容器数据，请检查 CLI 版本后刷新。";
@@ -206,6 +225,16 @@ impl Source {
     }
 
     pub(crate) fn connect(&self, token: &CancellationToken) -> Result<Connection> {
+        self.connect_using(token, |rows| {
+            Ok(crate::runtimes::parse_docker_contexts(rows))
+        })
+    }
+
+    fn connect_using(
+        &self,
+        token: &CancellationToken,
+        parse: impl FnOnce(&str) -> Result<Vec<crate::runtimes::ContextInfo>>,
+    ) -> Result<Connection> {
         let snapshot = runtime_context::capture_at(self.config.clone())
             .map_err(|_| "无法读取 Docker 配置。")?;
         let contexts = self.invoke(
@@ -218,9 +247,7 @@ impl Source {
         if !contexts.status.success() {
             return Err("无法读取当前 Docker 上下文。");
         }
-        let contexts = crate::runtimes::parse_docker_contexts(
-            std::str::from_utf8(&contexts.stdout).map_err(|_| INVALID)?,
-        );
+        let contexts = parse(std::str::from_utf8(&contexts.stdout).map_err(|_| INVALID)?)?;
         let mut current = contexts.into_iter().filter(|c| c.current);
         let context = current
             .next()

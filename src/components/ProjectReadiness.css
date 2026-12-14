@@ -199,3 +199,22 @@
     margin-top: var(--gap-micro);
   }
 }
+
+.compose-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-tight);
+}
+.finding-next .compose-actions {
+  flex-direction: column;
+  align-items: end;
+}
+.compose-review {
+  display: grid;
+  gap: var(--gap-grid);
+}
+.compose-review time,
+.compose-review > p:last-child {
+  font-size: var(--fs-sm);
+  color: var(--muted-foreground);
+}

@@ -49,6 +49,7 @@ fn fresh_install_existing_install_and_explicit_selection_are_distinct() {
         "cache_list",
         "service_list",
         "docker_containers",
+        "docker_project_services",
         "runtime_overview",
         "inventory_snapshot",
         "project_npm_plan",
@@ -65,6 +66,19 @@ fn fresh_install_existing_install_and_explicit_selection_are_distinct() {
     assert!(r.save(0, Selection::ALL, &p, &a).is_err());
     assert!(!t.path().join("journal").exists());
 }
+#[test]
+fn project_compose_evidence_only_requires_containers() {
+    let (_t, r, p, a) = setup();
+    let containers = Selection {
+        ai: false,
+        containers: true,
+        ..AI_ONLY
+    };
+    r.save(0, containers, &p, &a).unwrap();
+    assert!(r.enter("docker_project_services").unwrap().containers());
+    assert!(r.enter("project_compare_runtime").is_err());
+}
+
 #[test]
 fn rejected_first_save_must_not_silently_skip_onboarding() {
     let (_t, r, p, a) = setup();
@@ -92,6 +106,7 @@ fn only_affected_work_blocks_disable_and_optional_scans_hold_both_modules() {
         "doctor_run",
         "snapshot_export",
         "docker_container_execute",
+        "docker_project_services",
         "runtime_context_plan",
     ] {
         let active = r.enter(name).unwrap();

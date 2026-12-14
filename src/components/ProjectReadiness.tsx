@@ -13,6 +13,13 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "./ui/dialog";
 import ProjectPreparation from "./ProjectPreparation";
+import ProjectComposeReview, { type ComposeReview } from "./ProjectComposeReview";
+import {
+  checkProjectServices,
+  isComposeFile,
+  type ComposeFile,
+  type ProjectServices,
+} from "../api/projectServices";
 import ProjectNpmReview from "./ProjectNpmReview";
 import "./ProjectReadiness.css";
 
@@ -36,10 +43,12 @@ function NextStep({
   onCheck,
   busy,
   openNpm,
+  openCompose,
   leave,
 }: Pick<Props, "directory" | "navigate" | "openAi" | "onCheck" | "busy"> & {
   item: Finding;
   openNpm: () => void;
+  openCompose?: (file: ComposeFile) => void;
   leave?: (jump: () => void) => void;
 }) {
   const { domain, nextAction } = item;
@@ -66,8 +75,20 @@ function NextStep({
       );
     case "openAi":
       return openAi && button("查看 AI 配置", () => openAi(directory));
-    case "openContainers":
-      return navigate && button("查看本机容器", () => navigate("docker"));
+    case "openContainers": {
+      const files = item.evidence.filter(isComposeFile);
+      return (
+        <div className="compose-actions">
+          {openCompose && files.length === 1 && (
+            <Button variant="link" size="xs" disabled={busy} onClick={() => openCompose(files[0])}>
+              核对 Compose 服务
+            </Button>
+          )}
+          {openCompose && files.length > 1 && <span>多个 Compose 文件，无法单独核对</span>}
+          {navigate && button("查看本机容器", () => navigate("docker"))}
+        </div>
+      );
+    }
     case "reviewDependencies":
       if (item.evidence.includes("package.json") && item.evidence.includes("package-lock.json"))
         return (
@@ -86,7 +107,14 @@ function NextStep({
 
 const needsReview = (item: Finding) => item.status === "conflict" || item.status === "unknown";
 
-function Findings({ report, ...props }: Props & { report: ReadinessReport; openNpm: () => void }) {
+function Findings({
+  report,
+  ...props
+}: Props & {
+  report: ReadinessReport;
+  openNpm: () => void;
+  openCompose?: (file: ComposeFile) => void;
+}) {
   const found = report.domains.filter(relevant);
   const absent = report.domains.filter((item) => !relevant(item));
   return (
@@ -133,22 +161,48 @@ function Findings({ report, ...props }: Props & { report: ReadinessReport; openN
             .join("、")}
         </p>
       )}
-      <p>体检只读取项目声明。AI 和容器配置只识别文件名，点击核对版本后才扫描本机实例。</p>
+      <p>体检只读取项目声明。AI 和容器配置只识别文件名；核对本机版本或容器线索需要另行点击。</p>
     </div>
   );
 }
 
 export default function ProjectReadiness(props: Props) {
   const { directory, active, dirty, busy, onPreferredTool } = props;
-  const { enabled } = useModules();
+  const { enabled, preview: demo, catalog } = useModules();
   const [report, setReport] = useState<ReadinessReport>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [preview, setPreview] = useState(false);
+  const [compose, setCompose] = useState<ComposeReview>();
   const [npm, setNpm] = useState<"direct" | "summary">();
   const [npmResult, setNpmResult] = useState<string>();
   const [running, setRunning] = useState(false);
   const afterClose = useRef<(() => void) | null>(null);
+  const canCompose =
+    active &&
+    enabled.containers &&
+    !demo &&
+    (catalog?.platform === "macos" || catalog?.platform === "linux") &&
+    report?.projectDirectory === directory;
+  const showCompose = canCompose && compose?.directory === directory;
+
+  // 只在点击时发起一次查询。关闭、重新核对、切换项目或停用模块后，旧响应不能替换新结果。
+  function inspectCompose(file: ComposeFile, from: ComposeReview["from"]) {
+    if (!canCompose || busy) return;
+    const request: ComposeReview = { directory, file, from };
+    setCompose(request);
+    setPreview(true);
+    const settle = (result: ProjectServices | null) =>
+      setCompose((previous) => (previous === request ? { ...request, result } : previous));
+    void checkProjectServices(directory, file).then(settle, () => settle(null));
+  }
+
+  useEffect(() => {
+    if (compose && !showCompose) {
+      setCompose(undefined);
+      setPreview(false);
+    }
+  }, [compose, showCompose]);
   useEffect(() => {
     let current = active;
     if (active) {
@@ -202,6 +256,7 @@ export default function ProjectReadiness(props: Props) {
           <Findings
             report={report}
             {...props}
+            openCompose={canCompose ? (file) => inspectCompose(file, "direct") : undefined}
             openNpm={() => {
               setNpm("direct");
               setPreview(true);
@@ -221,9 +276,10 @@ export default function ProjectReadiness(props: Props) {
           <RefreshCw size={14} aria-hidden="true" />
         </Button>
         <Dialog
-          open={preview}
+          open={preview && (!compose || showCompose)}
           onOpenChange={(open) => {
             if (running) return;
+            setCompose(undefined);
             setNpm(undefined);
             if (open) refresh();
             setPreview(open);
@@ -245,7 +301,13 @@ export default function ProjectReadiness(props: Props) {
               }
             }}
           >
-            {reviewNpm ? (
+            {showCompose && compose ? (
+              <ProjectComposeReview
+                review={compose}
+                retry={() => inspectCompose(compose.file, compose.from)}
+                back={compose.from === "summary" ? () => setCompose(undefined) : undefined}
+              />
+            ) : reviewNpm ? (
               <ProjectNpmReview
                 key={directory}
                 directory={directory}
@@ -283,6 +345,7 @@ export default function ProjectReadiness(props: Props) {
                     item={item}
                     {...props}
                     openNpm={() => setNpm("summary")}
+                    openCompose={canCompose ? (file) => inspectCompose(file, "summary") : undefined}
                     leave={(jump) => {
                       afterClose.current = jump;
                       setPreview(false);
