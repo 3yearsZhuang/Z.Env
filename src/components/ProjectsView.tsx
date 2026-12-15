@@ -126,6 +126,7 @@ export default function ProjectsView({
     if (!canLaunch || !active) setLaunchOpen(false);
   }, [active, canLaunch]);
   const checksSection = useRef<HTMLDivElement>(null);
+  const focusChecksOnOpen = useRef(false);
   const [checking, setChecking] = useState<"node" | "python">();
   const [declaredTool, setDeclaredTool] = useState<"node" | "python">();
   useEffect(() => {
@@ -135,8 +136,16 @@ export default function ProjectsView({
     checksSection.current?.focus({ preventScroll: true });
     checksSection.current?.scrollIntoView({ block: "start" });
   }
+  function openChecks(tool: "node" | "python") {
+    if (checking === tool) focusChecks();
+    else {
+      focusChecksOnOpen.current = true;
+      setChecking(tool);
+    }
+  }
   useLayoutEffect(() => {
-    if (checking) focusChecks();
+    if (checking && focusChecksOnOpen.current) focusChecks();
+    focusChecksOnOpen.current = false;
   }, [checking]);
   const consumedRequest = useRef<Props["openRequest"]>(undefined);
   useEffect(() => {
@@ -505,7 +514,7 @@ export default function ProjectsView({
           active={active}
           dirty={hasEdits}
           busy={busy}
-          onCheck={(tool) => (checking === tool ? focusChecks() : setChecking(tool))}
+          onCheck={openChecks}
           onPreferredTool={setDeclaredTool}
           onLaunch={canLaunch && active && !busy ? () => setLaunchOpen(true) : undefined}
           navigate={onNavigate}
@@ -801,7 +810,7 @@ export default function ProjectsView({
                     onClick={() =>
                       checking
                         ? focusChecks()
-                        : setChecking(declaredTool ?? (prefersPython ? "python" : "node"))
+                        : openChecks(declaredTool ?? (prefersPython ? "python" : "node"))
                     }
                   >
                     <ScanLine size={15} />

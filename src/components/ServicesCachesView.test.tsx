@@ -373,14 +373,14 @@ it("资源选择器区分尚未读取、已读取和失败，键盘与读屏可�
   const user = userEvent.setup();
   vi.mocked(runtimeOverview).mockRejectedValueOnce(new Error("引擎不可用"));
   render(<Maintenance initial="services" />);
-  await screen.findByRole("button", { name: "本地服务", description: "1 / 1 运行中" });
-  const runtime = screen.getByRole("button", { name: "容器运行时", description: "未读取" });
+  await screen.findByRole("button", { name: "本地服务 1 / 1 运行中" });
+  const runtime = screen.getByRole("button", { name: "容器运行时 未读取" });
   expect(runtimeOverview).not.toHaveBeenCalled();
   runtime.focus();
   await user.keyboard("{Enter}");
-  await screen.findByRole("button", { name: "容器运行时", description: "读取失败" });
+  await screen.findByRole("button", { name: "容器运行时 读取失败" });
   await user.click(await screen.findByRole("button", { name: "重试容器运行时" }));
-  await screen.findByRole("button", { name: "容器运行时", description: "当前 · orbstack" });
+  await screen.findByRole("button", { name: "容器运行时 当前 · orbstack" });
   expect(runtimeOverview).toHaveBeenCalledTimes(2);
 });
 
@@ -395,14 +395,14 @@ it("只在首次进入服务、容器、缓存时分别读取，来回切换不�
   expect(serviceList).toHaveBeenCalledTimes(1);
   expect(runtimeOverview).not.toHaveBeenCalled();
   expect(cacheList).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "容器运行时" }));
+  await user.click(screen.getByRole("button", { name: /^容器运行时/ }));
   expect(runtimeOverview).toHaveBeenCalledTimes(1);
   expect(cacheList).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "缓存清理" }));
   await screen.findByRole("button", { name: "清理 npm 缓存" });
   expect(screen.queryByRole("group", { name: "选择资源类型" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "服务与容器" }));
-  await user.click(screen.getByRole("button", { name: "容器运行时" }));
+  await user.click(screen.getByRole("button", { name: /^容器运行时/ }));
   await user.click(screen.getByRole("button", { name: "缓存清理" }));
   expect(cacheList).toHaveBeenCalledTimes(1);
   expect(runtimeOverview).toHaveBeenCalledTimes(1);

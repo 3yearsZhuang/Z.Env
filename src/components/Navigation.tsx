@@ -124,7 +124,7 @@ const settings: Destination = {
   tab: "settings",
   label: "设置",
   icon: Settings2,
-  keywords: "功能模块 模块管理 modules 更新 开机 自启 偏好 关于 settings",
+  keywords: "settings",
 };
 const pages: Destination[] = [...groups.flatMap((group) => [...group.items]), settings];
 export function pageDestination(page: Page) {
@@ -155,6 +155,19 @@ export function WorkspaceHeader({
 }
 
 const details: Destination[] = [
+  {
+    tab: "settings-modules",
+    label: "功能模块",
+    icon: Layers,
+    keywords: "模块管理 modules",
+  },
+  {
+    tab: "settings-general",
+    label: "通用",
+    icon: Settings2,
+    keywords:
+      "更新 应用更新 检查更新 开机自启 开机 自启 偏好 关于 关于Z.Env 版本 autostart update about",
+  },
   { tab: "node", label: "Node.js 实例", icon: Terminal, keywords: "nodejs npm nvm" },
   { tab: "python", label: "Python 实例", icon: PackageOpen, keywords: "uv pyenv python3" },
   {

@@ -318,3 +318,22 @@ it("页面标题在时钟区，局部筛选复用唯一搜索框且不影响全�
   fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
   expect(screen.queryByText("当前筛选：node")).toBeNull();
 });
+
+it("完整名称可从快速跳转直达真实设置分区，侧栏不重复新入口", async () => {
+  render(<App />);
+  const drawer = openDrawer();
+  expect(drawer.getAllByRole("button", { name: "设置" })).toHaveLength(1);
+  expect(drawer.queryByRole("button", { name: "通用" })).toBeNull();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  for (const [query, label] of [
+    ["开机自启", "通用"],
+    ["检查更新", "通用"],
+    ["功能模块", "功能模块"],
+  ]) {
+    fireEvent.click(screen.getByRole("button", { name: "快速跳转" }));
+    const field = screen.getByRole("combobox", { name: "搜索页面和工具" });
+    fireEvent.change(field, { target: { value: query } });
+    expect(screen.getByRole("option", { name: new RegExp("^" + label) })).toBeTruthy();
+    fireEvent.keyDown(field, { key: "Escape" });
+  }
+});

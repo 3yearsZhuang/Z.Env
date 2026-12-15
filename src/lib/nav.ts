@@ -7,7 +7,8 @@ export type Page =
   ToolPage | "dashboard" | "projects" | "ai" | "ops" | "caches" | "history" | "settings";
 export type OpsPane = "services" | "docker" | "containers" | "caches";
 export type AiPane = "mcp" | "skill" | "prompt";
-export type Tab = Page | ToolPane | OpsPane | AiPane;
+export type SettingsPane = "settings-modules" | "settings-general";
+export type Tab = Page | ToolPane | OpsPane | AiPane | SettingsPane;
 export type Navigate = (target: Tab) => void;
 
 export function quickJumpKey() {
@@ -26,6 +27,9 @@ export function pageOf(target: Tab): Page {
     case "skill":
     case "prompt":
       return "ai";
+    case "settings-modules":
+    case "settings-general":
+      return "settings";
     case "services":
     case "docker":
     case "containers":

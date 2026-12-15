@@ -31,6 +31,7 @@ import {
 } from "../api/aiWorkspace";
 import AiAssetDialog, { titles, type Intent } from "./AiAssetDialog";
 import { Button } from "./ui/button";
+import { WorkspaceChoice, WorkspaceChoices } from "./ui/workspace-choices";
 import { WorkspaceHeader } from "./Navigation";
 import { Panel } from "./ui/panel";
 import { Notice } from "./ui/notice";
@@ -345,28 +346,35 @@ export default function AiWorkspace({
               )}
             </Notice>
           )}
-          <Panel className="ai-panel" variant="flush" spacing="none">
+          <WorkspaceChoices label="配置类别">
+            {kinds.map((key) => {
+              const tab = sections[key];
+              const count = workspace.assets.filter((asset) => category(asset) === key).length;
+              return (
+                <WorkspaceChoice
+                  key={key}
+                  label={tab.title}
+                  icon={<tab.icon />}
+                  summary={count + " 项"}
+                  selected={key === kind}
+                  aria-controls="ai-config-panel"
+                  onClick={() => {
+                    setKind(key);
+                    setQuery("");
+                  }}
+                />
+              );
+            })}
+          </WorkspaceChoices>
+          <Panel
+            id="ai-config-panel"
+            className="ai-panel"
+            variant="flush"
+            spacing="none"
+            aria-labelledby="ai-config-title"
+          >
             <div className="ai-toolbar ai-config-toolbar">
-              <h2 className="visually-hidden">{current.title}</h2>
-              <div className="ai-categories" role="group" aria-label="配置类别">
-                {kinds.map((key) => {
-                  const tab = sections[key];
-                  return (
-                    <button
-                      key={key}
-                      aria-pressed={key === kind}
-                      onClick={() => {
-                        setKind(key);
-                        setQuery("");
-                      }}
-                    >
-                      <tab.icon size={16} />
-                      {tab.title}
-                      <span>{workspace.assets.filter((a) => category(a) === key).length}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <h2 id="ai-config-title">{current.title}</h2>
               <SearchBinding
                 scope="ai"
                 label="搜索当前配置"

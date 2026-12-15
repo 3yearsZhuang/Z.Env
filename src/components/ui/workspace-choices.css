@@ -1,0 +1,105 @@
+/* 用 Z.Env 主题令牌给 Radix Themes Button 着色；不加载全局主题重置或改变应用外壳。 */
+.workspace-switch.workspace-choices {
+  container-type: inline-size;
+}
+.workspace-switch.workspace-choices > .workspace-choice {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 16px;
+  grid-template-rows: auto auto;
+  column-gap: var(--gap-grid);
+  min-width: 0;
+  min-height: 56px;
+  padding: var(--gap-tight) var(--gap-block);
+  align-content: center;
+  align-items: center;
+  text-align: left;
+}
+.workspace-choice-icon,
+.workspace-choice-check {
+  grid-row: 1 / 3;
+  align-self: center;
+}
+.workspace-choice-icon {
+  display: grid;
+  place-items: center;
+  grid-column: 1;
+}
+.workspace-choice-icon > :is(svg, img) {
+  width: 24px;
+  height: 24px;
+}
+.workspace-choice-label,
+.workspace-choice-summary {
+  min-width: 0;
+  grid-column: 2;
+  overflow-wrap: anywhere;
+}
+.workspace-choice-label {
+  grid-row: 1;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.workspace-choice-summary {
+  grid-row: 2;
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-choice:not(:has(.workspace-choice-summary)) .workspace-choice-label {
+  grid-row: 1 / 3;
+}
+.workspace-choice-check {
+  grid-column: 3;
+  visibility: hidden;
+  color: var(--primary);
+}
+.workspace-choice:is([aria-pressed="true"], [aria-selected="true"]) .workspace-choice-check {
+  visibility: visible;
+}
+.workspace-switch.workspace-choices > .workspace-choice:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+@container (max-width: 605px) {
+  .workspace-switch.workspace-choices > .workspace-choice {
+    grid-template-columns: 20px minmax(0, 1fr);
+    column-gap: var(--gap-tight);
+    padding-inline: var(--gap-tight);
+  }
+  .workspace-choice-icon > :is(svg, img) {
+    width: 20px;
+    height: 20px;
+  }
+  .workspace-choice-check {
+    display: none;
+  }
+  .workspace-switch.workspace-choices
+    > .workspace-choice:is([aria-pressed="true"], [aria-selected="true"]) {
+    box-shadow:
+      var(--surface-shadow),
+      inset 0 -2px var(--primary);
+  }
+}
+@container (max-width: 475px) {
+  .workspace-switch.workspace-choices > .workspace-choice {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 48px;
+    padding: var(--gap-micro);
+    text-align: center;
+  }
+  .workspace-choice-icon {
+    display: none;
+  }
+  .workspace-choice-label {
+    font-size: var(--fs-base);
+  }
+  .workspace-choice-summary {
+    white-space: normal;
+    text-wrap: balance;
+    font-size: var(--fs-xs);
+  }
+}

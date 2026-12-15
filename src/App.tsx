@@ -33,6 +33,7 @@ import {
   type ToolRequest,
   type AiPane,
   type OpsPane,
+  type SettingsPane,
 } from "./lib/nav";
 import { useModules, visible, opsTitle } from "./lib/modules";
 import {
@@ -95,6 +96,7 @@ function AppShell({ initialHistory }: { initialHistory?: Sample[] }) {
   const [conflictCount, setConflictCount] = useState(0);
   const [aiPane, setAiPane] = useState<AiPane>("mcp");
   const [opsPane, setOpsPane] = useState<OpsPane>("services");
+  const [settingsPane, setSettingsPane] = useState<SettingsPane>("settings-modules");
   const [toolRequest, setToolRequest] = useState<ToolRequest>();
   const [projectRequest, setProjectRequest] = useState<{ path: string }>();
   const recent = useRecentProjects(!!initialHistory);
@@ -228,6 +230,8 @@ function AppShell({ initialHistory }: { initialHistory?: Sample[] }) {
       setToolRequest((prev) => ({ pane: target, id: (prev?.id ?? 0) + 1, search }));
     if (target === "mcp" || target === "skill" || target === "prompt") setAiPane(target);
     if (target === "services" || target === "docker" || target === "containers") setOpsPane(target);
+    if (next === "settings")
+      setSettingsPane(target === "settings-general" ? target : "settings-modules");
     if (next === "projects") setProjectsVisited(true);
     if (next === tab && contentRef.current) contentRef.current.scrollTop = 0;
     setTab(next);
@@ -376,7 +380,11 @@ function AppShell({ initialHistory }: { initialHistory?: Sample[] }) {
               )}
               {tab === "settings" && (
                 <PageContent name="设置">
-                  <SettingsView onEaster={() => setEaster(true)} />
+                  <SettingsView
+                    onEaster={() => setEaster(true)}
+                    pane={settingsPane}
+                    onSelectPane={setSettingsPane}
+                  />
                 </PageContent>
               )}
             </div>

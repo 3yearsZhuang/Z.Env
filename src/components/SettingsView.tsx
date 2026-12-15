@@ -5,6 +5,7 @@ import {
   ChevronDown,
   Download,
   History,
+  Layers,
   LoaderCircle,
   RefreshCw,
   Search,
@@ -24,6 +25,9 @@ import { StateBlock } from "./ui/state-block";
 import { Notice } from "./ui/notice";
 import { Button } from "./ui/button";
 import { Panel } from "./ui/panel";
+import { useModules } from "../lib/modules";
+import type { SettingsPane } from "../lib/nav";
+import { WorkspaceChoice, WorkspaceChoices } from "./ui/workspace-choices";
 import { Switch } from "./ui/switch";
 import { WorkspaceHeader } from "./Navigation";
 import ModuleCenter from "./ModuleCenter";
@@ -420,12 +424,53 @@ function HistoryPanel() {
   );
 }
 
-export default function SettingsView({ onEaster }: { onEaster: () => void }) {
+export default function SettingsView({
+  onEaster,
+  pane,
+  onSelectPane,
+}: {
+  onEaster: () => void;
+  pane?: SettingsPane;
+  onSelectPane?: (pane: SettingsPane) => void;
+}) {
+  const { catalog, save } = useModules();
+  const canConfigureModules = Boolean(catalog && save);
+  const [localPane, setLocalPane] = useState<SettingsPane>("settings-modules");
+  const selectPane = onSelectPane ?? setLocalPane;
+  const showModules = canConfigureModules && (pane ?? localPane) === "settings-modules";
   return (
     <div className="view preferences-view">
       <WorkspaceHeader page="settings" />
-      <ModuleCenter />
-      <Panel spacing="none" variant="flush" aria-labelledby="preferences-title">
+      {canConfigureModules && (
+        <WorkspaceChoices label="设置分类">
+          <WorkspaceChoice
+            label="功能模块"
+            icon={<Layers />}
+            selected={showModules}
+            aria-controls="settings-modules"
+            onClick={() => selectPane("settings-modules")}
+          />
+          <WorkspaceChoice
+            label="通用"
+            icon={<SlidersHorizontal />}
+            selected={!showModules}
+            aria-controls="settings-general"
+            onClick={() => selectPane("settings-general")}
+          />
+        </WorkspaceChoices>
+      )}
+      {canConfigureModules && (
+        <div id="settings-modules" hidden={!showModules}>
+          <ModuleCenter />
+        </div>
+      )}
+      <Panel
+        id="settings-general"
+        hidden={showModules}
+        spacing="none"
+        variant="flush"
+        aria-labelledby="preferences-title"
+      >
         <div className="preferences-head">
           <h2 id="preferences-title">
             <SlidersHorizontal size={17} aria-hidden="true" />
