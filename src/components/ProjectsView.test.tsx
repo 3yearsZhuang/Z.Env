@@ -25,6 +25,9 @@ vi.mock("../api", () => ({
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("./ProjectReadiness", () => ({ default: () => <p>项目体检</p> }));
+vi.mock("./AiWorkspace", () => ({
+  default: ({ project }: { project: string }) => <p>项目 AI · {project}</p>,
+}));
 vi.mock("./PresetLibrary", () => ({ default: () => <div>预设库</div> }));
 vi.mock("./ProjectEnvironmentPanel", () => ({
   default: ({
@@ -265,31 +268,52 @@ describe("项目发现与编辑流程", () => {
   });
 });
 
-it("从列表直接打开 AI 不读取项目配置，返回同项目时保留草稿，切换目录须先确认", async () => {
-  const openAi = vi.fn();
+it("先读取同一项目，再进入 AI 子页；切回保留草稿，快捷切到 B 仍须确认", async () => {
   const onOpened = vi.fn();
   const path = projects[0].path;
-  const page = render(<ProjectsView openAi={openAi} onOpened={onOpened} />);
+  const page = render(<ProjectsView onOpened={onOpened} />);
   fireEvent.click(await screen.findByRole("button", { name: "配置 project-1 的 AI 工具" }));
-  expect(openAi).toHaveBeenCalledWith(path);
-  expect(readProjectConfig).not.toHaveBeenCalled();
-  expect(onOpened).not.toHaveBeenCalled();
-  page.rerender(<ProjectsView onOpened={onOpened} openRequest={{ path }} />);
-  const editor = await screen.findByLabelText("配置内容");
+  await screen.findByText("项目 AI · " + path);
+  expect(readProjectConfig).toHaveBeenCalledWith(path);
   expect(onOpened).toHaveBeenCalledWith(path);
+  fireEvent.click(screen.getByRole("button", { name: "准备环境" }));
+  const editor = await screen.findByRole("textbox", { name: "配置内容" });
   fireEvent.change(editor, { target: { value: "尚未保存" } });
-  page.rerender(<ProjectsView onOpened={onOpened} openRequest={{ path }} />);
-  expect(screen.queryByRole("dialog")).toBeNull();
-  const next = { path: projects[1].path };
+  fireEvent.click(screen.getByRole("button", { name: "AI 配置" }));
+  const next = { path: projects[1].path, stage: "ai" as const };
   page.rerender(<ProjectsView onOpened={onOpened} openRequest={next} />);
   fireEvent.click(await screen.findByRole("button", { name: "取消" }));
-  page.rerender(<ProjectsView active={false} onOpened={onOpened} openRequest={next} />);
-  page.rerender(<ProjectsView active onOpened={onOpened} openRequest={next} />);
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText("项目 AI · " + path)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "准备环境" }));
   expect(editor).toHaveProperty("value", "尚未保存");
   expect(readProjectConfig).toHaveBeenCalledOnce();
-  expect(writeProjectConfig).not.toHaveBeenCalled();
   expect(onOpened).not.toHaveBeenCalledWith(next.path);
+  page.rerender(<ProjectsView onOpened={onOpened} openRequest={{ ...next }} />);
+  fireEvent.click(await screen.findByRole("button", { name: "放弃修改并读取" }));
+  await screen.findByText("项目 AI · " + next.path);
+  expect(writeProjectConfig).not.toHaveBeenCalled();
+});
+
+it("无项目的 AI 深链停在统一项目选择器，读取成功后才显示 AI", async () => {
+  render(<ProjectsView openRequest={{ stage: "ai" }} aiKind="skill" />);
+  expect(await screen.findByText(/选择并读取一个项目/)).toBeTruthy();
+  expect(readProjectConfig).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", { name: "载入 project-1" }));
+  await screen.findByText("项目 AI · " + projects[0].path);
+  expect(writeProjectConfig).not.toHaveBeenCalled();
+});
+
+it("过期的项目 AI 快捷入口不能替换成其他规范目录", async () => {
+  vi.mocked(readProjectConfig).mockResolvedValueOnce({
+    path: "/other/mise.toml",
+    content: "",
+    original: null,
+  });
+  render(<ProjectsView openRequest={{ path: projects[0].path, stage: "ai" }} />);
+  expect((await screen.findByRole("alert")).textContent).toContain("目录已变化");
+  expect(screen.queryByText(/项目 AI ·/)).toBeNull();
+  expect(writeProjectConfig).not.toHaveBeenCalled();
 });
 
 it("最近项目已移动时显示读取错误，不更新最近项目或写入文件", async () => {

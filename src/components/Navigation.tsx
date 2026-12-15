@@ -93,7 +93,7 @@ const groups = [
     ],
   },
   {
-    title: "项目与 AI",
+    title: "项目",
     items: [
       {
         tab: "projects",
@@ -101,7 +101,6 @@ const groups = [
         icon: FolderGit2,
         keywords: "打开项目 配置项目 发现 目录 编辑 绑定 mise.toml projects",
       },
-      { tab: "ai", label: "AI 工作区", icon: Blocks, keywords: "智能助手 codex claude gemini" },
     ],
   },
   {
@@ -126,7 +125,14 @@ const settings: Destination = {
   icon: Settings2,
   keywords: "settings",
 };
+const projectAi: Destination = {
+  tab: "ai",
+  label: "AI 工作区",
+  icon: Blocks,
+  keywords: "项目 AI 配置 Agent 智能助手 codex claude gemini",
+};
 const pages: Destination[] = [...groups.flatMap((group) => [...group.items]), settings];
+
 export function pageDestination(page: Page) {
   return pages.find((item) => item.tab === page)!;
 }
@@ -209,9 +215,9 @@ const details: Destination[] = [
     keywords: "docker context podman colima orbstack 容器切换",
   },
 ];
-const destinations = [...pages, ...details];
+const destinations = [...pages, projectAi, ...details];
 const shortcuts = pages.filter(({ tab }) =>
-  ["software", "runtime", "projects", "ai", "doctor", "caches"].includes(tab),
+  ["software", "runtime", "projects", "doctor", "caches"].includes(tab),
 );
 function groupName(tab: Tab, enabled: Selection) {
   if (tab === "projects" && !enabled.ai) return "项目";
@@ -289,7 +295,7 @@ export function Navigation({
         {groups
           .map((group) => ({
             ...group,
-            title: group.title === "项目与 AI" && !enabled.ai ? "项目" : group.title,
+            title: group.title,
             items: group.items.filter((item) => visible(item.tab, enabled)),
           }))
           .filter((group) => group.items.length)

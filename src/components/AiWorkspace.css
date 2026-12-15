@@ -1,7 +1,5 @@
-.ai-context,
 .ai-toolbar,
 .ai-foot,
-.ai-project,
 .ai-item,
 .ai-clients,
 .ai-clients button,
@@ -20,14 +18,6 @@
 .ai-panel {
   overflow: hidden;
 }
-.ai-context {
-  padding: var(--gap-grid) var(--gap-block);
-}
-.ai-context strong {
-  overflow-wrap: anywhere;
-}
-.ai-context code,
-.ai-project code,
 .ai-item p,
 .ai-foot,
 .ai-help,
@@ -41,36 +31,12 @@
   display: block;
   color: inherit;
 }
-.ai-item p,
-.ai-project code {
+.ai-item p {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ai-context code {
-  flex: 1;
-  min-width: 0;
-  user-select: text;
-}
-.ai-project {
-  width: 100%;
-  padding: var(--gap-grid) var(--pad-card);
-  text-align: left;
-  border-top: 1px solid var(--border);
-  gap: var(--gap-grid);
-}
-.ai-project:hover {
-  background: var(--surface-2);
-}
-.ai-project span {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  flex: 1;
-}
-.ai-project svg,
-.ai-context svg,
 .ai-actions {
   color: var(--muted-foreground);
 }
@@ -276,19 +242,9 @@
     padding-inline: var(--gap-tight);
     gap: var(--gap-micro);
   }
-  .ai-context {
-    flex-wrap: wrap;
-  }
-  .ai-context code {
-    flex: 0 0 100%;
-    order: 3;
-  }
   .ai-search {
     flex: 0 0 100%;
     width: 100%;
-  }
-  .ai-toolbar:not(.ai-config-toolbar) .ai-search {
-    order: 3;
   }
   .ai-categories {
     width: 100%;
@@ -307,4 +263,11 @@
   .ai-names {
     grid-template-columns: 1fr;
   }
+}
+
+.ai-workflow-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-tight);
 }

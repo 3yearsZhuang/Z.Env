@@ -191,7 +191,13 @@ export default function AiAssetDialog({ workspace, intent, onClose, onSaved, pre
     setBusy("preview");
     setError("");
     try {
-      setPlan(await previewChange(workspace, change));
+      const next = await previewChange(workspace, change);
+      if (next.project !== workspace.project) {
+        setPlan(null);
+        setError("预览的项目目录与当前目录不一致，未应用变更。");
+        return;
+      }
+      setPlan(next);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -201,7 +207,7 @@ export default function AiAssetDialog({ workspace, intent, onClose, onSaved, pre
   }
 
   async function commit() {
-    if (!plan || guard.current || preview) return;
+    if (!plan || plan.project !== workspace.project || guard.current || preview) return;
     guard.current = true;
     setBusy("write");
     setError("");
