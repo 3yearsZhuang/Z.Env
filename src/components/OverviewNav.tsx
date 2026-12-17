@@ -6,6 +6,7 @@ import { isToolPane, type Navigate, type Tab } from "../lib/nav";
 import { themes, type Theme } from "./Navigation";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "./ui/dialog";
 import { Switch } from "./ui/switch";
+import TaskPanel from "./TaskPanel";
 import "./OverviewNav.css";
 import "./AppearanceControls.css";
 
@@ -82,6 +83,7 @@ export default function OverviewNav({
           ))}
       </nav>
       <div className="overview-tools">
+        <TaskPanel />
         <Dialog>
           <DialogTrigger title="外观" aria-label="外观">
             <Palette size={19} />

@@ -21,7 +21,6 @@ import Dashboard from "./components/Dashboard";
 import OverviewNav from "./components/OverviewNav";
 import { useAppearance } from "./lib/appearance";
 import OverviewStart from "./components/OverviewStart";
-import TaskPanel from "./components/TaskPanel";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { initLogger, logInfo } from "./logger";
@@ -385,7 +384,6 @@ function AppShell({ initialHistory }: { initialHistory?: Sample[] }) {
               )}
             </div>
           </div>
-          <TaskPanel />
         </main>
         {searchOpen && (
           <QuickJump
