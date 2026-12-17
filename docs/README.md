@@ -22,6 +22,7 @@
 | [Node.js 与 Python 重复安装核对](./installation-reuse-review.md) | 安装前的同版本提示、体检中的别名和已知绑定、空间估算边界 |
 | [重构规划](./refactor-plan.md) | 从 mise 图形界面转向本机工具中心的领域模型与六阶段路线 |
 | [发布 Runbook](./release.md) | 版本、标签、三平台打包、更新元数据与历次踩坑 |
+| [开发流程](./development-workflow.md) | pstack 工作流、角色隔离、验证证据与 PR 准入 |
 
 ## 实施记录（按工作包）
 

@@ -4,6 +4,8 @@ Z.Env 的目标是成为面向 macOS、Windows 和 Linux 的一站式开发工�
 
 **继续在现有仓库和桌面应用上演进。** 保留 Tauri 2、Rust、React、TypeScript 及已有数据，按真实开发流程逐步拆分模块。以 CC Switch 的跨客户端配置管理和 OrbStack 的容器、Linux 开发机体验为参考。优先接入已有工具和引擎。
 
+开发、复核与提交前验证按 [仓库协作指引](./AGENTS.md) 和 [开发流程](./docs/development-workflow.md) 执行；本文不重复维护这些规则。
+
 ## 1. 如何使用这份规划
 
 - 本文记录长期产品方向、模块边界、优先级和验收场景。当前进度、未完成事项和下一步统一维护在 [plan.md](./plan.md)。实施前核对相关代码、测试和[领域文档](./docs/README.md)，区分本地实现、自动验证、实机验证与正式发布。

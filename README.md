@@ -113,6 +113,7 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 | 界面、架构和模块边界 | [界面设计](./DESIGN.md) · [文档索引](./docs/README.md) |
 | 三平台的能力和验收范围 | [跨平台实施方案](./docs/cross-platform-implementation.md) · [当前计划](./plan.md) |
 | 产品为什么这样做 | [产品规划与开发指引](./agent.md) |
+| 如何开发、验证和提 PR | [仓库协作指引](./AGENTS.md) · [开发流程](./docs/development-workflow.md) |
 | 当前版本变更和发布流程 | [更新日志](./CHANGELOG.md) · [发布文档](./docs/release.md) |
 
 ## 许可
