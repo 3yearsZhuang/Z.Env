@@ -241,7 +241,7 @@ it("关闭编辑器后可按最近请求找回同名项目，切换只走原来�
   await loaded();
   expect(summary()?.textContent).toContain(a);
   expect(summary()?.textContent).not.toContain(b);
-  expect(invoke).toHaveBeenCalledWith("read_project_config", { path: a });
+  expect(invoke).toHaveBeenCalledWith("read_project_config", { path: a, expectedDirectory: a });
   expect(invoked().slice(before.length)).toEqual(["read_project_config", "project_readiness"]);
   fireEvent.click(switcher());
   const after = invoked();
@@ -304,7 +304,7 @@ it.each([
   expect(summary()).toBeNull();
   expect(onOpened).not.toHaveBeenCalled();
   expect(vi.mocked(invoke).mock.calls.slice(before)).toEqual([
-    ["read_project_config", { path: a }],
+    ["read_project_config", { path: a, expectedDirectory: a }],
   ]);
 });
 

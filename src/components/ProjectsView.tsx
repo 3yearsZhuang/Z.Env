@@ -42,7 +42,7 @@ import ProjectReadiness from "./ProjectReadiness";
 import ProjectLaunch from "./ProjectLaunch";
 import ProjectSession, { SessionSwitcher, useProjectSessions } from "./ProjectSession";
 import { useModules } from "../lib/modules";
-import { projectDirectory } from "../lib/recentProjects";
+import { projectDirectory, sameProjectDirectory } from "../lib/recentProjects";
 import { useUserPresets } from "../lib/useUserPresets";
 import PresetLibrary, { type PresetChoice } from "./PresetLibrary";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
@@ -63,17 +63,14 @@ const ProjectEnvironmentPanel = lazy(() => import("./ProjectEnvironmentPanel"));
 const PAGE_SIZE = 6;
 type Operation = "loading" | "picking" | "saving" | "installing" | "binding" | "exporting";
 
+type ProjectLoad = {
+  type: "load";
+  path: string;
+  source: "directory" | "session" | "input";
+  stage: "ai" | "environment";
+};
 type ProjectAction =
-  | {
-      type: "load";
-      path: string;
-      fromSession?: boolean;
-      stage?: "ai" | "environment";
-      requireExactDirectory?: boolean;
-    }
-  | { type: "replace"; choice: PresetChoice }
-  | { type: "install" }
-  | { type: "close" };
+  ProjectLoad | { type: "replace"; choice: PresetChoice } | { type: "install" } | { type: "close" };
 
 interface Props {
   onNavigate?: Navigate;
@@ -151,7 +148,9 @@ export default function ProjectsView({
   const sessions = useProjectSessions(directory, canRegister);
   useEffect(() => {
     if (!active || !canRegister)
-      setPending((action) => (action?.type === "load" && action.fromSession ? null : action));
+      setPending((action) =>
+        action?.type === "load" && action.source === "session" ? null : action,
+      );
   }, [active, canRegister]);
   useEffect(() => {
     if (!canLaunch || !active) setLaunchOpen(false);
@@ -184,7 +183,9 @@ export default function ProjectsView({
   }, [directory, onOpened, session]);
 
   const [discovered, setDiscovered] = useState<DiscoveredProject[] | null>(null);
-  const projectTools = discovered?.find((entry) => entry.path === directory)?.tools;
+  const projectTools = discovered?.find((entry) =>
+    sameProjectDirectory(entry.path, directory),
+  )?.tools;
   const prefersPython = projectTools?.length
     ? projectTools.includes("python") && !projectTools.includes("node")
     : /^\s*["']?(?:core:)?python["']?\s*=/m.test(original ?? "") &&
@@ -248,24 +249,14 @@ export default function ProjectsView({
     void rescan();
   }, []);
 
-  async function readProjectAt(
-    projectPath: string,
-    fromSession = false,
-    next: "ai" | "environment" = "environment",
-    requireExactDirectory = false,
-  ) {
+  async function readProjectAt({ path: projectPath, source, stage: next }: ProjectLoad) {
     // 先解除旧保存目标：读取新目录失败时，保留草稿但不能误写回旧项目。
     setLaunchOpen(false);
     setPath(projectPath);
     setLoadingPath(projectPath);
     setOperation("loading");
     try {
-      if (
-        !(await editor.load(projectPath, {
-          requireExactDirectory: fromSession || requireExactDirectory,
-        }))
-      )
-        return;
+      if (!(await editor.load(projectPath, { requireExactDirectory: source !== "input" }))) return;
       setAgent(undefined);
       setStage(next === "ai" && enabled.ai ? "ai" : "environment");
       setChecking(undefined);
@@ -276,25 +267,17 @@ export default function ProjectsView({
     }
   }
   function loadProjectAt(
-    projectPath: string,
-    fromSession = false,
-    next: "ai" | "environment" = stage === "ai" && !directory && enabled.ai ? "ai" : "environment",
-    requireExactDirectory = false,
+    path: string,
+    source: ProjectLoad["source"],
+    next: ProjectLoad["stage"] = stage === "ai" && !directory && enabled.ai ? "ai" : "environment",
   ) {
     if (operationRef.current) return;
+    const request: ProjectLoad = { type: "load", path, source, stage: next };
     if (hasEdits) {
-      setPending({
-        type: "load",
-        path: projectPath,
-        fromSession,
-        stage: next,
-        requireExactDirectory,
-      });
+      setPending(request);
       return;
     }
-    void runOperation("loading", () =>
-      readProjectAt(projectPath, fromSession, next, requireExactDirectory),
-    );
+    void runOperation("loading", () => readProjectAt(request));
   }
   // 跨页入口复用项目切换确认。回到同一个项目只恢复编辑器，保留未保存的内容。
   useEffect(() => {
@@ -305,13 +288,13 @@ export default function ProjectsView({
       setError("当前项目操作尚未结束，请稍后再切换项目。");
     } else if (!openRequest.path) {
       setStage(next);
-    } else if (directory === openRequest.path) {
+    } else if (sameProjectDirectory(directory, openRequest.path)) {
       onOpened?.(directory);
       setStage(next);
       if (next === "environment" && visibleStage === "environment")
         editorSection.current?.focus({ preventScroll: true });
     } else {
-      loadProjectAt(openRequest.path, false, next, next === "ai");
+      loadProjectAt(openRequest.path, "directory", next);
     }
   });
   function handleLoad() {
@@ -320,7 +303,7 @@ export default function ProjectsView({
       setError("请输入项目目录或 mise.toml 文件路径");
       return;
     }
-    void loadProjectAt(path.trim());
+    loadProjectAt(path.trim(), "input");
   }
   function handlePickDir() {
     void runOperation("picking", async () => {
@@ -331,9 +314,14 @@ export default function ProjectsView({
         throw new Error(`选择项目目录失败：${errorMessage(e)}`);
       }
       if (typeof selected !== "string" || !selected) return;
-      const next = stage === "ai" && enabled.ai ? "ai" : "environment";
-      if (hasEdits) setPending({ type: "load", path: selected, stage: next });
-      else await readProjectAt(selected, false, next);
+      const request: ProjectLoad = {
+        type: "load",
+        path: selected,
+        source: "directory",
+        stage: stage === "ai" && enabled.ai ? "ai" : "environment",
+      };
+      if (hasEdits) setPending(request);
+      else await readProjectAt(request);
     });
   }
   function handleSave(install = false) {
@@ -442,15 +430,8 @@ export default function ProjectsView({
         closeProject();
         break;
       case "load":
-        if (pending.fromSession && (!active || !canRegister)) return;
-        void runOperation("loading", () =>
-          readProjectAt(
-            pending.path,
-            pending.fromSession,
-            pending.stage,
-            pending.requireExactDirectory,
-          ),
-        );
+        if (pending.source === "session" && (!active || !canRegister)) return;
+        void runOperation("loading", () => readProjectAt(pending));
         break;
       case "replace":
         if (target) replaceDraft(pending.choice);
@@ -627,9 +608,7 @@ export default function ProjectsView({
             discovered !== null && (
               <ul className="project-list" aria-label="发现的项目列表" aria-busy={scanning}>
                 {visibleProjects.map((project, index) => {
-                  const current =
-                    target?.replace(/[\\/]\.?mise\.toml$/, "").replace(/\\/g, "/") ===
-                    project.path.replace(/\\/g, "/").replace(/\/$/, "");
+                  const current = sameProjectDirectory(directory, project.path);
                   const state = current ? "当前项目" : project.hasMiseToml ? "已有配置" : "未配置";
                   return (
                     <li key={project.path} className="project-entry">
@@ -639,7 +618,7 @@ export default function ProjectsView({
                         aria-describedby={`project-path-${index} project-state-${index} project-tools-${index}`}
                         aria-label={`载入 ${project.name}`}
                         aria-current={current ? "true" : undefined}
-                        onClick={() => loadProjectAt(project.path)}
+                        onClick={() => loadProjectAt(project.path, "directory")}
                         disabled={busy}
                         title={`${project.path} · ${state}${project.tools.length ? " · 推断工具 " + project.tools.join(" / ") : ""}`}
                       >
@@ -687,7 +666,7 @@ export default function ProjectsView({
                           className="project-open-ai"
                           disabled={busy}
                           aria-label={`配置 ${project.name} 的 AI 工具`}
-                          onClick={() => loadProjectAt(project.path, false, "ai", true)}
+                          onClick={() => loadProjectAt(project.path, "directory", "ai")}
                         >
                           <Blocks size={15} /> AI 配置
                         </Button>
@@ -1029,7 +1008,7 @@ export default function ProjectsView({
           key={directory}
           controls={sessions}
           busy={busy}
-          onSwitch={(path) => loadProjectAt(path, true)}
+          onSwitch={(path) => loadProjectAt(path, "session")}
         />
       )}
       {active && sessions.session && (

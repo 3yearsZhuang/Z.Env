@@ -2,6 +2,8 @@
 
 在「项目」载入目录，并进入「准备环境」。项目体检入口会显示一行摘要，展开「项目体检」可查看各领域的需求、观察、文件依据和下一步。空目录也能进入编辑器。
 
+从项目列表、最近项目、目录选择器或已登记会话打开项目时，原生端会在读取配置前比对所选目录，编辑器接收回执后再核对一次。目录被改指到别处时，已有草稿保留，原保存目标解除。请重新扫描或选择目录。手动输入可指定目录或支持的配置文件。项目配置和导入用的 `.tool-versions` 需要是普通文件，不能通过链接跳转到其他文件。
+
 ## 如何判断结果
 
 | 领域 | 打开项目时看到的线索 | 需要进一步确认的内容 |
@@ -96,6 +98,8 @@ Git 基线只读取项目根目录内的 `.git/HEAD`、对应的本地分支引�
 [原生复核](../src-tauri/src/operation_plan/project_launch.rs)通过 `project_git_baseline` 接收真实目录，沿用[本地引用读取规则](../src-tauri/src/operation_plan/project_launch/baseline.rs)。仅在开发环境模块启用的 macOS 上可用，不启动 Git，不签发打开计划。两次读取结果不一致或读取期间目录身份变化时，需重新核对。[前端](../src/api/projectLaunch.ts)只接受路径相符、观测时间落在本次请求内、耗时不超过 15 秒的快照。会话按目录路径区分，无法证明同一路径在两次请求之间一直指向同一仓库。
 
 ## 接口与复查
+
+[`read_project_config`](../src-tauri/src/project.rs) 接收 `path` 和可选的 `expectedDirectory`。目录来自选择器、列表、最近项目或开发会话时，客户端传入已选目录。原生端只解析实际目标，保留期望路径作比较。读取成功后，界面只接受该目录直属的 `mise.toml` 或 `.mise.toml`。手动输入新路径时省略期望目录，再次读取沿用上次返回的目录。Windows 允许普通绝对盘符或 UNC 路径与相应的扩展形式匹配。
 
 原生 [`project_readiness`](../src-tauri/src/lib.rs) 接受项目绝对目录，保留[原始声明](../src-tauri/src/project_environment/readiness.rs)，并按本机模块设置生成[领域汇总](../src-tauri/src/project_environment/readiness/summary.rs)。`domains` 数组中每项包含 `domain`、`required`、`observed`、`status`、`evidence`、`scope` 和 `nextAction`。最后一项只表达界面导航或人工核对建议。[前端](../src/api/projectReadiness.ts)核对项目目录、领域完整性、模块状态及动作类型，拒绝混用不同项目或不同模块选择的结果。
 

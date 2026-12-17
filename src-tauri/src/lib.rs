@@ -411,8 +411,11 @@ fn project_npm_execute(
 
 /// 读取项目根目录的 mise 配置文件内容。
 #[tauri::command(async)]
-fn read_project_config(path: String) -> Result<project::ProjectDocument, String> {
-    project::read(&path).map_err(String::from)
+fn read_project_config(
+    path: String,
+    expected_directory: Option<String>,
+) -> Result<project::ProjectDocument, String> {
+    project::read_selected(&path, expected_directory.as_deref()).map_err(String::from)
 }
 
 #[tauri::command(async)]

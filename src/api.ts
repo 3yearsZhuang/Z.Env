@@ -233,9 +233,12 @@ export function replaceTools(content: string, tools: Record<string, string>): Pr
   return invoke("config_replace_tools", { content, tools });
 }
 
-/** 读取项目配置文件内容 */
-export function readProjectConfig(path: string): Promise<ProjectDocument> {
-  return invoke("read_project_config", { path });
+/** 已选目录随读取请求传给原生端。手动输入的路径允许先解析到具体配置文件。 */
+export function readProjectConfig(
+  path: string,
+  expectedDirectory?: string,
+): Promise<ProjectDocument> {
+  return invoke("read_project_config", { path, expectedDirectory });
 }
 
 /** 写入项目配置 */
