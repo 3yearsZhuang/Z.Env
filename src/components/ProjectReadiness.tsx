@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ClipboardCheck, RefreshCw } from "lucide-react";
 import {
   readProjectReadiness,
@@ -183,6 +183,68 @@ export default function ProjectReadiness(props: Props) {
   const [npmResult, setNpmResult] = useState<string>();
   const [running, setRunning] = useState(false);
   const afterClose = useRef<(() => void) | null>(null);
+  const visit = useRef<symbol | undefined>(undefined);
+  const renderedVisit = visit.current;
+  const readEpoch = useRef(Symbol());
+  const renderedRead = readEpoch.current;
+  const queuedLaunch = useRef<{ visit: symbol; run: () => boolean } | undefined>(undefined);
+  const launchScope = useMemo(
+    () => ({
+      directory,
+      active,
+      busy,
+      report,
+      error,
+      revision: catalog?.revision,
+      launch: props.onLaunch,
+    }),
+    [directory, active, busy, report, error, catalog?.revision, props.onLaunch],
+  );
+  const liveLaunch = useRef<typeof launchScope | undefined>(undefined);
+  useLayoutEffect(() => {
+    liveLaunch.current = launchScope;
+    return () => {
+      liveLaunch.current = undefined;
+    };
+  }, [launchScope]);
+
+  function enterPreview() {
+    if (!visit.current) visit.current = Symbol();
+    setPreview(true);
+  }
+
+  function handoffToLaunch() {
+    const toLaunch = launchScope.launch;
+    const stillCurrent = () =>
+      liveLaunch.current === launchScope &&
+      visit.current === renderedVisit &&
+      readEpoch.current === renderedRead &&
+      active &&
+      !busy &&
+      enabled.development &&
+      report?.projectDirectory === directory &&
+      !error;
+    if (
+      !preview ||
+      !renderedVisit ||
+      !toLaunch ||
+      !stillCurrent() ||
+      afterClose.current ||
+      queuedLaunch.current
+    )
+      return;
+    queuedLaunch.current = {
+      visit: renderedVisit,
+      run: () => {
+        if (!stillCurrent()) return false;
+        visit.current = undefined;
+        toLaunch();
+        return true;
+      },
+    };
+    setPreview(false);
+  }
+
   const canCompose =
     active &&
     enabled.containers &&
@@ -192,6 +254,7 @@ export default function ProjectReadiness(props: Props) {
   const showCompose = canCompose && compose?.directory === directory;
 
   function leave(jump: () => void) {
+    if (queuedLaunch.current) return;
     afterClose.current = jump;
     setCompose(undefined);
     setPreview(false);
@@ -202,7 +265,7 @@ export default function ProjectReadiness(props: Props) {
     if (!canCompose || busy) return;
     const request: ComposeReview = { directory, file, from };
     setCompose(request);
-    setPreview(true);
+    enterPreview();
     const settle = (result: ComposeReview["result"]) =>
       setCompose((previous) => (previous === request ? { ...request, result } : previous));
     void checkProjectServices(directory, file).then(settle, (error: unknown) =>
@@ -245,6 +308,8 @@ export default function ProjectReadiness(props: Props) {
   }, [directory, retry, active, enabled, onPreferredTool]);
 
   function refresh() {
+    readEpoch.current = Symbol();
+    queuedLaunch.current = undefined;
     setNpmResult(undefined);
     setReport(undefined);
     setError("");
@@ -279,7 +344,7 @@ export default function ProjectReadiness(props: Props) {
             }
             openNpm={() => {
               setNpm("direct");
-              setPreview(true);
+              enterPreview();
             }}
           />
         )}
@@ -301,8 +366,12 @@ export default function ProjectReadiness(props: Props) {
             if (running) return;
             setCompose(undefined);
             setNpm(undefined);
-            if (open) refresh();
-            setPreview(open);
+            visit.current = undefined;
+            queuedLaunch.current = undefined;
+            if (open) {
+              refresh();
+              enterPreview();
+            } else setPreview(false);
           }}
         >
           <DialogTrigger asChild>
@@ -314,6 +383,12 @@ export default function ProjectReadiness(props: Props) {
             className="project-preparation w-[600px]"
             showClose={!running}
             onCloseAutoFocus={(event) => {
+              const handoff = queuedLaunch.current;
+              if (handoff?.visit === renderedVisit && handoff) {
+                queuedLaunch.current = undefined;
+                if (handoff.run()) event.preventDefault();
+                return;
+              }
               if (afterClose.current) {
                 event.preventDefault();
                 afterClose.current();
@@ -366,11 +441,12 @@ export default function ProjectReadiness(props: Props) {
                 report={report}
                 npmResult={npmResult}
                 onLaunch={
-                  props.onLaunch && enabled.development && !busy
-                    ? () => {
-                        afterClose.current = props.onLaunch ?? null;
-                        setPreview(false);
-                      }
+                  props.onLaunch &&
+                  enabled.development &&
+                  !busy &&
+                  report?.projectDirectory === directory &&
+                  !error
+                    ? handoffToLaunch
                     : undefined
                 }
                 error={error}

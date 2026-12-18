@@ -115,6 +115,8 @@ export default function ProjectsView({
   const hasEdits = dirty && (original !== null || content.length > 0);
   const directory = target ? projectDirectory(target) : "";
   const [launchOpen, setLaunchOpen] = useState(false);
+  const prepareProject = useRef(Symbol());
+  const displayedPrepareProject = prepareProject.current;
   const canLaunch = !!directory && enabled.development;
   const canRegister = enabled.development && !preview && (!catalog || catalog.platform === "macos");
   const sessions = useProjectSessions(directory, canRegister);
@@ -209,6 +211,7 @@ export default function ProjectsView({
   }, []);
 
   async function readProjectAt(projectPath: string, fromSession = false) {
+    prepareProject.current = Symbol();
     // 先解除旧保存目标：读取新目录失败时，保留草稿但不能误写回旧项目。
     setLaunchOpen(false);
     setPath(projectPath);
@@ -352,6 +355,7 @@ export default function ProjectsView({
   }
   function closeProject() {
     if (operationRef.current) return;
+    prepareProject.current = Symbol();
     editor.close();
     setSession(0);
     setError(null);
@@ -507,7 +511,14 @@ export default function ProjectsView({
           busy={busy}
           onCheck={(tool) => (checking === tool ? focusChecks() : setChecking(tool))}
           onPreferredTool={setDeclaredTool}
-          onLaunch={canLaunch && active && !busy ? () => setLaunchOpen(true) : undefined}
+          onLaunch={
+            canLaunch && active && !busy && !pending
+              ? () => {
+                  if (prepareProject.current === displayedPrepareProject && !operationRef.current)
+                    setLaunchOpen(true);
+                }
+              : undefined
+          }
           navigate={onNavigate}
           openAi={openAi}
         />

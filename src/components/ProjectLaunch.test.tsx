@@ -93,9 +93,19 @@ describe("从项目打开终端或编辑器", () => {
     await screen.findByText(/Node.js 22/);
     click("准备开发");
     await dialog().findByText(/Node.js 22/);
+    const previewLabel = "预览打开终端或 IDE";
+    const previous = dialog().getByRole("button", { name: previewLabel });
+    const key = Object.keys(previous).find((name) => name.startsWith("__reactProps$"))!;
+    const stale = (Reflect.get(previous, key) as { onClick: () => void }).onClick;
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    click("准备开发");
+    await dialog().findByText(/Node.js 22/);
+    act(() => stale());
     expect(calls()).not.toContain("project_launch_plan");
-    fireEvent.click(dialog().getByRole("button", { name: label }));
+    fireEvent.click(dialog().getByRole("button", { name: previewLabel }));
     await screen.findByRole("radio", { name: "终端" });
+    expect(calls().filter((command) => command === "project_launch_plan")).toHaveLength(1);
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     await user.keyboard("{Escape}");
     await waitFor(() =>
