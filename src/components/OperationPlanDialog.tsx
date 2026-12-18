@@ -25,7 +25,7 @@ interface Props {
   reviewSnapshot?: InventorySnapshot;
   installationId: string | null;
   onClose: () => void;
-  onFinished: () => void;
+  onFinished: (completion?: "verifiedExactNodeInstall" | "unknown") => void;
   initialAction?: "install" | "unbind" | "bind";
   projectNodeInstall?: { version: string; current: () => boolean };
   initialBinding?: BindingOptions;
@@ -397,6 +397,7 @@ export default function OperationPlanDialog({
     setExecuting(true);
     setError("");
     setMessage("");
+    let verifiedExactNodeInstall = false;
     try {
       const result = await operationExecute(plan.planId);
       if (
@@ -405,6 +406,19 @@ export default function OperationPlanDialog({
         result.action !== plan.action
       )
         throw new Error("执行结果与当前工具计划不匹配，请查看任务记录并重新核对来源");
+      if (projectNodeInstall) {
+        const required = ["preflight", "command", "refresh", "verify"];
+        verifiedExactNodeInstall =
+          result.schemaVersion === 1 &&
+          result.action === "install" &&
+          result.status === "completed" &&
+          result.outcome === "installed" &&
+          Array.isArray(result.steps) &&
+          result.steps.length === required.length &&
+          required.every(
+            (kind, i) => result.steps[i]?.kind === kind && result.steps[i]?.status === "completed",
+          );
+      }
       if (alive.current)
         setMessage(
           result.status === "completed" && result.outcome === "bound"
@@ -432,7 +446,9 @@ export default function OperationPlanDialog({
         setCancelling(false);
         setPlan(null);
       }
-      if (projectNodeInstall?.current() !== false) onFinished();
+      if (!projectNodeInstall) onFinished();
+      else if (projectNodeInstall.current())
+        onFinished(verifiedExactNodeInstall ? "verifiedExactNodeInstall" : "unknown");
     }
   }
   async function cancel() {

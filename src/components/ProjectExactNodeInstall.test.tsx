@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import type { ProjectCandidate } from "../api/projectEnvironment";
 import fixture from "../../fixtures/project-environment/contract-v1.json";
 import { allModules, Modules } from "../lib/modules";
 import { demoReadiness } from "../lib/projectReadinessPreview";
@@ -36,8 +37,13 @@ it("offers one exact missing declaration in the existing install review, without
     observedAt: Date.now(),
     declarations: [{ ...fixture.report.declarations[0], requirement: version }],
     selection: { ...fixture.report.selection, request: version },
-    candidates: [{ ...fixture.report.candidates[0], requirementMatch: "unknown" }],
+    candidates: [
+      { ...fixture.report.candidates[0], requirementMatch: "unknown" },
+    ] as ProjectCandidate[],
   };
+  const refresh = vi.fn(async (_source?: string, accepted?: (id: string) => void) =>
+    accepted?.("explicit-install-readback"),
+  );
   const state = {
     report,
     snapshotId: report.snapshotRequestId,
@@ -46,7 +52,7 @@ it("offers one exact missing declaration in the existing install review, without
     error: null,
     stale: false,
     probe: vi.fn(),
-    refresh: vi.fn(),
+    refresh,
     cancel: vi.fn(),
   };
   vi.mocked(useProjectEnvironment).mockReturnValue(
@@ -125,7 +131,18 @@ it("offers one exact missing declaration in the existing install review, without
     }
     if (command === "operation_execute") {
       dispatched++;
-      return null;
+      expect(args).toEqual({ planId: "signed-node" });
+      return {
+        schemaVersion: 1,
+        id: "signed-node",
+        action: "install",
+        status: "completed",
+        outcome: "installed",
+        steps: ["preflight", "command", "refresh", "verify"].map((kind) => ({
+          kind,
+          status: "completed",
+        })),
+      };
     }
     if (command === "operation_cancel") return;
     throw new Error("Unexpected fixture command: " + command);
@@ -165,7 +182,74 @@ it("offers one exact missing declaration in the existing install review, without
   fireEvent.click(shortcut);
   await screen.findByRole("dialog");
   act(() => old());
-  view.rerender(page(false));
-  act(() => old());
   expect([signed, dispatched]).toEqual([2, 0]);
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "生成预览" }));
+  fireEvent.click(
+    await within(screen.getByRole("dialog")).findByRole("button", { name: "执行安装" }),
+  );
+  await screen.findByText(/安装回执：已核验本机 Node.js 22.14.0/);
+  expect([signed, dispatched]).toEqual([3, 1]);
+  expect(refresh).not.toHaveBeenCalled();
+  expect(screen.queryByText(/这次读取找到/)).toBeNull();
+  const candidate = {
+    ...fixture.report.candidates[0],
+    version,
+    requirementMatch: "satisfied",
+  } as ProjectCandidate;
+  state.snapshotId = "unrelated";
+  state.report = { ...report, snapshotRequestId: "unrelated", candidates: [candidate] };
+  view.rerender(page(true));
+  expect(screen.queryByText(/这次读取找到/)).toBeNull();
+  const readback = screen.getByRole("button", { name: "核对安装后的项目候选" });
+  const readbackKey = Object.keys(readback).find((name) => name.startsWith("__reactProps$"))!;
+  const recheck = (Reflect.get(readback, readbackKey) as { onClick: () => void }).onClick;
+  await act(async () => {
+    recheck();
+    recheck();
+  });
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(screen.queryByText(/这次读取找到/)).toBeNull();
+  state.snapshotId = "explicit-install-readback";
+  state.report = { ...report, snapshotRequestId: state.snapshotId, candidates: [candidate] };
+  view.rerender(page(true));
+  expect(screen.getByText(/这次读取找到同版本的一个可用 mise 候选/)).toBeTruthy();
+  view.rerender(page(false));
+  act(() => {
+    old();
+    recheck();
+  });
+  expect(refresh).toHaveBeenCalledOnce();
+  expect([signed, dispatched]).toEqual([3, 1]);
+
+  // In a separate visit the user's own inventory read is accepted, but the
+  // project report returns after wall-clock expiry while the monotonic timer hasn't run.
+  state.snapshotId = report.snapshotRequestId;
+  state.report = { ...report, observedAt: Date.now(), candidates: [] };
+  view.rerender(page(true));
+  fireEvent.click(await screen.findByRole("button", { name: "核对 Node.js" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "使用已声明的 Node.js 22.14.0 预览安装" }),
+  );
+  fireEvent.click(
+    await within(await screen.findByRole("dialog")).findByRole("button", { name: "生成预览" }),
+  );
+  fireEvent.click(
+    await within(screen.getByRole("dialog")).findByRole("button", { name: "执行安装" }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "核对安装后的项目候选" }));
+  expect(refresh).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText(/这次读取找到/)).toBeNull();
+  const now = Date.now();
+  const jumped = vi.spyOn(Date, "now").mockReturnValue(now + 120_001);
+  try {
+    state.snapshotId = "explicit-install-readback";
+    state.report = { ...report, snapshotRequestId: state.snapshotId, candidates: [candidate] };
+    view.rerender(page(true));
+    expect(screen.queryByText(/这次读取找到/)).toBeNull();
+  } finally {
+    jumped.mockRestore();
+  }
+  view.rerender(page(true));
+  expect(screen.queryByText(/这次读取找到/)).toBeNull();
+  expect([signed, dispatched]).toEqual([4, 2]);
 });
