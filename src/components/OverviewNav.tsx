@@ -1,4 +1,4 @@
-import { Blocks, Boxes, FolderGit2, LayoutGrid, Palette, Settings2, Terminal } from "lucide-react";
+import { Boxes, FolderGit2, LayoutGrid, Palette, Settings2, Terminal } from "lucide-react";
 import type { Appearance } from "../lib/appearance";
 import { Button } from "./ui/button";
 import { useModules, visible } from "../lib/modules";
@@ -13,7 +13,6 @@ const links = [
   ["dashboard", "概览", LayoutGrid],
   ["runtime", "环境", Terminal],
   ["projects", "项目", FolderGit2],
-  ["ai", "AI 工作区", Blocks],
   ["docker", "容器", Boxes],
 ] as const;
 

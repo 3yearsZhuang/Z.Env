@@ -3,11 +3,14 @@ export const toolPages = ["runtime", "software", "env", "preset", "doctor"] as c
 export type ToolPage = (typeof toolPages)[number];
 export type ToolPane = ToolPage | "node" | "python" | "managed" | "snapshot";
 export type ToolRequest = { pane: ToolPane; id: number; search?: string };
-export type Page =
-  ToolPage | "dashboard" | "projects" | "ai" | "ops" | "caches" | "history" | "settings";
+export type Page = ToolPage | "dashboard" | "projects" | "ops" | "caches" | "history" | "settings";
 export type OpsPane = "services" | "docker" | "containers" | "caches";
+export type ProjectStage = "environment" | "ai" | "develop";
+export type ProjectRequest =
+  { path: string; stage?: "ai" | "environment" } | { path?: undefined; stage: "ai" };
 export type AiPane = "mcp" | "skill" | "prompt";
-export type Tab = Page | ToolPane | OpsPane | AiPane;
+export type SettingsPane = "settings-modules" | "settings-general";
+export type Tab = Page | ToolPane | OpsPane | "ai" | AiPane | SettingsPane;
 export type Navigate = (target: Tab) => void;
 
 export function quickJumpKey() {
@@ -22,10 +25,14 @@ export function pageOf(target: Tab): Page {
       return "runtime";
     case "snapshot":
       return "preset";
+    case "ai":
     case "mcp":
     case "skill":
     case "prompt":
-      return "ai";
+      return "projects";
+    case "settings-modules":
+    case "settings-general":
+      return "settings";
     case "services":
     case "docker":
     case "containers":

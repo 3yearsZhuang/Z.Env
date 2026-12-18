@@ -73,6 +73,8 @@ describe("模块导航", () => {
         projects: true,
         history: true,
         settings: true,
+        "settings-modules": true,
+        "settings-general": true,
         runtime: development,
         software: development,
         env: development,

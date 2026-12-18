@@ -2,24 +2,20 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
 import AiWorkspace from "./AiWorkspace";
 import { demoWorkspace, demoPreview } from "../lib/aiWorkspacePreview";
 import type { Change, Workspace } from "../api/aiWorkspace";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("../api", () => ({
   errorMessage: String,
-  discoverProjects: async () => [{ path: "/work/app", name: "app" }],
 }));
 
 const path = "/work/app";
 let data: Workspace;
 let lastChange: Change;
 const submitted = vi.fn();
-const launch = (preview = false) =>
-  render(<AiWorkspace project={path} preview={preview} selectProject={vi.fn()} />);
+const launch = (preview = false) => render(<AiWorkspace project={path} preview={preview} />);
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const fill = (name: string, value: string) =>
   fireEvent.change(screen.getByLabelText(name), { target: { value } });
@@ -46,27 +42,9 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it("项目选择仅加载用户明确选中的项目，支持目录选择", async () => {
-  const select = vi.fn();
-  render(<AiWorkspace project="" selectProject={select} />);
-  fireEvent.click(await screen.findByRole("button", { name: /app.*work/ }));
-  expect(select).toHaveBeenCalledWith(path);
-  vi.mocked(open).mockResolvedValueOnce("/other");
-  click("选择文件夹");
-  await waitFor(() => expect(select).toHaveBeenCalledWith("/other"));
-  expect(invoke).not.toHaveBeenCalled();
-});
-
-it("项目搜索无匹配时可原地清除，不自动载入目录", async () => {
-  const select = vi.fn();
-  render(<AiWorkspace project="" selectProject={select} />);
-  await screen.findByRole("button", { name: /app.*work/ });
-  fill("搜索 AI 工作区项目", "no-such-project");
-  expect(screen.getByRole("status").textContent).toContain("没有匹配的项目");
-  click("清除搜索");
-  expect(screen.getByRole("button", { name: /app.*work/ })).toBeTruthy();
-  expect(select).not.toHaveBeenCalled();
-  expect(open).not.toHaveBeenCalled();
+it("没有已读项目时 AI 不读取目录，也不提供第二个项目选择器", () => {
+  render(<AiWorkspace project="" />);
+  expect(screen.queryByRole("button")).toBeNull();
   expect(invoke).not.toHaveBeenCalled();
 });
 
@@ -185,18 +163,37 @@ it("撤销也经过预览，刷新失败禁止旧配置继续写入", async () =
   expect(submitted).not.toHaveBeenCalled();
 });
 
-it("只有成功读取才记入最近项目，可返回此目录的项目配置", async () => {
-  const onOpened = vi.fn();
-  const openProject = vi.fn();
-  const props = { onOpened, openProject, selectProject: vi.fn() };
-  const page = render(<AiWorkspace project={path} {...props} />);
+it("项目内 AI 不接受另一个规范目录的读取回执", async () => {
+  vi.mocked(invoke).mockResolvedValueOnce(demoWorkspace("/work/other"));
+  render(<AiWorkspace project={path} />);
+  expect((await screen.findByRole("alert")).textContent).toContain("项目目录已变化");
+  expect(screen.queryByText("文档检索")).toBeNull();
+  expect(screen.queryByRole("button", { name: "新建服务" })).toBeNull();
+  expect(submitted).not.toHaveBeenCalled();
+});
+
+it("项目内 AI 只确认与当前项目一致的预览回执", async () => {
+  render(<AiWorkspace project={path} />);
   await screen.findByText("文档检索");
-  expect(onOpened).toHaveBeenCalledWith(path);
-  click("打开当前项目配置");
-  expect(openProject).toHaveBeenCalledWith(path);
-  vi.mocked(invoke).mockRejectedValueOnce(new Error("目录已移动"));
-  page.rerender(<AiWorkspace project="/missing" {...props} />);
-  await screen.findByText(/目录已移动/);
-  expect(onOpened).toHaveBeenCalledOnce();
+  click("删除 文档检索");
+  vi.mocked(invoke).mockResolvedValueOnce({
+    id: "misdirected-plan",
+    project: "/work/other",
+    files: [],
+  });
+  click("预览变更");
+  expect((await screen.findByRole("alert")).textContent).toContain("项目目录与当前目录不一致");
+  expect(screen.queryByRole("button", { name: "确认删除" })).toBeNull();
+  expect(screen.getByRole("button", { name: "预览变更" })).toBeTruthy();
+  expect(submitted).not.toHaveBeenCalled();
+});
+
+it("选择 Agent 只筛选可见配置，不生成预览或写入文件", async () => {
+  const { rerender } = render(<AiWorkspace project={path} kind="skill" />);
+  await screen.findByText("变更审查");
+  rerender(<AiWorkspace project={path} kind="skill" agent="claude" />);
+  expect(screen.queryByText("变更审查")).toBeNull();
+  expect(screen.getByText("发布说明")).toBeTruthy();
+  expect(vi.mocked(invoke).mock.calls.map(([cmd]) => cmd)).toEqual(["ai_workspace_load"]);
   expect(submitted).not.toHaveBeenCalled();
 });

@@ -32,7 +32,10 @@ import {
   type Page,
   type ToolRequest,
   type AiPane,
+  type ProjectRequest,
+  type ProjectStage,
   type OpsPane,
+  type SettingsPane,
 } from "./lib/nav";
 import { useModules, visible, opsTitle } from "./lib/modules";
 import {
@@ -44,7 +47,6 @@ import "./App.css";
 import "./components/WorkspaceHierarchy.css";
 
 const EnvironmentView = lazy(() => import("./components/EnvironmentView"));
-const AiWorkspace = lazy(() => import("./components/AiWorkspace"));
 const ProjectsView = lazy(() => import("./components/ProjectsView"));
 const SettingsView = lazy(() => import("./components/SettingsView"));
 const ServicesCachesView = lazy(() => import("./components/ServicesCachesView"));
@@ -91,12 +93,13 @@ export default function App(props: { initialHistory?: Sample[] }) {
 function AppShell({ initialHistory }: { initialHistory?: Sample[] }) {
   const { enabled } = useModules();
   const [tab, setTab] = useState<Page>("dashboard");
-  const [aiProject, setAiProject] = useState("");
   const [conflictCount, setConflictCount] = useState(0);
   const [aiPane, setAiPane] = useState<AiPane>("mcp");
   const [opsPane, setOpsPane] = useState<OpsPane>("services");
+  const [settingsPane, setSettingsPane] = useState<SettingsPane>("settings-modules");
   const [toolRequest, setToolRequest] = useState<ToolRequest>();
-  const [projectRequest, setProjectRequest] = useState<{ path: string }>();
+  const [projectRequest, setProjectRequest] = useState<ProjectRequest>();
+  const [projectStage, setProjectStage] = useState<ProjectStage>("environment");
   const recent = useRecentProjects(!!initialHistory);
   const [projectsVisited, setProjectsVisited] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -128,13 +131,15 @@ function AppShell({ initialHistory }: { initialHistory?: Sample[] }) {
         : chosenOps === "docker"
           ? "docker"
           : undefined
-      : tab === "software" ||
-          tab === "projects" ||
-          tab === "env" ||
-          tab === "ai" ||
-          tab === "history"
-        ? tab
-        : undefined;
+      : tab === "projects"
+        ? projectStage === "ai"
+          ? "ai"
+          : projectStage === "environment"
+            ? "projects"
+            : undefined
+        : tab === "software" || tab === "env" || tab === "history"
+          ? tab
+          : undefined;
   const scope = (scopeKey && search?.scopes[scopeKey]) || undefined;
   useEffect(() => {
     if (!enabled.development) {
@@ -173,7 +178,7 @@ function AppShell({ initialHistory }: { initialHistory?: Sample[] }) {
   }, [theme, systemDark]);
   useLayoutEffect(() => {
     if (contentRef.current) contentRef.current.scrollTop = 0;
-  }, [tab, toolRequest, aiPane, opsPane]);
+  }, [tab, toolRequest, aiPane, opsPane, projectStage]);
   useEffect(() => {
     function jump(event: KeyboardEvent) {
       if (
@@ -226,8 +231,13 @@ function AppShell({ initialHistory }: { initialHistory?: Sample[] }) {
     const next = pageOf(target);
     if (isToolPane(target))
       setToolRequest((prev) => ({ pane: target, id: (prev?.id ?? 0) + 1, search }));
-    if (target === "mcp" || target === "skill" || target === "prompt") setAiPane(target);
+    if (target === "ai" || target === "mcp" || target === "skill" || target === "prompt") {
+      if (target !== "ai") setAiPane(target);
+      setProjectRequest({ stage: "ai" });
+    }
     if (target === "services" || target === "docker" || target === "containers") setOpsPane(target);
+    if (next === "settings")
+      setSettingsPane(target === "settings-general" ? target : "settings-modules");
     if (next === "projects") setProjectsVisited(true);
     if (next === tab && contentRef.current) contentRef.current.scrollTop = 0;
     setTab(next);
@@ -238,8 +248,9 @@ function AppShell({ initialHistory }: { initialHistory?: Sample[] }) {
     navigate("projects");
   };
   const openAi = (path: string) => {
-    setAiProject(path);
-    navigate("ai");
+    if (!enabled.ai) return;
+    setProjectRequest({ path, stage: "ai" });
+    navigate("projects");
   };
   const navigationProps = {
     current: tab,
@@ -339,25 +350,14 @@ function AppShell({ initialHistory }: { initialHistory?: Sample[] }) {
                     <ProjectsView
                       onNavigate={navigate}
                       active={tab === "projects"}
-                      openAi={enabled.ai ? openAi : undefined}
+                      aiKind={aiPane}
+                      onAiKindChange={setAiPane}
+                      onStageChange={setProjectStage}
                       openRequest={projectRequest}
                       onOpened={recent.remember}
                     />
                   </PageContent>
                 </div>
-              )}
-              {enabled.ai && tab === "ai" && (
-                <PageContent name="AI 工作区">
-                  <AiWorkspace
-                    project={aiProject}
-                    kind={aiPane}
-                    setKind={setAiPane}
-                    selectProject={setAiProject}
-                    openProject={openProject}
-                    onOpened={recent.remember}
-                    preview={!!initialHistory}
-                  />
-                </PageContent>
               )}
               {visible(tab, enabled) && (tab === "ops" || tab === "caches") && (
                 <PageContent name={pageTitle(tab)}>
@@ -376,7 +376,11 @@ function AppShell({ initialHistory }: { initialHistory?: Sample[] }) {
               )}
               {tab === "settings" && (
                 <PageContent name="设置">
-                  <SettingsView onEaster={() => setEaster(true)} />
+                  <SettingsView
+                    onEaster={() => setEaster(true)}
+                    pane={settingsPane}
+                    onSelectPane={setSettingsPane}
+                  />
                 </PageContent>
               )}
             </div>
