@@ -1,5 +1,5 @@
 import { SearchBinding } from "./WorkspaceSearch";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Boxes,
   Container,
@@ -79,26 +79,67 @@ function useResource<T>(fetcher: () => Promise<T>, active: boolean, refreshOnEnt
   const [error, setError] = useState("");
   const generation = useRef(0);
   const mounted = useRef(false);
+  const accepted = useRef<{ value: T; current: () => boolean; fresh: () => boolean } | undefined>(
+    undefined,
+  );
 
-  const reload = useCallback(async () => {
+  const readingVisit = useRef<symbol | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (active && refreshOnEnter) readingVisit.current = Symbol();
+    return () => {
+      readingVisit.current = undefined;
+    };
+  }, [active, refreshOnEnter]);
+
+  const readWithReceipt = useCallback(async () => {
     if (!mounted.current) return;
     const request = ++generation.current;
+    const visit = readingVisit.current;
+    const wall = Date.now();
+    const mono = performance.now();
     setLoading(true);
     setError("");
     try {
       const next = await fetcher();
-      if (mounted.current && request === generation.current) setData(next);
+      if (mounted.current && request === generation.current) {
+        if (refreshOnEnter && visit && readingVisit.current === visit) {
+          let expired = false;
+          const receipt = {
+            value: next,
+            current: () =>
+              mounted.current &&
+              readingVisit.current === visit &&
+              request === generation.current &&
+              accepted.current === receipt,
+            fresh: () => {
+              if (!expired)
+                expired = ![Date.now() - wall, performance.now() - mono].every(
+                  (age) => age >= 0 && age < 60_000,
+                );
+              return !expired;
+            },
+          };
+          accepted.current = receipt;
+          setData(next);
+          return receipt;
+        }
+        setData(next);
+      }
     } catch (e) {
       if (mounted.current && request === generation.current) setError(errorMessage(e));
     } finally {
       if (mounted.current && request === generation.current) setLoading(false);
     }
-  }, [fetcher]);
+  }, [fetcher, refreshOnEnter]);
+  const reload = useCallback(async () => {
+    await readWithReceipt();
+  }, [readWithReceipt]);
 
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      accepted.current = undefined;
     };
   }, []);
 
@@ -116,7 +157,16 @@ function useResource<T>(fetcher: () => Promise<T>, active: boolean, refreshOnEnt
     setError("");
     if (entered.current) void reload();
   }
-  return { data, loading, error, reload, invalidate };
+  const receipt = accepted.current;
+  return {
+    data,
+    loading,
+    error,
+    reload,
+    invalidate,
+    readWithReceipt,
+    receipt: receipt?.value === data && receipt?.current() ? receipt : undefined,
+  };
 }
 
 function LoadError({
@@ -622,6 +672,8 @@ export default function ServicesCachesView({
               loading={docker.loading}
               error={docker.error}
               reload={docker.reload}
+              comparisonReceipt={docker.receipt}
+              readComparison={docker.readWithReceipt}
               openRuntime={() => selectSection("containers")}
             />
           </Suspense>

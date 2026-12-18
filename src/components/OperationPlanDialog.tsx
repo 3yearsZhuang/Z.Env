@@ -27,6 +27,7 @@ interface Props {
   onClose: () => void;
   onFinished: () => void;
   initialAction?: "install" | "unbind" | "bind";
+  projectNodeInstall?: { version: string; current: () => boolean };
   initialBinding?: BindingOptions;
   fixedProjectBinding?: { version: string; locator: string };
   initialBindingId?: string;
@@ -136,6 +137,7 @@ export default function OperationPlanDialog({
   onClose,
   onFinished,
   initialAction,
+  projectNodeInstall,
   initialBinding,
   fixedProjectBinding,
   initialBindingId,
@@ -158,7 +160,7 @@ export default function OperationPlanDialog({
   const [bindingsLoading, setBindingsLoading] = useState(false);
   const [provider, setProvider] = useState<ProviderId>(initialProviderId ?? "mise");
   const [packageId, setPackageId] = useState(initialPackageId ?? packageName);
-  const [version, setVersion] = useState("");
+  const [version, setVersion] = useState(projectNodeInstall?.version ?? "");
   const [plan, setPlan] = useState<OperationPlan | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -256,7 +258,16 @@ export default function OperationPlanDialog({
   }, []);
 
   async function preview() {
-    if (inFlight.current || previewing.current) return;
+    if (inFlight.current || previewing.current || projectNodeInstall?.current() === false) return;
+    if (
+      projectNodeInstall &&
+      (python ||
+        action !== "install" ||
+        provider !== "mise" ||
+        packageId !== "node" ||
+        version !== projectNodeInstall.version)
+    )
+      return;
     // context 切换走独立的签发入口（`runtimeContextPlan`），本弹窗只服务工具动作。
     if (action === "switchContext") return;
     previewing.current = true;
@@ -294,7 +305,11 @@ export default function OperationPlanDialog({
         request,
       });
       const next = response.plan;
-      if (alive.current && attempt === sequence.current) {
+      if (
+        alive.current &&
+        attempt === sequence.current &&
+        projectNodeInstall?.current() !== false
+      ) {
         const target = next.target?.providerPackage;
         const binding = bindings.find((item) => item.bindingId === bindingId);
         const installPackage =
@@ -321,6 +336,18 @@ export default function OperationPlanDialog({
               next.target.locator !== null)) ||
           next.snapshotRequestId !== snapshotRequestId ||
           next.action !== intent.action ||
+          (projectNodeInstall &&
+            next.capability.canExecute &&
+            (next.configurationDiff?.length ||
+              next.steps.filter((step) => step.kind === "command").length !== 1 ||
+              JSON.stringify(next.steps.find((step) => step.kind === "command")?.argv) !==
+                JSON.stringify([
+                  "--no-config",
+                  "--no-env",
+                  "--no-hooks",
+                  "install",
+                  "core:node@" + projectNodeInstall.version,
+                ]))) ||
           (fixedProjectBinding &&
             (intent.action !== "bind" ||
               !python ||
@@ -359,6 +386,7 @@ export default function OperationPlanDialog({
   async function execute() {
     if (
       inFlight.current ||
+      projectNodeInstall?.current() === false ||
       !plan?.capability.canExecute ||
       plan.snapshotRequestId !== snapshotRequestId ||
       Date.now() >= plan.expiresAt
@@ -404,7 +432,7 @@ export default function OperationPlanDialog({
         setCancelling(false);
         setPlan(null);
       }
-      onFinished();
+      if (projectNodeInstall?.current() !== false) onFinished();
     }
   }
   async function cancel() {
@@ -459,9 +487,11 @@ export default function OperationPlanDialog({
         <header className="dialog-head">
           <DialogTitle>{displayName} 操作计划</DialogTitle>
           <DialogDescription>
-            {python
-              ? "预览后再执行。验证只针对所选实例，项目与终端使用的版本需另行核对。"
-              : "先核对目标、配置差异与来源影响，再执行计划。失败或取消后的补偿单独记录。"}
+            {projectNodeInstall
+              ? "精确版本来自当前项目声明。此计划只安装本机 Node.js，不绑定项目、不启动 IDE 或验证项目运行。"
+              : python
+                ? "预览后再执行。验证只针对所选实例，项目与终端使用的版本需另行核对。"
+                : "先核对目标、配置差异与来源影响，再执行计划。失败或取消后的补偿单独记录。"}
           </DialogDescription>
         </header>
         <div className="operation-plan-scroll">
@@ -505,7 +535,7 @@ export default function OperationPlanDialog({
                   onChange={(e) => setAction(e.target.value as PlanAction)}
                 >
                   <option value="install">安装 {displayName}</option>
-                  {!python && <option value="unbind">解除已有绑定</option>}
+                  {!python && !projectNodeInstall && <option value="unbind">解除已有绑定</option>}
                 </select>
               </label>
             )}
@@ -611,7 +641,7 @@ export default function OperationPlanDialog({
                   <select
                     aria-label="安装来源"
                     value={provider}
-                    disabled={executing}
+                    disabled={executing || !!projectNodeInstall}
                     onChange={(e) => {
                       setProvider(e.target.value as ProviderId);
                       setPackageId(packageName);
@@ -633,6 +663,7 @@ export default function OperationPlanDialog({
                       aria-invalid={invalidVersion}
                       aria-describedby={invalidVersion ? "plan-version-error" : undefined}
                       disabled={executing}
+                      readOnly={!!projectNodeInstall}
                       onChange={(e) => setVersion(e.target.value)}
                     />
                     {invalidVersion && (

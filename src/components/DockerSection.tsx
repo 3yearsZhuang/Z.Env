@@ -1,5 +1,5 @@
 import { SearchBinding } from "./WorkspaceSearch";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Boxes,
@@ -25,6 +25,12 @@ import { StateBlock } from "./ui/state-block";
 import DockerDetails from "./DockerDetails";
 import "./DockerSection.css";
 
+type AcceptedList = Readonly<{
+  value: DockerInventory;
+  current: () => boolean;
+  fresh: () => boolean;
+}>;
+
 interface Props {
   active: boolean;
   data: DockerInventory | null;
@@ -32,6 +38,8 @@ interface Props {
   error: string;
   reload: () => Promise<void>;
   openRuntime: () => void;
+  comparisonReceipt?: AcceptedList;
+  readComparison?: () => Promise<AcceptedList | undefined>;
 }
 const labels = { start: "启动", stop: "停止", restart: "重启" };
 const states: Record<string, string> = {
@@ -107,6 +115,8 @@ export default function DockerSection({
   error,
   reload,
   openRuntime,
+  comparisonReceipt,
+  readComparison,
 }: Props) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
@@ -137,6 +147,112 @@ export default function DockerSection({
     }
     previousEngine.current = data.engineKey;
   }, [data]);
+  const [pinned, setPinned] = useState<AcceptedList>();
+  const [comparing, setComparing] = useState(false);
+  const [comparison, setComparison] = useState<{
+    receipt: AcceptedList;
+    counts: [number, number, number];
+  }>();
+  const pin = useRef<AcceptedList | undefined>(undefined);
+  const attempt = useRef<symbol | undefined>(undefined);
+  const liveView = useRef<symbol | undefined>(undefined);
+  const liveRender = useRef<symbol | undefined>(undefined);
+  const renderEpoch = Symbol();
+  function clearComparison() {
+    pin.current = undefined;
+    attempt.current = undefined;
+    setPinned(undefined);
+    setComparing(false);
+    setComparison(undefined);
+  }
+  useLayoutEffect(() => {
+    if (!active) return;
+    const owner = Symbol();
+    liveView.current = owner;
+    const hide = () => {
+      if (document.hidden) clearComparison();
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      liveView.current = undefined;
+      pin.current = undefined;
+      attempt.current = undefined;
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, [active]);
+  useLayoutEffect(() => {
+    liveRender.current = renderEpoch;
+    return () => {
+      liveRender.current = undefined;
+    };
+  });
+
+  function canStartComparison(receipt: AcceptedList | undefined) {
+    return (
+      !!liveView.current &&
+      liveRender.current === renderEpoch &&
+      !document.hidden &&
+      !loading &&
+      !error &&
+      !inFlight.current &&
+      !attempt.current &&
+      !!receipt &&
+      receipt.value === data &&
+      receipt.value.overrideSource === null &&
+      receipt.current() &&
+      receipt.fresh()
+    );
+  }
+  function pinComparison() {
+    if (!comparisonReceipt || !canStartComparison(comparisonReceipt) || pin.current) return;
+    pin.current = comparisonReceipt;
+    setPinned(comparisonReceipt);
+    setComparison(undefined);
+  }
+  async function compare() {
+    const baseline = pinned;
+    if (!baseline || pin.current !== baseline || !canStartComparison(baseline) || !readComparison)
+      return;
+    const owner = liveView.current;
+    const ticket = Symbol();
+    pin.current = undefined;
+    attempt.current = ticket;
+    setPinned(undefined);
+    setComparing(true);
+    setComparison(undefined);
+    try {
+      const next = await readComparison();
+      if (
+        !next ||
+        liveView.current !== owner ||
+        attempt.current !== ticket ||
+        document.hidden ||
+        !next.current() ||
+        !next.fresh() ||
+        !baseline.fresh() ||
+        next.value.overrideSource !== null ||
+        next.value.engineKey !== baseline.value.engineKey ||
+        next.value.context !== baseline.value.context
+      )
+        return;
+      const before = new Map(baseline.value.containers.map((row) => [row.id, row.state]));
+      const after = new Map(next.value.containers.map((row) => [row.id, row.state]));
+      let newer = 0,
+        absent = 0,
+        changed = 0;
+      for (const [id, state] of after) {
+        if (!before.has(id)) newer++;
+        else if (before.get(id) !== state) changed++;
+      }
+      for (const id of before.keys()) if (!after.has(id)) absent++;
+      setComparison({ receipt: next, counts: [newer, absent, changed] });
+    } finally {
+      if (attempt.current === ticket) {
+        attempt.current = undefined;
+        setComparing(false);
+      }
+    }
+  }
   const rows = data?.containers ?? [];
   const projects = Array.from(new Set(rows.map((r) => r.project).filter(Boolean))).sort();
   const scoped =
@@ -147,7 +263,8 @@ export default function DockerSection({
   const unavailable = !active || loading || !!error || !!busy;
   const readOnly = !data?.canManage;
   async function change(row: Container, action: ContainerAction) {
-    if (!data || unavailable || readOnly || inFlight.current) return;
+    if (!data || unavailable || readOnly || inFlight.current || attempt.current) return;
+    clearComparison();
     const turn = epoch.current;
     inFlight.current = true;
     setBusy({ id: row.id, action });
@@ -218,6 +335,8 @@ export default function DockerSection({
           disabled={loading || !!busy}
           aria-label="刷新 Docker 容器"
           onClick={() => {
+            if (attempt.current) return;
+            clearComparison();
             setNotice(null);
             void reload();
           }}
@@ -225,6 +344,40 @@ export default function DockerSection({
           <RefreshCw size={14} className={loading ? "state-spinning" : ""} aria-hidden="true" />
           {loading ? "读取中" : error ? "重试" : "刷新"}
         </Button>
+        {readComparison &&
+          data?.overrideSource === null &&
+          !error &&
+          (pinned ? (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={loading || !!busy}
+                onClick={() => void compare()}
+              >
+                刷新并比较清单
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  if (pin.current === pinned && liveRender.current === renderEpoch)
+                    clearComparison();
+                }}
+              >
+                清除暂存
+              </Button>
+            </>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={loading || !!busy || comparing}
+              onClick={pinComparison}
+            >
+              {comparing ? "比较中…" : "暂存当前清单"}
+            </Button>
+          ))}
         <SearchBinding
           scope="docker"
           label="搜索容器"
@@ -269,6 +422,12 @@ export default function DockerSection({
           {error}
           {data ? " 上次清单已失效，请刷新。" : ""}
         </div>
+      )}
+      {comparison?.receipt.value === data && comparison?.receipt.current() && (
+        <p className="ops-note" role="status">
+          两次清单：仅本次可见 {comparison.counts[0]}，本次未见 {comparison.counts[1]}，状态不同{" "}
+          {comparison.counts[2]}。 不代表创建、删除或健康。
+        </p>
       )}
       {notice && (
         <div

@@ -15,6 +15,7 @@ import {
 } from "../api/docker";
 import DockerSection from "./DockerSection";
 import ServicesCachesView from "./ServicesCachesView";
+import { allModules, Modules } from "../lib/modules";
 
 vi.mock("../lib/confirm", () => ({ confirmWrite: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -275,4 +276,39 @@ it("容器页每次进入重读，新引擎不继承上个引擎的筛选", asyn
   await screen.findByRole("button", { name: "other" });
   await waitFor(() => expect(screen.getByRole("searchbox")).toHaveProperty("value", ""));
   expect(call).toHaveBeenCalledTimes(2);
+});
+
+it("compares an explicit, still-current Docker list only within one connection", async () => {
+  let lists = 0;
+  call.mockImplementation(async (command) => {
+    expect(command).toBe("docker_containers");
+    if (++lists === 1) return { ...data };
+    if (lists === 2) return { ...data, engineKey: "f".repeat(64) };
+    return {
+      ...data,
+      engineKey: "f".repeat(64),
+      containers: [
+        { ...row, state: "exited" },
+        data.containers[1],
+        data.containers[3],
+        { ...row, id: "9".repeat(64), name: "newly-visible" },
+      ],
+    };
+  });
+  render(
+    <Modules.Provider value={{ enabled: allModules }}>
+      <ServicesCachesView section="docker" selectSection={vi.fn()} />
+    </Modules.Provider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "暂存当前清单" }));
+  expect(lists).toBe(1);
+  fireEvent.click(button("刷新并比较清单"));
+  await waitFor(() => expect((button("暂存当前清单") as HTMLButtonElement).disabled).toBe(false));
+  expect(lists).toBe(2);
+  expect(screen.queryByText(/两次清单/)).toBeNull();
+  fireEvent.click(button("暂存当前清单"));
+  fireEvent.click(button("刷新并比较清单"));
+  await screen.findByText(/仅本次可见 1，本次未见 1，状态不同 1/);
+  expect(lists).toBe(3);
+  expect(confirmWrite).not.toHaveBeenCalled();
 });

@@ -1,10 +1,11 @@
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { RefreshCw, ScanLine } from "lucide-react";
 import type {
   EnvironmentContext,
   ProjectCandidate,
   RequirementMatch,
 } from "../api/projectEnvironment";
+import { useModules } from "../lib/modules";
 import { projectDirectory } from "../lib/recentProjects";
 import PythonProjectReport from "./PythonProjectReport";
 import { useProjectEnvironment, usePythonProjectEnvironment } from "../lib/useProjectEnvironment";
@@ -104,6 +105,9 @@ function PythonChecks(props: CheckProps) {
   );
 }
 
+type DeclaredInstall = { version: string; current: () => boolean };
+type DeclaredDialog = DeclaredInstall & { offer: DeclaredInstall };
+
 function NodeChecks({
   selector,
   path,
@@ -114,8 +118,12 @@ function NodeChecks({
   refreshKey,
   onChanged,
 }: CheckProps) {
+  const { catalog } = useModules();
   const state = useProjectEnvironment(path, active, refreshKey);
   const [planning, setPlanning] = useState<ProjectCandidate | "install" | null>(null);
+  const [declaredPlan, setDeclaredPlan] = useState<DeclaredDialog>();
+  const liveDialog = useRef<DeclaredDialog | undefined>(undefined);
+  const liveOffer = useRef<DeclaredInstall | undefined>(undefined);
   const [candidateLimit, setCandidateLimit] = useState(64);
   const report = state.report;
   const canPlan = Boolean(report && !state.stale && !dirty && !needsReload && !busy && active);
@@ -123,6 +131,69 @@ function NodeChecks({
     report?.candidates.filter(
       (candidate) => candidate.usable && candidate.requirementMatch === "satisfied",
     ) ?? [];
+  const exactOffer = useMemo(() => {
+    if (
+      !canPlan ||
+      !report ||
+      !state.snapshotId ||
+      catalog?.platform !== "macos" ||
+      report.projectDirectory !== projectDirectory(path) ||
+      report.snapshotRequestId !== state.snapshotId ||
+      report.requirementState !== "supported" ||
+      !report.inventoryComplete ||
+      report.candidates.some((candidate) => candidate.requirementMatch !== "mismatch") ||
+      report.selection.kind !== "mise" ||
+      report.selection.scope !== "project" ||
+      report.selection.path !== report.configurationPath
+    )
+      return;
+    const version = report.selection.request;
+    if (
+      !version ||
+      !/^(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})$/u.test(version) ||
+      !report.declarations.some(
+        (row) => row.source === "mise tools.node" && row.path === report.configurationPath,
+      ) ||
+      !report.declarations.every((row) => row.supported && row.requirement === version)
+    )
+      return;
+    const tick = performance.now();
+    let expired = false;
+    const offer: DeclaredInstall = {
+      version,
+      current() {
+        if (liveOffer.current !== offer) return false;
+        const wallAge = Date.now() - report.observedAt;
+        const tickAge = performance.now() - tick;
+        if (!(wallAge >= 0 && wallAge < 120_000 && tickAge >= 0 && tickAge < 120_000))
+          expired = true;
+        return !expired;
+      },
+    };
+    return offer;
+  }, [canPlan, report, state.snapshotId, catalog, path, refreshKey]);
+  useLayoutEffect(() => {
+    liveOffer.current = exactOffer;
+    return () => {
+      liveOffer.current = undefined;
+    };
+  }, [exactOffer]);
+  const exactDialog = declaredPlan?.offer === exactOffer ? declaredPlan : undefined;
+  function openDeclared(offer: DeclaredInstall) {
+    if (!offer.current() || liveDialog.current?.current()) return;
+    const request: DeclaredDialog = {
+      offer,
+      version: offer.version,
+      current: () => liveDialog.current === request && offer.current(),
+    };
+    liveDialog.current = request;
+    setDeclaredPlan(request);
+  }
+  function closeDeclared(request: DeclaredDialog) {
+    if (liveDialog.current !== request) return;
+    liveDialog.current = undefined;
+    setDeclaredPlan(undefined);
+  }
   return (
     <CheckFrame
       title="Node"
@@ -216,6 +287,20 @@ function NodeChecks({
                 预览 Node 安装计划
               </Button>
             </div>
+            {exactOffer && (
+              <div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    openDeclared(exactOffer);
+                  }}
+                >
+                  使用已声明的 Node.js {exactOffer.version} 预览安装
+                </Button>
+                <p>仅带入精确版本；安装仍需另行生成预览并确认，不绑定项目或验证实际运行环境。</p>
+              </div>
+            )}
             {!report.inventoryComplete && <p>部分来源未完整读取，不能据此断言没有安装。</p>}
             {!state.stale && !matches.length && (
               <p>
@@ -294,6 +379,22 @@ function NodeChecks({
         </div>
       ) : (
         !state.loading && !state.error && <p>选择并读取项目后开始核对；尚未确认实际运行版本。</p>
+      )}
+      {exactDialog && state.snapshotId && (
+        <Suspense fallback={<p role="status">正在加载操作计划…</p>}>
+          <OperationPlanDialog
+            key="declared-node"
+            snapshotRequestId={state.snapshotId}
+            installationId={null}
+            initialAction="install"
+            projectNodeInstall={exactDialog}
+            onClose={() => closeDeclared(exactDialog)}
+            onFinished={() => {
+              closeDeclared(exactDialog);
+              void state.refresh();
+            }}
+          />
+        </Suspense>
       )}
       {planning && active && state.snapshotId && (
         <Suspense fallback={<p role="status">正在加载操作计划…</p>}>
