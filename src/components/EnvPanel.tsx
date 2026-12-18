@@ -1,5 +1,5 @@
 import { SearchBinding } from "./WorkspaceSearch";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Plus, RefreshCw } from "lucide-react";
 import { envCenterRemove, envCenterSet, errorMessage, type EnvCenterSnapshot } from "../api";
 import { confirmWrite } from "../lib/confirm";
@@ -34,6 +34,36 @@ export default function EnvPanel({ snap, reload, readError, loading }: Props) {
   const stale = !!editing && !!snap && editingRevision !== snap.revision;
   const blocked = busy || loading || !!readError || !snap || stale;
   const duplicate = snap?.entries.some((entry) => entry.key === newKey.trim());
+  const keyNodes = useRef(new Map<string, HTMLElement>());
+  const locator = useRef<symbol | undefined>(undefined);
+  const frame = Symbol();
+  useLayoutEffect(() => {
+    locator.current = frame;
+    return () => {
+      if (locator.current === frame) locator.current = undefined;
+    };
+  });
+  const uniqueRows = new Map<string, boolean>();
+  for (const entry of snap?.entries ?? []) {
+    uniqueRows.set(entry.key, !uniqueRows.has(entry.key));
+  }
+
+  function locate(key: string, control: HTMLButtonElement) {
+    if (
+      locator.current !== frame ||
+      blocked ||
+      editing ||
+      !uniqueRows.get(key) ||
+      document.hidden ||
+      !control.isConnected ||
+      control.closest("[hidden], [inert], details:not([open])")
+    )
+      return;
+    const target = keyNodes.current.get(key);
+    if (!target?.isConnected || target.closest("[hidden], [inert], details:not([open])")) return;
+    target.focus({ preventScroll: true });
+    if (document.activeElement === target) target.scrollIntoView?.({ block: "nearest" });
+  }
 
   async function handleSet(key: string, value: string) {
     if (blocked) return;
@@ -152,6 +182,18 @@ export default function EnvPanel({ snap, reload, readError, loading }: Props) {
                   <div key={c.key}>
                     <code>{c.key}</code> · mise <code>{c.miseValue}</code> · 系统{" "}
                     <code>{c.systemValue}</code>
+                    {uniqueRows.get(c.key) && (
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        disabled={blocked || !!editing}
+                        aria-label={`定位全局变量 ${c.key}`}
+                        onClick={(event) => locate(c.key, event.currentTarget)}
+                      >
+                        定位全局条目
+                      </Button>
+                    )}
                   </div>
                 ))}
               </details>
@@ -199,7 +241,15 @@ export default function EnvPanel({ snap, reload, readError, loading }: Props) {
               {snap.entries.map((e) => (
                 <div key={e.key}>
                   <dt>
-                    <code>{e.key}</code>
+                    <code
+                      tabIndex={-1}
+                      ref={(node) => {
+                        if (node) keyNodes.current.set(e.key, node);
+                        else keyNodes.current.delete(e.key);
+                      }}
+                    >
+                      {e.key}
+                    </code>
                     {e.kind === "complex" && <span className="pill muted">高级值</span>}
                   </dt>
                   <dd>
