@@ -432,7 +432,8 @@ fn shared_project_contract_preserves_independent_contexts_and_rejects_frontend_c
     .unwrap();
     let report: ProjectEnvironment = serde_json::from_value(fixture["report"].clone()).unwrap();
     assert_eq!(serde_json::to_value(report).unwrap(), fixture["report"]);
-    let _: EnvironmentRequest = serde_json::from_value(fixture["request"].clone()).unwrap();
+    let request: EnvironmentRequest = serde_json::from_value(fixture["request"].clone()).unwrap();
+    assert_eq!(request.path, fixture["report"]["configurationPath"]);
     let mut unsafe_request = fixture["request"].clone();
     unsafe_request["argv"] = serde_json::json!(["install"]);
     assert!(serde_json::from_value::<EnvironmentRequest>(unsafe_request).is_err());
