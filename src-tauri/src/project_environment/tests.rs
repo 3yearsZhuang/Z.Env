@@ -12,6 +12,29 @@ struct Fixture {
     options: NodeScanOptions,
     snapshot: InventorySnapshot,
 }
+#[test]
+fn redirected_editor_project_is_rejected_before_reading_or_probing_either_tool() {
+    let f = Fixture::new();
+    let root = f.project.canonicalize().unwrap();
+    let other = root.with_file_name("moved");
+    let mut node = f.request(true);
+    node.path = root.join("mise.toml").to_string_lossy().into();
+    let python = PythonProjectRequest {
+        request_id: "check-python".into(),
+        snapshot_request_id: f.snapshot.request_id.clone(),
+        path: root.to_string_lossy().into(),
+    };
+    std::fs::rename(&root, &other).unwrap();
+    std::os::unix::fs::symlink(other, &root).unwrap();
+    assert!(
+        matches!(inspect(&node, &f.snapshot, &f.options, &f.global, &Default::default()), Err(e) if e.contains("项目目录已变化"))
+    );
+    assert!(
+        matches!(inspect_python_project(&f.snapshot, &python), Err(e) if e.contains("项目目录已变化"))
+    );
+    assert!(!f._root.path().join("started").exists());
+}
+
 fn script(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();

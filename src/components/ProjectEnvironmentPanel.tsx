@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, type ReactNode } from "react";
-import { Box, RefreshCw, ScanLine, Terminal } from "lucide-react";
+import { RefreshCw, ScanLine } from "lucide-react";
 import type {
   EnvironmentContext,
   ProjectCandidate,
@@ -10,7 +10,7 @@ import PythonProjectReport from "./PythonProjectReport";
 import { useProjectEnvironment, usePythonProjectEnvironment } from "../lib/useProjectEnvironment";
 import "./ProjectEnvironmentPanel.css";
 import { Button } from "./ui/button";
-import { WorkspaceChoice, WorkspaceChoices } from "./ui/workspace-choices";
+import { ProjectToolSelector, type Tool } from "./ProjectToolSelector";
 const OperationPlanDialog = lazy(() => import("./OperationPlanDialog"));
 const MATCH: Record<RequirementMatch, string> = {
   satisfied: "满足声明",
@@ -59,7 +59,6 @@ interface Props {
   refreshKey: number;
   onChanged: () => void;
 }
-type Tool = "node" | "python";
 type CheckProps = Props;
 
 export default function ProjectEnvironmentPanel({
@@ -73,22 +72,7 @@ export default function ProjectEnvironmentPanel({
   const Checks = selected === "python" ? PythonChecks : NodeChecks;
   return (
     <div className="project-environment-sections">
-      <WorkspaceChoices label="核对项目环境">
-        <WorkspaceChoice
-          label="Node.js"
-          icon={<Terminal />}
-          selected={selected === "node"}
-          aria-controls="project-runtime-check"
-          onClick={() => select("node")}
-        />
-        <WorkspaceChoice
-          label="Python"
-          icon={<Box />}
-          selected={selected === "python"}
-          aria-controls="project-runtime-check"
-          onClick={() => select("python")}
-        />
-      </WorkspaceChoices>
+      <ProjectToolSelector selected={selected} select={select} />
       <div id="project-runtime-check">
         <Checks {...props} />
       </div>

@@ -128,6 +128,8 @@ export default function ProjectsView({
   const hasEdits = dirty && (original !== null || content.length > 0);
   const directory = target ? projectDirectory(target) : "";
   const [launchOpen, setLaunchOpen] = useState(false);
+  const prepareProject = useRef(Symbol());
+  const displayedPrepareProject = prepareProject.current;
   const canLaunch = !!directory && enabled.development;
   const visibleStage = directory
     ? stage === "ai" && !enabled.ai
@@ -251,6 +253,7 @@ export default function ProjectsView({
 
   async function readProjectAt({ path: projectPath, source, stage: next }: ProjectLoad) {
     // 先解除旧保存目标：读取新目录失败时，保留草稿但不能误写回旧项目。
+    prepareProject.current = Symbol();
     setLaunchOpen(false);
     setPath(projectPath);
     setLoadingPath(projectPath);
@@ -411,6 +414,7 @@ export default function ProjectsView({
   }
   function closeProject() {
     if (operationRef.current) return;
+    prepareProject.current = Symbol();
     editor.close();
     setStage("environment");
     setAgent(undefined);
@@ -463,6 +467,11 @@ export default function ProjectsView({
   const canSave = !busy && !!target && !environmentChanged;
   const filename = target?.split(/[\\/]/).pop() || "mise.toml";
 
+  function openPreparedProject() {
+    if (prepareProject.current !== displayedPrepareProject || operationRef.current) return;
+    setStage("develop");
+    setLaunchOpen(true);
+  }
   const environmentContent = (
     <>
       {!directory && stage === "ai" && enabled.ai && (
@@ -508,14 +517,7 @@ export default function ProjectsView({
           busy={busy}
           onCheck={openChecks}
           onPreferredTool={setDeclaredTool}
-          onLaunch={
-            canLaunch && active && !busy
-              ? () => {
-                  setStage("develop");
-                  setLaunchOpen(true);
-                }
-              : undefined
-          }
+          onLaunch={canLaunch && active && !busy && !pending ? openPreparedProject : undefined}
           navigate={onNavigate}
           openAi={enabled.ai ? () => setStage("ai") : undefined}
         />
@@ -881,6 +883,7 @@ export default function ProjectsView({
                 busy={busy}
                 refreshKey={environmentRefresh}
                 onChanged={() => {
+                  if (prepareProject.current !== displayedPrepareProject) return;
                   setEnvironmentChanged(true);
                   setNotice("项目环境操作已结束，重新读取配置后才能保存。");
                 }}

@@ -244,6 +244,20 @@ describe("项目发现与编辑流程", () => {
     expect(screen.getByText("草稿 · 待读取项目")).toBeTruthy();
     expect(writeProjectConfig).not.toHaveBeenCalled();
   });
+  it("关闭并重开后，旧项目的后台绑定完成不能让新编辑器失效", async () => {
+    render(<ProjectsView />);
+    fireEvent.click(await screen.findByRole("button", { name: "载入 project-1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "核对环境" }));
+    const finish = await screen.findByRole("button", { name: "完成项目环境操作" });
+    const key = Object.keys(finish).find((k) => k.startsWith("__reactProps$"))!;
+    const onFinished = (Reflect.get(finish, key) as { onClick: () => void }).onClick;
+    fireEvent.click(screen.getByRole("button", { name: "关闭项目" }));
+    fireEvent.click(await screen.findByRole("button", { name: "载入 project-2" }));
+    await screen.findByRole("textbox", { name: "配置内容" });
+    act(() => onFinished());
+    expect(screen.queryByText(/项目环境操作已结束/)).toBeNull();
+    expect(screen.getByRole("button", { name: "保存配置" })).toHaveProperty("disabled", false);
+  });
   it("环境操作后保留草稿并阻止覆盖外部配置，重新读取后恢复保存", async () => {
     const user = userEvent.setup();
     render(<ProjectsView />);

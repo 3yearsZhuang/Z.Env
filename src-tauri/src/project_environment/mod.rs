@@ -484,6 +484,18 @@ fn load(directory: &Path, global: &Path, reader: &mut Reader) -> (Loaded, Select
     }
     (loaded, selection)
 }
+fn selected_root(path: &str) -> Result<std::path::PathBuf, &'static str> {
+    let expected = Path::new(path);
+    if !expected.is_absolute() {
+        return Err("请选择项目目录");
+    }
+    let root = expected.canonicalize().map_err(|_| "项目目录不可读取")?;
+    if !root.is_dir() || !crate::project::matches_directory(expected, &root) {
+        return Err("项目目录已变化，请重新读取项目配置。");
+    }
+    Ok(root)
+}
+
 pub fn inspect(
     request: &EnvironmentRequest,
     snapshot: &InventorySnapshot,
@@ -501,7 +513,19 @@ pub fn inspect(
     if cancellation.is_cancelled() {
         return Err("项目核对已取消".into());
     }
-    let target = crate::project::target(&request.path).map_err(|_| "无法定位项目配置目标")?;
+    // 编辑器传入的是已确认的具体配置文件。配方也可独立传入尚未打开的目录。
+    let target = match path.file_name().and_then(|p| p.to_str()) {
+        Some(name @ ("mise.toml" | ".mise.toml")) => {
+            let parent = path
+                .parent()
+                .and_then(|dir| dir.to_str())
+                .ok_or("项目目录无效")?;
+            let file = selected_root(parent)?.join(name);
+            crate::project::check_project_file(&file).map_err(|e| e.to_string())?;
+            file
+        }
+        _ => crate::project::target(&request.path).map_err(|_| "无法定位项目配置目标")?,
+    };
     let directory = target.parent().ok_or("项目目录无效")?.to_path_buf();
     let directory_before = files::directory_stamp(&directory).map_err(|_| "无法核对项目目录")?;
     let mut reader = Reader::default();

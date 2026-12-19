@@ -126,15 +126,7 @@ const CONTAINERS: &[&str] = &[
 ];
 
 pub fn project_readiness(path: &str) -> Result<ProjectReadiness, &'static str> {
-    if !Path::new(path).is_absolute() {
-        return Err("请选择项目目录");
-    }
-    let root = Path::new(path)
-        .canonicalize()
-        .map_err(|_| "项目目录不可读取")?;
-    if !crate::project::matches_directory(Path::new(path), &root) {
-        return Err("项目目录已变化，请重新读取项目配置。");
-    }
+    let root = super::selected_root(path)?;
     let before = directory_stamp(&root).map_err(|_| "无法核对项目目录")?;
     let mut reader = Reader::local();
     let (node, _) = load_project(&root, &mut reader);

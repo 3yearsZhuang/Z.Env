@@ -88,7 +88,7 @@ fn check_directory(target: &Path, expected: &Path) -> Result<(), AppError> {
     Ok(())
 }
 
-fn check_project_file(file: &Path) -> Result<(), AppError> {
+pub(crate) fn check_project_file(file: &Path) -> Result<(), AppError> {
     match file.symlink_metadata() {
         Ok(meta) if meta.is_file() => Ok(()),
         Ok(_) => Err(AppError::Other(
