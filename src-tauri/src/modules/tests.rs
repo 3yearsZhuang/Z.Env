@@ -61,6 +61,7 @@ fn fresh_install_existing_install_and_explicit_selection_are_distinct() {
         "runtime_context_execute",
         "docker_container_execute",
         "snapshot_export",
+        "snapshot_selected_versions",
     ] {
         assert!(reopened.enter(command).is_err(), "{command}");
     }
@@ -253,6 +254,7 @@ fn concurrent_windows_cannot_overwrite_a_new_selection() {
 fn all_desktop_commands_are_explicitly_core_or_guarded() {
     let lib = include_str!("../lib.rs");
     let ai = include_str!("../ai_workspace/mod.rs");
+    let selected = include_str!("../snapshot/selected.rs");
     let handlers = lib
         .split_once("tauri::generate_handler![")
         .unwrap()
@@ -278,18 +280,22 @@ fn all_desktop_commands_are_explicitly_core_or_guarded() {
         "history_list",
     ];
     for line in handlers.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        // 平台限定属性位于命令上一行，即使当前平台不编译命令也要检查其签名。
+        let line = line.lines().next_back().unwrap().trim();
         let name = line.rsplit("::").next().unwrap();
         if core.contains(&name) {
             continue;
         }
         let source = if line.starts_with("ai_workspace::") {
             ai
+        } else if line.starts_with("snapshot::selected::") {
+            selected
         } else {
             lib
         };
         let signature = source
             .split_once(&format!("fn {name}("))
-            .unwrap()
+            .unwrap_or_else(|| panic!("找不到命令 {name} 的实现，请补充模块检查"))
             .1
             .split_once(") ")
             .unwrap()

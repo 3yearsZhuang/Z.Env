@@ -6,6 +6,7 @@ import type {
 } from "../api/pythonProject";
 import { projectDirectory } from "../lib/recentProjects";
 import { useModules } from "../lib/modules";
+import { evidenceWindow, useExpiredEvidence, type EvidenceWindow } from "../lib/projectEvidence";
 import { pythonSourceName } from "../lib/pythonSources";
 import { Button } from "./ui/button";
 
@@ -52,12 +53,13 @@ interface Props {
   stale: boolean;
   canPlan: boolean;
   refreshing: boolean;
+  snapshotObservedAt: number;
   evidenceCurrent: () => boolean;
   onFinished: (bound: boolean) => void;
 }
 
-type PythonOffer = { version: string; current: () => boolean };
-type PythonIntent = PythonOffer & { offer: PythonOffer };
+type PythonOffer = { version: string; current: () => boolean; evidence: EvidenceWindow };
+type PythonIntent = { version: string; current: () => boolean; offer: PythonOffer };
 type LegacyPlan = { target: PythonCandidate | "install" };
 type DialogOwner = PythonIntent | LegacyPlan;
 
@@ -67,6 +69,7 @@ export default function PythonProjectReport({
   stale,
   canPlan,
   refreshing,
+  snapshotObservedAt,
   evidenceCurrent,
   onFinished,
 }: Props) {
@@ -89,9 +92,16 @@ export default function PythonProjectReport({
     },
     [],
   );
-  const [receipt, setReceipt] = useState<{ offer: PythonOffer; verified: boolean }>();
+  const [receipt, setReceipt] = useState<{
+    offer: PythonOffer;
+    snapshotId: string;
+    verified: boolean;
+    evidence: EvidenceWindow;
+  }>();
+  const receiptExpired = useExpiredEvidence(receipt?.evidence);
   const activeReceipt = useRef<typeof receipt>(undefined);
   const [intent, setIntent] = useState<PythonIntent>();
+  const [background, setBackground] = useState(false);
   const offer = useMemo(() => {
     const version = selection.requirement;
     if (
@@ -105,7 +115,7 @@ export default function PythonProjectReport({
       selection.kind !== "mise" ||
       selection.path !== path ||
       !version ||
-      !/^3\.(?:[89]|[1-9][0-9]{1,2})\.(?:0|[1-9][0-9]{0,2})$/u.test(version) ||
+      !/^3\.(?:[89]|[1-9][0-9])\.(?:0|[1-9][0-9]{0,3})$/u.test(version) ||
       !report.declarations.some(
         (row) =>
           row.path === path &&
@@ -118,37 +128,44 @@ export default function PythonProjectReport({
       report.candidates.some((row) => row.requirementMatch !== "mismatch")
     )
       return;
-    const start = performance.now();
-    let expired = false;
+    const evidence = evidenceWindow(report.observedAt, snapshotObservedAt);
     const currentOffer: PythonOffer = {
       version,
-      current() {
-        if (activeOffer.current !== currentOffer || !evidenceCurrent()) return false;
-        if (!expired)
-          expired = ![Date.now() - report.observedAt, performance.now() - start].every(
-            (age) => age >= 0 && age < 120_000,
-          );
-        return !expired;
-      },
+      evidence,
+      current: () => activeOffer.current === currentOffer && evidenceCurrent() && evidence.fresh(),
     };
     return currentOffer;
-  }, [canPlan, stale, catalog, path, state, env, selection, report, evidenceCurrent]);
+  }, [
+    canPlan,
+    stale,
+    catalog,
+    path,
+    state,
+    env,
+    selection,
+    report,
+    evidenceCurrent,
+    snapshotObservedAt,
+  ]);
+  const offerExpired = useExpiredEvidence(offer?.evidence);
+  const retired = !!receipt && receipt.snapshotId === report.snapshotRequestId;
   useLayoutEffect(() => {
     activeOffer.current = offer;
-    activeReceipt.current = undefined;
+    activeReceipt.current = retired ? receipt : undefined;
     return () => {
       activeOffer.current = undefined;
     };
-  }, [offer]);
+  }, [offer, retired, receipt]);
   const exact = intent?.offer === offer ? intent : undefined;
   useLayoutEffect(() => {
     if (intent && !exact && dialogOwner.current === intent) {
       dialogOwner.current = undefined;
       setIntent(undefined);
+      setBackground(false);
     }
   }, [intent, exact]);
   function openExact(expected: PythonOffer) {
-    if (dialogOwner.current || !expected.current()) return;
+    if (dialogOwner.current || activeReceipt.current || !expected.current()) return;
     const next: PythonIntent = {
       offer: expected,
       version: expected.version,
@@ -163,10 +180,12 @@ export default function PythonProjectReport({
     if (dialogOwner.current !== expected) return;
     dialogOwner.current = undefined;
     setIntent(undefined);
+    setBackground(false);
   }
   function openLegacy(target: LegacyPlan["target"]) {
     if (
       dialogOwner.current ||
+      activeReceipt.current ||
       activeLegacyEntry.current !== legacyEntry ||
       stale ||
       !canPlan ||
@@ -200,7 +219,11 @@ export default function PythonProjectReport({
   const known = state === "supported" || state === "unspecified";
   return (
     <div className="project-env-report">
-      {stale ? (
+      {background ? (
+        <p role="status">Python 安装已在后台执行，请等待本次回执。</p>
+      ) : retired ? (
+        <p role="status">安装前的清单已失效，请刷新来源与声明。</p>
+      ) : stale ? (
         <p role="status">上次结果已失效，请等待新的 Python 核对结果。</p>
       ) : (
         <>
@@ -250,7 +273,8 @@ export default function PythonProjectReport({
                 预览 Python 安装计划
               </Button>
             </div>
-            {offer && (
+            {offerExpired && <p role="status">核对已过期，请刷新来源与声明。</p>}
+            {offer && !offerExpired && (
               <Button variant="outline" size="sm" onClick={() => openExact(offer)}>
                 使用已声明的 Python {offer.version} 预览安装
               </Button>
@@ -322,7 +346,7 @@ export default function PythonProjectReport({
           )}
         </>
       )}
-      {receipt?.offer === offer && receipt?.offer.current() && (
+      {retired && !receiptExpired && !stale && (
         <section aria-label="精确 Python 安装回执">
           <p role="status">
             {receipt.verified
@@ -339,11 +363,11 @@ export default function PythonProjectReport({
                 refreshing ||
                 dialogOwner.current ||
                 activeReceipt.current !== receipt ||
-                !receipt.offer.current()
+                !receipt.evidence.fresh() ||
+                !evidenceCurrent()
               )
                 return;
               activeReceipt.current = undefined;
-              setReceipt(undefined);
               onFinished(false);
             }}
           >
@@ -351,7 +375,7 @@ export default function PythonProjectReport({
           </Button>
         </section>
       )}
-      {exact && (
+      {exact && !background && (
         <Suspense fallback={<p role="status">正在加载 Python 操作计划…</p>}>
           <OperationPlanDialog
             toolId="python"
@@ -359,13 +383,19 @@ export default function PythonProjectReport({
             installationId={null}
             initialAction="install"
             projectPythonInstall={exact}
+            projectReviewExpired={offerExpired}
+            onBackground={() => {
+              if (dialogOwner.current === exact) setBackground(true);
+            }}
             onClose={() => closeExact(exact)}
             onFinished={(completion) => {
-              if (!exact.current()) return;
+              if (dialogOwner.current !== exact || activeOffer.current !== exact.offer) return;
               closeExact(exact);
               const next = {
                 offer: exact.offer,
+                snapshotId: report.snapshotRequestId,
                 verified: completion === "verifiedExactPythonInstall",
+                evidence: evidenceWindow(),
               };
               activeReceipt.current = next;
               setReceipt(next);
@@ -390,11 +420,9 @@ export default function PythonProjectReport({
                 ? { version: plan.version, locator: plan.locator }
                 : undefined
             }
-            pythonProjectReviewCurrent={() => dialogOwner.current === legacy && evidenceCurrent()}
+            projectReviewCurrent={() => dialogOwner.current === legacy && evidenceCurrent()}
             onClose={() => closeLegacy(legacy)}
-            onFinished={() => {
-              if (dialogOwner.current === legacy) onFinished(plan !== "install");
-            }}
+            onFinished={() => onFinished(plan !== "install")}
           />
         </Suspense>
       )}

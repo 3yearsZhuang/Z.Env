@@ -25,12 +25,14 @@ interface Props {
   reviewSnapshot?: InventorySnapshot;
   installationId: string | null;
   onClose: () => void;
+  onBackground?: () => void;
   onFinished: (
     completion?: "verifiedExactNodeInstall" | "verifiedExactPythonInstall" | "unknown",
   ) => void;
   initialAction?: "install" | "unbind" | "bind";
   projectNodeInstall?: { version: string; current: () => boolean };
-  pythonProjectReviewCurrent?: () => boolean;
+  projectReviewCurrent?: () => boolean;
+  projectReviewExpired?: boolean;
   projectPythonInstall?: { version: string; current: () => boolean };
   initialBinding?: BindingOptions;
   fixedProjectBinding?: { version: string; locator: string };
@@ -139,11 +141,13 @@ export default function OperationPlanDialog({
   reviewSnapshot,
   installationId,
   onClose,
+  onBackground,
   onFinished,
   initialAction,
   projectNodeInstall,
   projectPythonInstall,
-  pythonProjectReviewCurrent,
+  projectReviewCurrent,
+  projectReviewExpired,
   initialBinding,
   fixedProjectBinding,
   initialBindingId,
@@ -155,7 +159,9 @@ export default function OperationPlanDialog({
   const python = toolId === "python";
   const exactInstall = python ? projectPythonInstall : projectNodeInstall;
   const reviewCurrent = () =>
-    exactInstall?.current() !== false && pythonProjectReviewCurrent?.() !== false;
+    !projectReviewExpired &&
+    exactInstall?.current() !== false &&
+    projectReviewCurrent?.() !== false;
   const displayName = python ? "Python" : "Node.js";
   const packageName = python ? "python" : "node";
   const [action, setAction] = useState<PlanAction>(
@@ -267,7 +273,7 @@ export default function OperationPlanDialog({
   }, []);
 
   async function preview() {
-    if (inFlight.current || previewing.current || !reviewCurrent()) return;
+    if (!alive.current || inFlight.current || previewing.current || !reviewCurrent()) return;
     if (
       exactInstall &&
       (action !== "install" ||
@@ -290,7 +296,7 @@ export default function OperationPlanDialog({
                 binding: {
                   strategy,
                   scope,
-                  projectPath: scope === "project" ? projectPath.trim() : null,
+                  projectPath: scope === "project" ? projectPath : null,
                 },
               }
             : { action, installationId }
@@ -389,6 +395,7 @@ export default function OperationPlanDialog({
   }
   async function execute() {
     if (
+      !alive.current ||
       inFlight.current ||
       !reviewCurrent() ||
       !plan?.capability.canExecute ||
@@ -450,11 +457,10 @@ export default function OperationPlanDialog({
         setCancelling(false);
         setPlan(null);
       }
-      if (reviewCurrent()) {
-        if (!exactInstall) onFinished();
-        else if (!verifiedExactInstall) onFinished("unknown");
-        else onFinished(python ? "verifiedExactPythonInstall" : "verifiedExactNodeInstall");
-      }
+      // 提交后仍须通知原项目。弹窗的关闭和预览过期只阻止新请求。
+      if (!exactInstall) onFinished();
+      else if (!verifiedExactInstall) onFinished("unknown");
+      else onFinished(python ? "verifiedExactPythonInstall" : "verifiedExactNodeInstall");
     }
   }
   async function cancel() {
@@ -472,11 +478,16 @@ export default function OperationPlanDialog({
       }
     }
   }
+  function dismiss() {
+    if (inFlight.current && onBackground) onBackground();
+    else onClose();
+  }
   const validVersion = (python ? /^3\.(?:[89]|[1-9]\d)\.(?:0|[1-9]\d*)$/ : /^\d+\.\d+\.\d+$/).test(
     version.trim(),
   );
   const invalidVersion = Boolean(version.trim()) && !validVersion;
   const canPreview =
+    !projectReviewExpired &&
     !loading &&
     !executing &&
     (action !== "install" || (provider === "brew" ? Boolean(packageId.trim()) : validVersion)) &&
@@ -486,7 +497,7 @@ export default function OperationPlanDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) dismiss();
       }}
     >
       <DialogContent
@@ -731,6 +742,9 @@ export default function OperationPlanDialog({
           {fixedProjectBinding && !plan && !error && !message && (
             <p role="status">正在核对绑定目标…</p>
           )}
+          {projectReviewExpired && !executing && (
+            <p role="status">本次核对已过期，请关闭后刷新来源与声明。</p>
+          )}
           {(!fixedProjectBinding || expired || (error && !plan)) && (
             <div className="operation-plan-preview">
               <Button
@@ -874,6 +888,7 @@ export default function OperationPlanDialog({
               </Details>
               {plan.capability.canExecute &&
                 !expired &&
+                !projectReviewExpired &&
                 (executing || plan.snapshotRequestId === snapshotRequestId) && (
                   <Button
                     variant={plan.action === "uninstall" ? "danger" : "default"}
@@ -896,7 +911,7 @@ export default function OperationPlanDialog({
               {cancelling ? "等待取消完成…" : "请求取消"}
             </Button>
           )}
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={dismiss}>
             关闭
           </Button>
         </footer>

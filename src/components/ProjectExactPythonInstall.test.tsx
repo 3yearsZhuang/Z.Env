@@ -15,7 +15,10 @@ vi.mock("../lib/useProjectEnvironment", () => ({
 }));
 vi.mock("./TomlEditor", () => ({ default: () => null }));
 vi.mock("./PresetLibrary", () => ({ default: () => null }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 it("offers one exact missing declaration in the existing install review, without signing on open or allowing a retired submit", async () => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -42,6 +45,7 @@ it("offers one exact missing declaration in the existing install review, without
   const state = {
     report,
     snapshotId: report.snapshotRequestId,
+    snapshotObservedAt: Date.now(),
     loading: false,
     cancelling: false,
     error: null,
@@ -55,6 +59,10 @@ it("offers one exact missing declaration in the existing install review, without
   );
   let signed = 0;
   let dispatched = 0;
+  let resume!: () => void;
+  const monotonic = performance.now.bind(performance);
+  let elapsed = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => monotonic() + elapsed);
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     if (command === "discover_projects") return [];
     if (command === "read_project_config")
@@ -72,7 +80,7 @@ it("offers one exact missing declaration in the existing install review, without
           schemaVersion: 2,
           subject: { kind: "tool", toolId: "python" },
           request: {
-            snapshotRequestId: report.snapshotRequestId,
+            snapshotRequestId: state.snapshotId,
             intent: { action: "install", providerId: "mise", packageId: "python", version },
           },
         },
@@ -87,7 +95,7 @@ it("offers one exact missing declaration in the existing install review, without
           createdAt: Date.now(),
           expiresAt: Date.now() + 120_000,
           snapshotGeneration: "1",
-          snapshotRequestId: report.snapshotRequestId,
+          snapshotRequestId: state.snapshotId,
           action: "install",
           target: {
             providerPackage: {
@@ -128,6 +136,10 @@ it("offers one exact missing declaration in the existing install review, without
     if (command === "operation_execute") {
       dispatched++;
       if (dispatched === 1) throw new Error("fixture transport");
+      await new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      elapsed += 120_001;
       return {
         schemaVersion: 1,
         toolId: "python",
@@ -153,6 +165,14 @@ it("offers one exact missing declaration in the existing install review, without
   const view = render(page(true));
   fireEvent.click(await screen.findByRole("button", { name: "核对 Python" }));
   await screen.findByRole("button", { name: "预览 Python 安装计划" });
+  expect(screen.queryByRole("button", { name: /使用已声明的 Python/ })).toBeNull();
+  state.report = {
+    ...report,
+    candidates: [],
+    selection: { ...report.selection, requirement: "3.100.0" },
+    declarations: [{ ...report.declarations[0], requirement: "3.100.0" }],
+  };
+  view.rerender(page(true));
   expect(screen.queryByRole("button", { name: /使用已声明的 Python/ })).toBeNull();
   state.report = { ...report, candidates: [] };
   view.rerender(page(true));
@@ -205,21 +225,44 @@ it("offers one exact missing declaration in the existing install review, without
   await screen.findByText(/安装结果未知/);
   expect(state.refresh).not.toHaveBeenCalled();
   const oldReadback = clickHandler(screen.getByRole("button", { name: "重新核对项目解释器" }));
-  fireEvent.click(shortcut);
+  act(() => openExact());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: /使用已声明的 Python/ })).toBeNull();
+  act(() => oldReadback());
+  expect(state.refresh).toHaveBeenCalledTimes(1);
+  state.snapshotId = "after-unknown";
+  state.report = {
+    ...report,
+    snapshotRequestId: state.snapshotId,
+    candidates: [],
+    observedAt: Date.now(),
+  };
+  view.rerender(page(true));
+  fireEvent.click(await screen.findByRole("button", { name: /使用已声明的 Python/ }));
   await screen.findByRole("dialog");
   act(() => oldReadback());
   fireEvent.click(screen.getByRole("button", { name: "生成预览" }));
   fireEvent.click(await screen.findByRole("button", { name: "执行安装" }));
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText(/Python 安装已在后台执行/)).toBeTruthy();
+  await act(async () => resume());
   await screen.findByText(/安装来源已核验 Python 3.12.12/);
+  expect(screen.queryByText(/已核对的实例中没有匹配项/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /使用已声明的 Python/ })).toBeNull();
   expect(screen.getByText(/项目核对不能确认终端或 IDE/)).toBeTruthy();
-  expect(state.refresh).not.toHaveBeenCalled();
+  expect(state.refresh).toHaveBeenCalledTimes(1);
   const readback = clickHandler(screen.getByRole("button", { name: "重新核对项目解释器" }));
   act(() => {
     readback();
     readback();
   });
-  expect(state.refresh).toHaveBeenCalledTimes(1);
-  state.report = { ...report, candidates: [] };
+  expect(state.refresh).toHaveBeenCalledTimes(2);
+  state.report = { ...state.report, observedAt: Date.now() };
+  view.rerender(page(true));
+  expect(screen.queryByRole("button", { name: /使用已声明的 Python/ })).toBeNull();
+  state.snapshotId = "after-verified";
+  state.report = { ...report, snapshotRequestId: state.snapshotId, candidates: [] };
   view.rerender(page(true));
   const freshShortcut = clickHandler(
     await screen.findByRole("button", {
@@ -233,9 +276,9 @@ it("offers one exact missing declaration in the existing install review, without
   });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByRole("button", { name: /使用已声明的 Python/ })).toBeNull();
-  expect(state.refresh).toHaveBeenCalledTimes(2);
+  expect(state.refresh).toHaveBeenCalledTimes(3);
   view.rerender(page(false));
   act(() => readback());
-  expect(state.refresh).toHaveBeenCalledTimes(2);
+  expect(state.refresh).toHaveBeenCalledTimes(3);
   expect([signed, dispatched]).toEqual([4, 2]);
 });

@@ -108,7 +108,7 @@ fn capture(path: &Path) -> io::Result<(Vec<Identity>, File, Stamp)> {
     let file = open_at(&current, &name, false)?;
     local(&file)?;
     let before = stamp(&file)?;
-    if before.0 != (named.st_dev as u64, named.st_ino as u64) {
+    if before.0 != (named.st_dev as u64, named.st_ino) {
         return Err(invalid());
     }
     Ok((chain, file, before))
@@ -237,6 +237,7 @@ static PICKER: Mutex<Option<Gate>> = Mutex::new(None);
 
 #[tauri::command]
 pub(crate) async fn snapshot_selected_versions(
+    _access: crate::modules::Access,
     window: tauri::Window,
     intent: Intent,
 ) -> Result<Option<ResultView>, ()> {
@@ -299,14 +300,13 @@ pub(crate) async fn snapshot_selected_versions(
         }
     })
     .await;
+    // 查询窗口可能需要主线程，在获取选择器互斥锁之前完成。
+    let visible = visibility.is_visible().ok() == Some(true);
     let mut gate = PICKER.lock().map_err(|_| ())?;
     if let Some(gate) = gate.as_mut() {
         gate.active = None;
     }
-    if claim.load(Ordering::Acquire)
-        || started.elapsed() >= TTL
-        || visibility.is_visible().ok() != Some(true)
-    {
+    if claim.load(Ordering::Acquire) || started.elapsed() >= TTL || !visible {
         return Ok(None);
     }
     Ok(answer.unwrap_or(Some(ResultView::Unknown)))
@@ -319,6 +319,16 @@ fn selected_preview_uses_only_held_bounded_v2_input() {
     let path = temp.path().canonicalize().unwrap().join("backup.toml");
     let body = "format_version = 2\nplatform = 'macos'\nbrew = []\n[tools]\nnode = ['22.1.0']\n[global_env]\nPRIVATE = 'CANARY'\n";
     std::fs::write(&path, body).unwrap();
+    assert!(sample(&path, || false).is_err());
+    assert!(project(&body.replace("format_version = 2", "format_version = 1")).is_err());
+    assert!(project(&body.replace("macos", "unknown")).is_err());
+    assert_eq!(
+        project(&body.replace("node =", "nodejs =")).unwrap(),
+        ResultView::Preview {
+            node: Pin::Unknown,
+            python: Pin::Absent
+        }
+    );
     assert_eq!(
         sample(&path, || true).unwrap(),
         ResultView::Preview {

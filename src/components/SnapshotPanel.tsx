@@ -170,9 +170,11 @@ export default function SnapshotPanel({
         </Button>
         {gate.blockHint && <span className="pill muted">{gate.blockHint}</span>}
       </div>
-      {versionPreviewActive && catalog?.platform === "macos" && !preview && !busy && (
-        <SnapshotVersionPreview key={catalog.revision} />
-      )}
+      {enabled.development &&
+        versionPreviewActive &&
+        catalog?.platform === "macos" &&
+        !preview &&
+        !busy && <SnapshotVersionPreview key={catalog.revision} />}
       {msg && (
         <p
           className="snapshot-feedback"

@@ -279,6 +279,55 @@ it("容器页每次进入重读，新引擎不继承上个引擎的筛选", asyn
   expect(call).toHaveBeenCalledTimes(2);
 });
 
+it("expires the list, the pin and the comparison without any automatic Docker request", async () => {
+  call.mockImplementation(async () => ({
+    ...data,
+    containers: [{ ...row, state: call.mock.calls.length === 4 ? "exited" : "running" }],
+  }));
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      render(
+        <StrictMode>
+          <Modules.Provider value={{ enabled: allModules }}>
+            <ServicesCachesView section="docker" selectSection={vi.fn()} />
+          </Modules.Provider>
+        </StrictMode>,
+      );
+    });
+    const expire = async (reads: number) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_001);
+      });
+      expect(screen.getByText(/清单已过期/)).toBeTruthy();
+      expect(
+        screen.queryByText(/暂存当前清单|刷新并比较清单|两次清单|只查看本次变化|返回标准清单/),
+      ).toBeNull();
+      expect(call).toHaveBeenCalledTimes(reads);
+    };
+    const refresh = async () => {
+      await act(async () => {
+        fireEvent.click(button("刷新 Docker 容器"));
+      });
+      fireEvent.click(button("暂存当前清单"));
+    };
+    expect(button("暂存当前清单")).toBeTruthy();
+    await expire(1);
+    await refresh();
+    expect(button("刷新并比较清单")).toBeTruthy();
+    await expire(2);
+    await refresh();
+    await act(async () => {
+      fireEvent.click(button("刷新并比较清单"));
+    });
+    fireEvent.click(button("只查看本次变化的容器"));
+    await expire(4);
+    expect(button("启动 web-1")).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("compares an explicit, still-current Docker list only within one connection", async () => {
   let lists = 0;
   let changeSearch: ((value: string) => void) | undefined;
@@ -302,12 +351,14 @@ it("compares an explicit, still-current Docker list only within one connection",
     };
   });
   render(
-    <Modules.Provider value={{ enabled: allModules }}>
-      <WorkspaceSearchProvider>
-        <SearchProbe />
-        <ServicesCachesView section="docker" selectSection={vi.fn()} />
-      </WorkspaceSearchProvider>
-    </Modules.Provider>,
+    <StrictMode>
+      <Modules.Provider value={{ enabled: allModules }}>
+        <WorkspaceSearchProvider>
+          <SearchProbe />
+          <ServicesCachesView section="docker" selectSection={vi.fn()} />
+        </WorkspaceSearchProvider>
+      </Modules.Provider>
+    </StrictMode>,
   );
   fireEvent.click(await screen.findByRole("button", { name: "暂存当前清单" }));
   expect(lists).toBe(1);
@@ -370,9 +421,11 @@ it("copies only the current unique Docker loopback mapping using the accepted li
   });
   try {
     render(
-      <Modules.Provider value={{ enabled: allModules }}>
-        <ServicesCachesView section="docker" selectSection={vi.fn()} />
-      </Modules.Provider>,
+      <StrictMode>
+        <Modules.Provider value={{ enabled: allModules }}>
+          <ServicesCachesView section="docker" selectSection={vi.fn()} />
+        </Modules.Provider>
+      </StrictMode>,
     );
     fireEvent.click(await screen.findByRole("button", { name: "查看 web-1 详情" }));
     const copy = await screen.findByRole("button", { name: "复制回环地址" });
@@ -399,9 +452,10 @@ it("copies only the current unique Docker loopback mapping using the accepted li
     timer.mockClear();
     fireEvent.click(button("查看 web-1 详情"));
     await screen.findByRole("button", { name: "复制回环地址" });
-    const expire = timer.mock.calls.find(
-      ([, delay]) => typeof delay === "number" && delay > 50_000,
-    )?.[0];
+    // StrictMode 首次挂载的定时器已随清理取消，触发仍在使用的最后一次注册。
+    const expire = [...timer.mock.calls]
+      .reverse()
+      .find(([, delay]) => typeof delay === "number" && delay > 50_000)?.[0];
     expect(expire).toBeTypeOf("function");
     act(() => {
       if (typeof expire === "function") expire();

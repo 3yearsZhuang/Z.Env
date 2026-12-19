@@ -149,6 +149,7 @@ export default function DockerSection({
     previousEngine.current = data.engineKey;
   }, [data]);
   const [pinned, setPinned] = useState<AcceptedList>();
+  const [expired, setExpired] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [comparison, setComparison] = useState<{
     receipt: AcceptedList;
@@ -171,6 +172,22 @@ export default function DockerSection({
     setComparing(false);
     setComparison(undefined);
   }
+  useLayoutEffect(() => {
+    setExpired(false);
+    if (!comparisonReceipt) return;
+    let timer: number;
+    const check = () => {
+      const remaining = comparisonReceipt.remaining();
+      if (remaining > 0) {
+        timer = window.setTimeout(check, Math.ceil(remaining));
+      } else {
+        clearComparison();
+        setExpired(true);
+      }
+    };
+    check();
+    return () => window.clearTimeout(timer);
+  }, [comparisonReceipt]);
   useLayoutEffect(() => {
     if (!active) return;
     const owner = Symbol();
@@ -281,15 +298,7 @@ export default function DockerSection({
     if (inspection && !inspecting) {
       inspectionRef.current = undefined;
       setInspection(undefined);
-      return;
     }
-    if (!inspection) return;
-    const timer = window.setTimeout(() => {
-      if (inspectionRef.current !== inspection) return;
-      inspectionRef.current = undefined;
-      setInspection(undefined);
-    }, inspection.remaining());
-    return () => window.clearTimeout(timer);
   }, [inspection, inspecting]);
   const groups = inspecting
     ? groupsFor(
@@ -395,6 +404,8 @@ export default function DockerSection({
         {readComparison &&
           data?.overrideSource === null &&
           !error &&
+          !expired &&
+          (comparisonReceipt || comparing) &&
           (pinned ? (
             <>
               <Button
@@ -480,6 +491,11 @@ export default function DockerSection({
           {error}
           {data ? " 上次清单已失效，请刷新。" : ""}
         </div>
+      )}
+      {expired && !loading && !error && data?.overrideSource === null && (
+        <p role="status" className="ops-note">
+          清单已过期，请刷新后再比较或复制回环地址。
+        </p>
       )}
       {comparison?.receipt.value === data && comparison?.receipt.current() && (
         <div>

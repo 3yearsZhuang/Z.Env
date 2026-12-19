@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import fixture from "../../fixtures/project-environment/contract-v1.json";
 import pythonFixture from "../../fixtures/project-environment/python-project-v1.json";
@@ -13,6 +13,7 @@ vi.mock("./OperationPlanDialog", () => ({
   default: (props: {
     initialAction: string;
     initialBinding?: { scope: string; projectPath: string };
+    onClose: () => void;
     onFinished: () => void;
   }) => (
     <div role="dialog">
@@ -20,6 +21,7 @@ vi.mock("./OperationPlanDialog", () => ({
         {props.initialAction} · {props.initialBinding?.scope} · {props.initialBinding?.projectPath}
       </p>
       <button onClick={props.onFinished}>完成模拟操作</button>
+      <button onClick={props.onClose}>关闭</button>
     </div>
   ),
 }));
@@ -34,6 +36,7 @@ function state() {
   return {
     report: structuredClone(fixture.report),
     snapshotId: "inventory-contract",
+    snapshotObservedAt: Date.now(),
     loading: false,
     cancelling: false,
     error: null,
@@ -142,6 +145,19 @@ it("从 Node 切换至 Python 核对当前项目，只有匹配的 mise 实例�
   expect(props.onChanged).toHaveBeenCalledOnce();
   expect(python.refresh).toHaveBeenCalledOnce();
   expect(current.refresh).not.toHaveBeenCalled();
+});
+it("Python 项目绑定在关闭弹窗后完成，仍使原编辑器失效并刷新清单", async () => {
+  const python = pythonState();
+  render(<ProjectEnvironmentPanel {...pythonProps} />);
+  fireEvent.click(screen.getByRole("button", { name: "预览项目绑定" }));
+  const finish = await screen.findByRole("button", { name: "完成模拟操作" });
+  const key = Object.keys(finish).find((k) => k.startsWith("__reactProps$"))!;
+  const onFinished = (Reflect.get(finish, key) as { onClick: () => void }).onClick;
+  fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  act(() => onFinished());
+  expect(props.onChanged).toHaveBeenCalledOnce();
+  expect(python.refresh).toHaveBeenCalledOnce();
 });
 it("Python 安装仅刷新清单，不使项目编辑器失效", async () => {
   const python = pythonState();

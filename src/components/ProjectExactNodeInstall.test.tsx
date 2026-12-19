@@ -16,7 +16,10 @@ vi.mock("../lib/useProjectEnvironment", () => ({
 }));
 vi.mock("./TomlEditor", () => ({ default: () => null }));
 vi.mock("./PresetLibrary", () => ({ default: () => null }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 it("offers one exact missing declaration in the existing install review, without signing on open or allowing a retired submit", async () => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -47,6 +50,7 @@ it("offers one exact missing declaration in the existing install review, without
   const state = {
     report,
     snapshotId: report.snapshotRequestId,
+    snapshotObservedAt: Date.now(),
     loading: false,
     cancelling: false,
     error: null,
@@ -60,6 +64,10 @@ it("offers one exact missing declaration in the existing install review, without
   );
   let signed = 0;
   let dispatched = 0;
+  let resume!: () => void;
+  const monotonic = performance.now.bind(performance);
+  let elapsed = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => monotonic() + elapsed);
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     if (command === "discover_projects") return [];
     if (command === "read_project_config")
@@ -131,6 +139,11 @@ it("offers one exact missing declaration in the existing install review, without
     }
     if (command === "operation_execute") {
       dispatched++;
+      if (dispatched === 1)
+        await new Promise<void>((resolve) => {
+          resume = resolve;
+        });
+      elapsed += 120_001;
       expect(args).toEqual({ planId: "signed-node" });
       return {
         schemaVersion: 1,
@@ -157,13 +170,42 @@ it("offers one exact missing declaration in the existing install review, without
   fireEvent.click(await screen.findByRole("button", { name: "核对 Node.js" }));
   await screen.findByRole("button", { name: "预览 Node 安装计划" });
   expect(screen.queryByRole("button", { name: /使用已声明的 Node.js/ })).toBeNull();
-  state.report = { ...report, candidates: [] };
+  state.snapshotObservedAt = Date.now() - 120_001;
+  state.report = { ...report, observedAt: Date.now(), candidates: [] };
+  view.rerender(page(true));
+  expect(screen.queryByRole("button", { name: /使用已声明的 Node.js/ })).toBeNull();
+  expect(screen.getByText(/核对已过期/)).toBeTruthy();
+  state.snapshotObservedAt = Date.now();
+  state.report = {
+    ...report,
+    declarations: [{ ...report.declarations[0], source: "mise tools.core:node" }],
+    candidates: [],
+  };
   view.rerender(page(true));
   const shortcut = await screen.findByRole("button", {
     name: "使用已声明的 Node.js 22.14.0 预览安装",
   });
-  fireEvent.click(shortcut);
+  const handler = (element: HTMLElement) => {
+    const key = Object.keys(element).find((name) => name.startsWith("__reactProps$"))!;
+    return (Reflect.get(element, key) as { onClick: () => void }).onClick;
+  };
+  const openExact = handler(shortcut);
+  const openLegacy = handler(screen.getByRole("button", { name: "预览 Node 安装计划" }));
+  act(() => {
+    openLegacy();
+    openExact();
+  });
+  const previous = await screen.findByRole("dialog");
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  const retiredPreview = handler(within(previous).getByRole("button", { name: "生成预览" }));
+  fireEvent.keyDown(previous, { key: "Escape" });
+  act(() => {
+    openExact();
+    openLegacy();
+    retiredPreview();
+  });
   const dialog = within(await screen.findByRole("dialog"));
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
   expect((dialog.getByRole("textbox", { name: "Node 精确版本" }) as HTMLInputElement).value).toBe(
     version,
   );
@@ -187,7 +229,18 @@ it("offers one exact missing declaration in the existing install review, without
   fireEvent.click(
     await within(screen.getByRole("dialog")).findByRole("button", { name: "执行安装" }),
   );
+  fireEvent.click(screen.getByText("关闭", { selector: "button" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText(/Node.js 安装已在后台执行/)).toBeTruthy();
+  act(() => {
+    openExact();
+    openLegacy();
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await act(async () => resume());
   await screen.findByText(/安装回执：已核验本机 Node.js 22.14.0/);
+  expect(screen.queryByText(/完整来源范围内未发现/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /使用已声明的 Node.js/ })).toBeNull();
   expect([signed, dispatched]).toEqual([3, 1]);
   expect(refresh).not.toHaveBeenCalled();
   expect(screen.queryByText(/这次读取找到/)).toBeNull();

@@ -240,6 +240,7 @@ function useProjectReport<T extends ReportIdentity>(
   return {
     report: report?.path === path ? report.value : null,
     snapshotId,
+    snapshotObservedAt: snapshot?.observedAt ?? 0,
     loading: loading || inventory.loading,
     cancelling: cancelling || inventory.cancelling,
     error: error ?? inventory.error,

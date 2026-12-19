@@ -1,5 +1,14 @@
 import { SearchBinding } from "./WorkspaceSearch";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Boxes,
   Container,
@@ -83,13 +92,18 @@ function useResource<T>(fetcher: () => Promise<T>, active: boolean, refreshOnEnt
     { value: T; current: () => boolean; fresh: () => boolean; remaining: () => number } | undefined
   >(undefined);
 
+  // 同一次访问的 effect 重放复用身份，真正离开后再进入才需要新的清单。
+  const visitId = useMemo(
+    () => (active && refreshOnEnter ? Symbol() : undefined),
+    [active, refreshOnEnter],
+  );
   const readingVisit = useRef<symbol | undefined>(undefined);
   useLayoutEffect(() => {
-    if (active && refreshOnEnter) readingVisit.current = Symbol();
+    readingVisit.current = visitId;
     return () => {
       readingVisit.current = undefined;
     };
-  }, [active, refreshOnEnter]);
+  }, [visitId]);
 
   const readWithReceipt = useCallback(async () => {
     if (!mounted.current) return;

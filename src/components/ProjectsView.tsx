@@ -97,6 +97,8 @@ export default function ProjectsView({
   const [notice, setNotice] = useState<string | null>(null);
   const [environmentRefresh, setEnvironmentRefresh] = useState(0);
   const [environmentChanged, setEnvironmentChanged] = useState(false);
+  const prepareProject = useRef(Symbol());
+  const displayedPrepareProject = prepareProject.current;
   const editorSection = useRef<HTMLElement>(null);
   const feedback = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -115,8 +117,6 @@ export default function ProjectsView({
   const hasEdits = dirty && (original !== null || content.length > 0);
   const directory = target ? projectDirectory(target) : "";
   const [launchOpen, setLaunchOpen] = useState(false);
-  const prepareProject = useRef(Symbol());
-  const displayedPrepareProject = prepareProject.current;
   const canLaunch = !!directory && enabled.development;
   const canRegister = enabled.development && !preview && (!catalog || catalog.platform === "macos");
   const sessions = useProjectSessions(directory, canRegister);
@@ -211,8 +211,8 @@ export default function ProjectsView({
   }, []);
 
   async function readProjectAt(projectPath: string, fromSession = false) {
-    prepareProject.current = Symbol();
     // 先解除旧保存目标：读取新目录失败时，保留草稿但不能误写回旧项目。
+    prepareProject.current = Symbol();
     setLaunchOpen(false);
     setPath(projectPath);
     setLoadingPath(projectPath);
@@ -294,6 +294,10 @@ export default function ProjectsView({
       bindLoadingRef.current = false;
       setBindLoading(false);
     }
+  }
+  function openPreparedProject() {
+    if (prepareProject.current !== displayedPrepareProject || operationRef.current) return;
+    setLaunchOpen(true);
   }
   function openBindDialog() {
     if (operationRef.current) return;
@@ -511,14 +515,7 @@ export default function ProjectsView({
           busy={busy}
           onCheck={(tool) => (checking === tool ? focusChecks() : setChecking(tool))}
           onPreferredTool={setDeclaredTool}
-          onLaunch={
-            canLaunch && active && !busy && !pending
-              ? () => {
-                  if (prepareProject.current === displayedPrepareProject && !operationRef.current)
-                    setLaunchOpen(true);
-                }
-              : undefined
-          }
+          onLaunch={canLaunch && active && !busy && !pending ? openPreparedProject : undefined}
           navigate={onNavigate}
           openAi={openAi}
         />
@@ -886,6 +883,7 @@ export default function ProjectsView({
                 busy={busy}
                 refreshKey={environmentRefresh}
                 onChanged={() => {
+                  if (prepareProject.current !== displayedPrepareProject) return;
                   setEnvironmentChanged(true);
                   setNotice("项目环境操作已结束，重新读取配置后才能保存。");
                 }}

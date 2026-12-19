@@ -217,16 +217,16 @@ it("previews selected snapshot pins without invoking restore or retaining a reti
       resolve = done;
     });
   });
-  const page = (active: boolean) => (
+  const page = (active: boolean, development = true) => (
     <Modules.Provider
       value={{
-        enabled: allModules,
+        enabled: { ...allModules, development },
         catalog: {
           schemaVersion: 1,
           platform: "macos",
           revision: 1,
           firstRun: false,
-          enabled: allModules,
+          enabled: { ...allModules, development },
           modules: [],
         },
       }}
@@ -234,7 +234,9 @@ it("previews selected snapshot pins without invoking restore or retaining a reti
       <SnapshotPanel versionPreviewActive={active} />
     </Modules.Provider>
   );
-  const panel = render(page(true));
+  const panel = render(page(true, false));
+  expect(screen.queryByRole("button", { name: "选择备份并核对版本声明" })).toBeNull();
+  panel.rerender(page(true));
   const click = () =>
     fireEvent.click(screen.getByRole("button", { name: "选择备份并核对版本声明" }));
   const result = {
