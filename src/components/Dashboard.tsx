@@ -279,8 +279,13 @@ export default function Dashboard({ onNavigate, projects, active = true, initial
     enabled.development && env
       ? [env.os.name, env.os.version].filter(Boolean).join(" ")
       : stats?.osName;
-  const workbench = (
-    <OverviewLinks key={projects?.recent[0] ?? ""} projects={projects} onNavigate={onNavigate}>
+  const renderWorkbench = (compact = false) => (
+    <OverviewLinks
+      key={projects?.recent[0] ?? ""}
+      projects={projects}
+      onNavigate={onNavigate}
+      compact={compact}
+    >
       <dl className="device-list">
         <Info label="mise" icon={SquareTerminal}>
           {mise?.installed ? (
@@ -326,6 +331,7 @@ export default function Dashboard({ onNavigate, projects, active = true, initial
       </div>
     </OverviewLinks>
   );
+  const workbench = renderWorkbench();
   const device = stats && (
     <div className="resource-info">
       <div className="resource-controls">
@@ -455,24 +461,38 @@ export default function Dashboard({ onNavigate, projects, active = true, initial
                   network: metricCards[3],
                   workbench,
                 }}
-                grouped={
+                grouped={(controls, editing) => (
                   <div className="restored-grouped-grid">
                     <Panel className="restored-dashboard-card restored-device" aria-label="设备">
-                      <h2>设备</h2>
-                      {device}
+                      <header className="restored-group-heading">
+                        <h2>设备</h2>
+                        {controls}
+                      </header>
+                      <div className="restored-device-body" inert={editing}>
+                        {device}
+                      </div>
                     </Panel>
                     <Panel
                       className="restored-dashboard-card restored-resources"
                       aria-label="资源监测"
                     >
-                      <h2>资源</h2>
-                      <div className="resource-tabs" role="group" aria-label="选择监测指标">
+                      <header className="restored-group-heading">
+                        <h2>资源</h2>
+                      </header>
+                      <div
+                        inert={editing}
+                        className="resource-tabs"
+                        role="group"
+                        aria-label="选择监测指标"
+                      >
                         {metricCards}
                       </div>
                     </Panel>
-                    <div className="restored-workbench">{workbench}</div>
+                    <div className="restored-workbench" inert={editing}>
+                      {renderWorkbench(true)}
+                    </div>
                   </div>
-                }
+                )}
               />
               {trendOpen && <ResourceChart history={history} metric={metric} />}
             </>

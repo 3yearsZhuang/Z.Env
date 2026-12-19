@@ -90,7 +90,7 @@ export default function DashboardLayout({
 }: {
   active: boolean;
   cards: Record<Id, ReactNode>;
-  grouped: ReactNode;
+  grouped: (controls: ReactNode, editing: boolean) => ReactNode;
 }) {
   const [saved, setSaved] = useState(() => storedLayout(read()));
   const [draft, setDraft] = useState<Draft>();
@@ -167,72 +167,73 @@ export default function DashboardLayout({
     setMessage("布局已保存到本机。");
   }
   const visible = shown?.filter((card) => card.visible);
-  return (
-    <>
-      {active && (
-        <div className="restored-layout-toolbar" role="group" aria-label="概览布局">
-          {writing ? (
-            <>
-              <Button ref={save} size="sm" onClick={finish}>
-                保存布局
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  if (live.current?.token !== writing.token) return;
-                  setSaved(storedLayout(read()));
-                  close();
-                  setMessage("已取消布局调整。");
-                }}
-              >
-                取消调整
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  const now = live.current;
-                  if (now?.token === writing.token) change({ ...now, cards: null });
-                }}
-              >
-                恢复默认
-              </Button>
-              {!writing.cards && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    const now = live.current;
-                    if (now?.token === writing.token) change({ ...now, cards: defaults() });
-                  }}
-                >
-                  改用独立卡片
-                </Button>
-              )}
-            </>
-          ) : (
+  const controls = active && (
+    <div className="restored-layout-toolbar" role="group" aria-label="概览布局">
+      {writing ? (
+        <>
+          <Button ref={save} size="sm" onClick={finish}>
+            保存布局
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              if (live.current?.token !== writing.token) return;
+              setSaved(storedLayout(read()));
+              close();
+              setMessage("已取消布局调整。");
+            }}
+          >
+            取消调整
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              const now = live.current;
+              if (now?.token === writing.token) change({ ...now, cards: null });
+            }}
+          >
+            恢复默认
+          </Button>
+          {!writing.cards && (
             <Button
-              ref={edit}
               size="sm"
               variant="outline"
               onClick={() => {
-                if (!active || live.current) return;
-                const original = read();
-                const cards = storedLayout(original);
-                setSaved(cards);
-                setMessage("");
-                change({ original, cards, token: {} });
+                const now = live.current;
+                if (now?.token === writing.token) change({ ...now, cards: defaults() });
               }}
             >
-              编辑布局
+              改用独立卡片
             </Button>
           )}
-          {message && <span role="status">{message}</span>}
-        </div>
+        </>
+      ) : (
+        <Button
+          ref={edit}
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            if (!active || live.current) return;
+            const original = read();
+            const cards = storedLayout(original);
+            setSaved(cards);
+            setMessage("");
+            change({ original, cards, token: {} });
+          }}
+        >
+          编辑布局
+        </Button>
       )}
+      {message && <span role="status">{message}</span>}
+    </div>
+  );
+  return (
+    <>
+      {visible && controls}
       {!visible ? (
-        <div inert={!!writing}>{grouped}</div>
+        grouped(controls, !!writing)
       ) : (
         <div className="restored-custom-grid">
           {visible.map((card, index) => {

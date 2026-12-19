@@ -254,6 +254,7 @@ it("最近项目按路径单独打开配置、进入 AI 或移除记录", async 
   };
   render(<Dashboard onNavigate={navigate} projects={projects} />);
   await flush();
+  fireEvent.click(screen.getByRole("button", { name: "最近项目" }));
   expect(screen.getByRole("button", { name: "打开 /work/api" }).textContent).toContain("/work");
   expect(screen.getByRole("button", { name: "打开 /other/api" }).textContent).toContain("/other");
   fireEvent.click(screen.getByTitle("/work/api"));

@@ -150,15 +150,17 @@ export default function OverviewLinks({
   projects,
   onNavigate,
   children,
+  compact = false,
 }: {
   projects?: ProjectActions;
   onNavigate: Navigate;
   children: ReactNode;
+  compact?: boolean;
 }) {
   const { enabled } = useModules();
   const hasRecent = !!projects?.recent.length;
   const [selection, setSelection] = useState<"quick" | "recent" | "env">(
-    hasRecent ? "recent" : "quick",
+    !compact && hasRecent ? "recent" : "quick",
   );
   const selected =
     (selection === "recent" && !hasRecent) || (selection === "env" && !enabled.development)

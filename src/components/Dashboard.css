@@ -1018,3 +1018,67 @@
     grid-column: 1 / -1;
   }
 }
+
+.restored-group-heading {
+  display: flex;
+  min-height: 32px;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+}
+.restored-group-heading > h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 32px;
+}
+.restored-group-heading .restored-layout-toolbar {
+  margin: 0;
+}
+.restored-device-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.restored-grouped-grid > .restored-dashboard-card {
+  gap: 12px;
+}
+.restored-resources .resource-tabs > button {
+  min-height: 68px;
+}
+.restored-workbench > .overview-links {
+  margin: 0;
+  padding: 16px 24px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 24px;
+  background: var(--links-bg);
+  box-shadow: var(--glass-shadow);
+}
+.restored-workbench .home-launchers:not([data-count="1"]):not([data-count="3"]) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.restored-workbench .home-launchers[data-count="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.restored-workbench .home-launchers .home-launch {
+  min-height: 72px;
+  padding: 8px;
+  gap: 8px;
+}
+.restored-workbench .home-launch strong {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .restored-workbench > .overview-links {
+    padding: 16px;
+  }
+  .restored-workbench .home-launchers:not([data-count="1"]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 465px) {
+  .restored-workbench .home-launch > svg {
+    display: none;
+  }
+}
