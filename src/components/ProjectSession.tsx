@@ -237,7 +237,15 @@ export default function ProjectSession({
 }) {
   const { first, latest, registeredAt } = session;
   const [review, setReview] = useState<GitSnapshot | "reading" | "failed">();
-  const [selfReport, setSelfReport] = useState<"passed" | "failed" | "notRun">();
+  type Disposition = { sample: GitSnapshot; result: "passed" | "failed" | "notRun" };
+  const [selfReport, setSelfReport] = useState<Disposition>();
+  const reportCurrent = useRef<Disposition | undefined>(undefined);
+  const copying = useRef<Disposition | undefined>(undefined);
+  const [copyMessage, setCopyMessage] = useState("");
+  const busyNow = useRef(busy);
+  useLayoutEffect(() => {
+    busyNow.current = busy;
+  }, [busy]);
   const scope = useRef<object | undefined>(undefined);
   const observed = useRef<GitSnapshot | undefined>(undefined);
   useLayoutEffect(() => {
@@ -245,13 +253,48 @@ export default function ProjectSession({
     return () => {
       scope.current = undefined;
       observed.current = undefined;
+      reportCurrent.current = undefined;
     };
   }, [directory, session]);
   const checking = useRef(false);
-  function reportTests(sample: GitSnapshot, result: NonNullable<typeof selfReport>) {
-    if (!scope.current || busy || observed.current !== sample || sample.baseline.kind !== "commit")
+  function reportTests(sample: GitSnapshot, result: Disposition["result"]) {
+    if (
+      !scope.current ||
+      busyNow.current ||
+      observed.current !== sample ||
+      sample.baseline.kind !== "commit"
+    )
       return;
-    setSelfReport(result);
+    const next = { sample, result };
+    reportCurrent.current = next;
+    setSelfReport(next);
+    setCopyMessage("");
+  }
+  async function copyHandoff(item: Disposition) {
+    const owner = scope.current;
+    const current = () =>
+      !!owner &&
+      scope.current === owner &&
+      !busyNow.current &&
+      observed.current === item.sample &&
+      reportCurrent.current === item;
+    if (!current() || copying.current === item) return;
+    copying.current = item;
+    const outcome = { passed: "通过", failed: "未通过", notRun: "未运行" }[item.result];
+    const text = [
+      "### 本地测试交付摘要（用户自报，未验证）",
+      "- 测试状态：" + outcome,
+      "- Git 基线观察时间（UTC）：" + new Date(item.sample.observedAt).toISOString(),
+      "- 未验证测试覆盖该提交、未提交改动或当前工作区。",
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      if (current()) setCopyMessage("已复制测试交付摘要。");
+    } catch {
+      if (current()) setCopyMessage("无法复制测试交付摘要。");
+    } finally {
+      if (copying.current === item) copying.current = undefined;
+    }
   }
   const peers = [first.baseline, latest.baseline];
   if (typeof review === "object") peers.push(review.baseline);
@@ -260,6 +303,8 @@ export default function ProjectSession({
     if (!owner || busy || checking.current) return;
     checking.current = true;
     observed.current = undefined;
+    reportCurrent.current = undefined;
+    setCopyMessage("");
     setSelfReport(undefined);
     setReview("reading");
     try {
@@ -337,14 +382,27 @@ export default function ProjectSession({
                 size="sm"
                 variant="outline"
                 disabled={busy}
-                aria-pressed={selfReport === value}
+                aria-pressed={selfReport?.result === value}
                 onClick={() => reportTests(review, value)}
               >
                 {label}
               </Button>
             ))}
           </div>
-          {selfReport && <p>用户自报，未验证。重新核对 Git 基线或离开本会话视图会清除。</p>}
+          {selfReport?.sample === review && (
+            <>
+              <p>用户自报，未验证。重新核对 Git 基线或离开本会话视图会清除。</p>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void copyHandoff(selfReport)}
+              >
+                复制脱敏测试摘要
+              </Button>
+              {copyMessage && <p role="status">{copyMessage}</p>}
+            </>
+          )}
         </section>
       )}
       <PanelDescription>

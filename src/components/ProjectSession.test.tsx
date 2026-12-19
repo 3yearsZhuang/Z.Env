@@ -386,18 +386,50 @@ it("按需比较首次和最近请求，完整提交不同但前八位相同也�
   const key = Object.keys(mark).find((item) => item.startsWith("__reactProps$"))!;
   const old = (Reflect.get(mark, key) as { onClick: () => void }).onClick;
 
-  baseline = { kind: "commit", branch: null, oid: baseline.oid };
-  click(review);
-  const again = await panel.findByRole("status");
-  expect(again.textContent).toContain("与首次请求相比，分支和提交已变化");
-  expect(again.textContent).toContain("与最近请求一致");
-  act(() => old());
-  expect(panel.getByRole("button", { name: "自报通过" }).getAttribute("aria-pressed")).toBe(
-    "false",
-  );
-  expect(panel.queryByText(/用户自报，未验证/)).toBeNull();
-  expect(panel.getAllByRole("definition")).toHaveLength(2);
-  expect(invoked().slice(before.length)).toEqual(["project_git_baseline", "project_git_baseline"]);
+  const clipboard = vi.fn().mockResolvedValue(undefined);
+  const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: clipboard },
+  });
+  const copy = panel.getByRole("button", { name: "复制脱敏测试摘要" });
+  const copyKey = Object.keys(copy).find((item) => item.startsWith("__reactProps$"))!;
+  const oldCopy = (Reflect.get(copy, copyKey) as { onClick: () => void }).onClick;
+  try {
+    fireEvent.click(copy);
+    await panel.findByText("已复制测试交付摘要。");
+    expect(clipboard).toHaveBeenCalledExactlyOnceWith(
+      [
+        "### 本地测试交付摘要（用户自报，未验证）",
+        "- 测试状态：通过",
+        "- Git 基线观察时间（UTC）：" + new Date(now).toISOString(),
+        "- 未验证测试覆盖该提交、未提交改动或当前工作区。",
+      ].join("\n"),
+    );
+    baseline = { kind: "commit", branch: null, oid: baseline.oid };
+    click(review);
+    const again = await panel.findByRole("status");
+    expect(again.textContent).toContain("与首次请求相比，分支和提交已变化");
+    expect(again.textContent).toContain("与最近请求一致");
+    act(() => {
+      old();
+      oldCopy();
+    });
+    expect(clipboard).toHaveBeenCalledTimes(1);
+    expect(panel.queryByRole("button", { name: "复制脱敏测试摘要" })).toBeNull();
+    expect(panel.getByRole("button", { name: "自报通过" }).getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+    expect(panel.queryByText(/用户自报，未验证/)).toBeNull();
+    expect(panel.getAllByRole("definition")).toHaveLength(2);
+    expect(invoked().slice(before.length)).toEqual([
+      "project_git_baseline",
+      "project_git_baseline",
+    ]);
+  } finally {
+    if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
 });
 
 it("缺少引用时不声称一致，失败清空旧结果且不回显原生错误，支持重试", async () => {
