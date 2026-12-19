@@ -52,6 +52,7 @@ interface Props {
   stale: boolean;
   canPlan: boolean;
   refreshing: boolean;
+  evidenceCurrent: () => boolean;
   onFinished: (bound: boolean) => void;
 }
 
@@ -66,6 +67,7 @@ export default function PythonProjectReport({
   stale,
   canPlan,
   refreshing,
+  evidenceCurrent,
   onFinished,
 }: Props) {
   const [legacy, setLegacy] = useState<LegacyPlan>();
@@ -121,7 +123,7 @@ export default function PythonProjectReport({
     const currentOffer: PythonOffer = {
       version,
       current() {
-        if (activeOffer.current !== currentOffer) return false;
+        if (activeOffer.current !== currentOffer || !evidenceCurrent()) return false;
         if (!expired)
           expired = ![Date.now() - report.observedAt, performance.now() - start].every(
             (age) => age >= 0 && age < 120_000,
@@ -130,7 +132,7 @@ export default function PythonProjectReport({
       },
     };
     return currentOffer;
-  }, [canPlan, stale, catalog, path, state, env, selection, report]);
+  }, [canPlan, stale, catalog, path, state, env, selection, report, evidenceCurrent]);
   useLayoutEffect(() => {
     activeOffer.current = offer;
     activeReceipt.current = undefined;
@@ -163,7 +165,13 @@ export default function PythonProjectReport({
     setIntent(undefined);
   }
   function openLegacy(target: LegacyPlan["target"]) {
-    if (dialogOwner.current || activeLegacyEntry.current !== legacyEntry || stale || !canPlan)
+    if (
+      dialogOwner.current ||
+      activeLegacyEntry.current !== legacyEntry ||
+      stale ||
+      !canPlan ||
+      !evidenceCurrent()
+    )
       return;
     const next = { target };
     activeReceipt.current = undefined;
@@ -382,7 +390,7 @@ export default function PythonProjectReport({
                 ? { version: plan.version, locator: plan.locator }
                 : undefined
             }
-            pythonProjectReviewCurrent={() => dialogOwner.current === legacy}
+            pythonProjectReviewCurrent={() => dialogOwner.current === legacy && evidenceCurrent()}
             onClose={() => closeLegacy(legacy)}
             onFinished={() => {
               if (dialogOwner.current === legacy) onFinished(plan !== "install");

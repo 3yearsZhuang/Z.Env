@@ -219,8 +219,23 @@ it("offers one exact missing declaration in the existing install review, without
     readback();
   });
   expect(state.refresh).toHaveBeenCalledTimes(1);
+  state.report = { ...report, candidates: [] };
+  view.rerender(page(true));
+  const freshShortcut = clickHandler(
+    await screen.findByRole("button", {
+      name: "使用已声明的 Python 3.12.12 预览安装",
+    }),
+  );
+  const refresh = clickHandler(screen.getByRole("button", { name: "刷新来源与声明" }));
+  act(() => {
+    refresh();
+    freshShortcut();
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: /使用已声明的 Python/ })).toBeNull();
+  expect(state.refresh).toHaveBeenCalledTimes(2);
   view.rerender(page(false));
   act(() => readback());
-  expect(state.refresh).toHaveBeenCalledTimes(1);
+  expect(state.refresh).toHaveBeenCalledTimes(2);
   expect([signed, dispatched]).toEqual([4, 2]);
 });

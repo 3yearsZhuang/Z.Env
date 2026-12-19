@@ -1,4 +1,13 @@
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  lazy,
+  Suspense,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { RefreshCw, ScanLine } from "lucide-react";
 import type {
   EnvironmentContext,
@@ -87,18 +96,51 @@ function PythonChecks(props: CheckProps) {
   const { path, active = true, refreshKey } = props;
   const directory = projectDirectory(path);
   const state = usePythonProjectEnvironment(directory, active, refreshKey);
+  const [retired, setRetired] = useState<typeof state.report>();
+  const retiredReport = useRef<typeof state.report>(undefined);
+  const report = state.report;
+  const scope = useMemo(() => ({}), [report, path, active, refreshKey, state.loading]);
+  const liveScope = useRef<typeof scope | undefined>(undefined);
+  useLayoutEffect(() => {
+    liveScope.current = scope;
+    return () => {
+      liveScope.current = undefined;
+    };
+  }, [scope]);
+  const evidenceCurrent = useCallback(
+    () =>
+      liveScope.current === scope && active && !state.loading && retiredReport.current !== report,
+    [scope, active, state.loading, report],
+  );
+  function refreshPython() {
+    if (liveScope.current !== scope || !active || state.loading) return;
+    if (report && retiredReport.current !== report) {
+      retiredReport.current = report;
+      setRetired(report);
+    }
+    void state.refresh();
+  }
   return (
-    <CheckFrame {...props} title="Python" state={state}>
+    <CheckFrame {...props} title="Python" state={state} onRefresh={refreshPython}>
       {state.report && (
         <PythonProjectReport
           report={state.report}
           path={path}
           refreshing={state.loading}
-          stale={state.stale}
-          canPlan={active && !state.stale && !props.dirty && !props.needsReload && !props.busy}
+          stale={state.stale || retired === report}
+          evidenceCurrent={evidenceCurrent}
+          canPlan={
+            active &&
+            !state.loading &&
+            retired !== report &&
+            !state.stale &&
+            !props.dirty &&
+            !props.needsReload &&
+            !props.busy
+          }
           onFinished={(bound) => {
             if (bound) props.onChanged();
-            void state.refresh();
+            refreshPython();
           }}
         />
       )}
@@ -567,6 +609,7 @@ function NodeChecks({
 function CheckFrame({
   title,
   state,
+  onRefresh,
   selector,
   active = true,
   busy,
@@ -575,6 +618,7 @@ function CheckFrame({
   children,
 }: Pick<CheckProps, "selector" | "active" | "busy" | "dirty" | "needsReload"> & {
   title: "Node" | "Python";
+  onRefresh?: () => void;
   state: ReturnType<typeof useProjectEnvironment> | ReturnType<typeof usePythonProjectEnvironment>;
   children: ReactNode;
 }) {
@@ -593,7 +637,7 @@ function CheckFrame({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void state.refresh()}
+            onClick={onRefresh ?? (() => void state.refresh())}
             disabled={!active || state.loading || busy}
           >
             <RefreshCw size={14} aria-hidden="true" />
