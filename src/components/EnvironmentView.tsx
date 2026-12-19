@@ -781,6 +781,7 @@ export default function EnvironmentView({
             hidden={target !== "snapshot"}
           >
             <SnapshotPanel
+              versionPreviewActive={active && target === "snapshot"}
               onRestored={() => {
                 setInventoryRevision((revision) => revision + 1);
                 reloadEnv();

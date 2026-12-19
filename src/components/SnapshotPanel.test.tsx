@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   onInstallProgress,
@@ -8,9 +8,12 @@ import {
   snapshotRestore,
   type SnapshotPlan,
 } from "../api";
+import { invoke } from "@tauri-apps/api/core";
 import SnapshotPanel from "./SnapshotPanel";
 import { allModules, Modules } from "../lib/modules";
 import { confirmWrite } from "../lib/confirm";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 vi.mock("../lib/confirm", () => ({ confirmWrite: vi.fn() }));
 
@@ -202,4 +205,56 @@ describe("SnapshotPanel", () => {
     expect(screen.getByRole("button", { name: "从快照重建" })).toHaveProperty("disabled", true);
     expect(screen.getByText(/「环境预设安装」进行中/)).toBeTruthy();
   });
+});
+
+it("previews selected snapshot pins without invoking restore or retaining a retired visit", async () => {
+  let resolve: ((value: unknown) => void) | undefined;
+  vi.mocked(invoke).mockImplementation(async (_command, args) => {
+    const { intent } = args as { intent: { kind: string; id: string } };
+    expect(Object.keys(intent).sort()).toEqual(["id", "kind"]);
+    if (intent.kind === "cancel") return null;
+    return new Promise((done) => {
+      resolve = done;
+    });
+  });
+  const page = (active: boolean) => (
+    <Modules.Provider
+      value={{
+        enabled: allModules,
+        catalog: {
+          schemaVersion: 1,
+          platform: "macos",
+          revision: 1,
+          firstRun: false,
+          enabled: allModules,
+          modules: [],
+        },
+      }}
+    >
+      <SnapshotPanel versionPreviewActive={active} />
+    </Modules.Provider>
+  );
+  const panel = render(page(true));
+  const click = () =>
+    fireEvent.click(screen.getByRole("button", { name: "选择备份并核对版本声明" }));
+  const result = {
+    kind: "preview",
+    node: { kind: "exact", version: "22.1.0" },
+    python: { kind: "absent" },
+  };
+  expect(invoke).not.toHaveBeenCalled();
+  click();
+  const late = resolve;
+  panel.rerender(page(false));
+  panel.rerender(page(true));
+  await act(async () => late?.(result));
+  expect(screen.queryByText(/Node.js：22.1.0/)).toBeNull();
+  click();
+  await act(async () => resolve?.(result));
+  expect(screen.getByText("Node.js：22.1.0；Python：未声明")).toBeTruthy();
+  expect(vi.mocked(invoke).mock.calls.map(([command]) => command)).toEqual(
+    Array(3).fill("snapshot_selected_versions"),
+  );
+  expect(snapshotPreview).not.toHaveBeenCalled();
+  expect(snapshotRestore).not.toHaveBeenCalled();
 });

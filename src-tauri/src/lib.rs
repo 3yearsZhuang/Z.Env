@@ -1282,6 +1282,8 @@ pub fn run() {
             snapshot_export,
             snapshot_restore,
             snapshot_preview,
+            #[cfg(target_os = "macos")]
+            snapshot::selected::snapshot_selected_versions,
             preset_export,
             preset_import,
             preset_parse_tools,

@@ -15,9 +15,11 @@ import {
 } from "../api";
 import { installChannelGate } from "../lib/installChannel";
 import { Button } from "./ui/button";
+import SnapshotVersionPreview from "./SnapshotVersionPreview";
 import { Panel } from "./ui/panel";
 
 interface Props {
+  versionPreviewActive?: boolean;
   /** 重建会改写全局 [env]，完成后回调页面刷新环境变量快照 */
   onRestored?: () => void;
   /** 「装到整机」预设安装进行中——同一安装通道被占用，本区块按钮须禁用 */
@@ -27,12 +29,13 @@ interface Props {
 }
 
 export default function SnapshotPanel({
+  versionPreviewActive,
   onRestored,
   machineInstallBusy,
   onRestoreBusyChange,
 }: Props) {
   const [includeEnv, setIncludeEnv] = useState(false);
-  const { enabled } = useModules();
+  const { enabled, catalog, preview } = useModules();
   const [action, setAction] = useState<"export" | "restore" | null>(null);
   const busy = action !== null;
   const [msg, setMsg] = useState("");
@@ -167,6 +170,9 @@ export default function SnapshotPanel({
         </Button>
         {gate.blockHint && <span className="pill muted">{gate.blockHint}</span>}
       </div>
+      {versionPreviewActive && catalog?.platform === "macos" && !preview && !busy && (
+        <SnapshotVersionPreview key={catalog.revision} />
+      )}
       {msg && (
         <p
           className="snapshot-feedback"
