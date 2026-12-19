@@ -127,7 +127,19 @@ it("offers one exact missing declaration in the existing install review, without
     }
     if (command === "operation_execute") {
       dispatched++;
-      return null;
+      if (dispatched === 1) throw new Error("fixture transport");
+      return {
+        schemaVersion: 1,
+        toolId: "python",
+        id: "signed-python",
+        action: "install",
+        status: "completed",
+        outcome: "installed",
+        steps: ["preflight", "command", "refresh", "verify"].map((kind) => ({
+          kind,
+          status: "completed",
+        })),
+      };
     }
     if (command === "operation_cancel") return;
     throw new Error("Unexpected fixture command: " + command);
@@ -187,7 +199,28 @@ it("offers one exact missing declaration in the existing install review, without
   fireEvent.click(shortcut);
   await screen.findByRole("dialog");
   act(() => old());
-  view.rerender(page(false));
-  act(() => old());
   expect([signed, dispatched]).toEqual([2, 0]);
+  fireEvent.click(screen.getByRole("button", { name: "生成预览" }));
+  fireEvent.click(await screen.findByRole("button", { name: "执行安装" }));
+  await screen.findByText(/安装结果未知/);
+  expect(state.refresh).not.toHaveBeenCalled();
+  const oldReadback = clickHandler(screen.getByRole("button", { name: "重新核对项目解释器" }));
+  fireEvent.click(shortcut);
+  await screen.findByRole("dialog");
+  act(() => oldReadback());
+  fireEvent.click(screen.getByRole("button", { name: "生成预览" }));
+  fireEvent.click(await screen.findByRole("button", { name: "执行安装" }));
+  await screen.findByText(/安装来源已核验 Python 3.12.12/);
+  expect(screen.getByText(/项目核对不能确认终端或 IDE/)).toBeTruthy();
+  expect(state.refresh).not.toHaveBeenCalled();
+  const readback = clickHandler(screen.getByRole("button", { name: "重新核对项目解释器" }));
+  act(() => {
+    readback();
+    readback();
+  });
+  expect(state.refresh).toHaveBeenCalledTimes(1);
+  view.rerender(page(false));
+  act(() => readback());
+  expect(state.refresh).toHaveBeenCalledTimes(1);
+  expect([signed, dispatched]).toEqual([4, 2]);
 });

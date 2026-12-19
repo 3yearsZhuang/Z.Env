@@ -51,6 +51,7 @@ interface Props {
   path: string;
   stale: boolean;
   canPlan: boolean;
+  refreshing: boolean;
   onFinished: (bound: boolean) => void;
 }
 
@@ -59,7 +60,14 @@ type PythonIntent = PythonOffer & { offer: PythonOffer };
 type LegacyPlan = { target: PythonCandidate | "install" };
 type DialogOwner = PythonIntent | LegacyPlan;
 
-export default function PythonProjectReport({ report, path, stale, canPlan, onFinished }: Props) {
+export default function PythonProjectReport({
+  report,
+  path,
+  stale,
+  canPlan,
+  refreshing,
+  onFinished,
+}: Props) {
   const [legacy, setLegacy] = useState<LegacyPlan>();
   const { virtualEnvironment: env, selection, requirementState: state } = report;
   const { catalog } = useModules();
@@ -79,6 +87,8 @@ export default function PythonProjectReport({ report, path, stale, canPlan, onFi
     },
     [],
   );
+  const [receipt, setReceipt] = useState<{ offer: PythonOffer; verified: boolean }>();
+  const activeReceipt = useRef<typeof receipt>(undefined);
   const [intent, setIntent] = useState<PythonIntent>();
   const offer = useMemo(() => {
     const version = selection.requirement;
@@ -123,6 +133,7 @@ export default function PythonProjectReport({ report, path, stale, canPlan, onFi
   }, [canPlan, stale, catalog, path, state, env, selection, report]);
   useLayoutEffect(() => {
     activeOffer.current = offer;
+    activeReceipt.current = undefined;
     return () => {
       activeOffer.current = undefined;
     };
@@ -141,6 +152,8 @@ export default function PythonProjectReport({ report, path, stale, canPlan, onFi
       version: expected.version,
       current: () => dialogOwner.current === next && expected.current(),
     };
+    activeReceipt.current = undefined;
+    setReceipt(undefined);
     dialogOwner.current = next;
     setIntent(next);
   }
@@ -153,6 +166,8 @@ export default function PythonProjectReport({ report, path, stale, canPlan, onFi
     if (dialogOwner.current || activeLegacyEntry.current !== legacyEntry || stale || !canPlan)
       return;
     const next = { target };
+    activeReceipt.current = undefined;
+    setReceipt(undefined);
     dialogOwner.current = next;
     setLegacy(next);
   }
@@ -299,6 +314,35 @@ export default function PythonProjectReport({ report, path, stale, canPlan, onFi
           )}
         </>
       )}
+      {receipt?.offer === offer && receipt?.offer.current() && (
+        <section aria-label="精确 Python 安装回执">
+          <p role="status">
+            {receipt.verified
+              ? `安装来源已核验 Python ${receipt.offer.version}；尚未重新核对项目解释器。`
+              : "安装结果未知。可重新核对项目解释器，不要据此重试安装。"}
+          </p>
+          <p>项目核对不能确认终端或 IDE 正在使用的解释器。</p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={refreshing}
+            onClick={() => {
+              if (
+                refreshing ||
+                dialogOwner.current ||
+                activeReceipt.current !== receipt ||
+                !receipt.offer.current()
+              )
+                return;
+              activeReceipt.current = undefined;
+              setReceipt(undefined);
+              onFinished(false);
+            }}
+          >
+            重新核对项目解释器
+          </Button>
+        </section>
+      )}
       {exact && (
         <Suspense fallback={<p role="status">正在加载 Python 操作计划…</p>}>
           <OperationPlanDialog
@@ -308,9 +352,15 @@ export default function PythonProjectReport({ report, path, stale, canPlan, onFi
             initialAction="install"
             projectPythonInstall={exact}
             onClose={() => closeExact(exact)}
-            onFinished={() => {
+            onFinished={(completion) => {
+              if (!exact.current()) return;
               closeExact(exact);
-              onFinished(false);
+              const next = {
+                offer: exact.offer,
+                verified: completion === "verifiedExactPythonInstall",
+              };
+              activeReceipt.current = next;
+              setReceipt(next);
             }}
           />
         </Suspense>

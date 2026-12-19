@@ -25,7 +25,9 @@ interface Props {
   reviewSnapshot?: InventorySnapshot;
   installationId: string | null;
   onClose: () => void;
-  onFinished: (completion?: "verifiedExactNodeInstall" | "unknown") => void;
+  onFinished: (
+    completion?: "verifiedExactNodeInstall" | "verifiedExactPythonInstall" | "unknown",
+  ) => void;
   initialAction?: "install" | "unbind" | "bind";
   projectNodeInstall?: { version: string; current: () => boolean };
   pythonProjectReviewCurrent?: () => boolean;
@@ -399,7 +401,7 @@ export default function OperationPlanDialog({
     setExecuting(true);
     setError("");
     setMessage("");
-    let verifiedExactNodeInstall = false;
+    let verifiedExactInstall = false;
     try {
       const result = await operationExecute(plan.planId);
       if (
@@ -408,9 +410,9 @@ export default function OperationPlanDialog({
         result.action !== plan.action
       )
         throw new Error("执行结果与当前工具计划不匹配，请查看任务记录并重新核对来源");
-      if (projectNodeInstall) {
+      if (exactInstall) {
         const required = ["preflight", "command", "refresh", "verify"];
-        verifiedExactNodeInstall =
+        verifiedExactInstall =
           result.schemaVersion === 1 &&
           result.action === "install" &&
           result.status === "completed" &&
@@ -448,9 +450,11 @@ export default function OperationPlanDialog({
         setCancelling(false);
         setPlan(null);
       }
-      if (!projectNodeInstall && reviewCurrent()) onFinished();
-      else if (projectNodeInstall?.current())
-        onFinished(verifiedExactNodeInstall ? "verifiedExactNodeInstall" : "unknown");
+      if (reviewCurrent()) {
+        if (!exactInstall) onFinished();
+        else if (!verifiedExactInstall) onFinished("unknown");
+        else onFinished(python ? "verifiedExactPythonInstall" : "verifiedExactNodeInstall");
+      }
     }
   }
   async function cancel() {

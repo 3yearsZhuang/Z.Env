@@ -93,6 +93,7 @@ function PythonChecks(props: CheckProps) {
         <PythonProjectReport
           report={state.report}
           path={path}
+          refreshing={state.loading}
           stale={state.stale}
           canPlan={active && !state.stale && !props.dirty && !props.needsReload && !props.busy}
           onFinished={(bound) => {
