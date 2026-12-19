@@ -7,6 +7,7 @@ import {
   discoverProjects,
   installAllProject,
   readProjectConfig,
+  presetParseTools,
   writeProjectConfig,
   type DiscoveredProject,
 } from "../api";
@@ -16,6 +17,7 @@ import type { TomlEditorProps } from "./TomlEditor";
 vi.mock("../api", () => ({
   discoverProjects: vi.fn(),
   readProjectConfig: vi.fn(),
+  presetParseTools: vi.fn(),
   writeProjectConfig: vi.fn(),
   installAllProject: vi.fn(),
   detectToolSources: vi.fn(),
@@ -499,4 +501,64 @@ it("explicitly reviews the loaded configuration against the draft without export
   expect(review.textContent).not.toContain("fixture-later-value");
   expect(vi.mocked(readProjectConfig)).toHaveBeenCalledTimes(reads);
   expect(writeProjectConfig).not.toHaveBeenCalled();
+});
+
+it("reviews two exact loaded declarations only after explicit action and retires an edited frame", async () => {
+  const body = '[tools]\nnode = "22.1.0"\npython = "3.13.1"';
+  vi.mocked(readProjectConfig).mockResolvedValue({
+    path: "/work/project-1/mise.toml",
+    original: body,
+    content: body,
+  });
+  let done: ((rows: { name: string; version: string }[]) => void) | undefined;
+  vi.mocked(presetParseTools).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        done = resolve;
+      }),
+  );
+  const rows = [
+    { name: "node", version: "22.1.0" },
+    { name: "python", version: "3.13.1" },
+  ];
+  render(<ProjectsView />);
+  fireEvent.click(await screen.findByRole("button", { name: "载入 project-1" }));
+  const start = async () =>
+    fireEvent.click(await screen.findByRole("button", { name: "复核项目配方草稿" }));
+  expect(presetParseTools).not.toHaveBeenCalled();
+  await start();
+  const editor = await screen.findByRole("textbox", { name: "配置内容" });
+  fireEvent.change(editor, { target: { value: body + "\n# change" } });
+  await act(async () => done?.(rows));
+  expect(screen.queryByText(/Node.js：22.1.0/)).toBeNull();
+  fireEvent.change(editor, { target: { value: body } });
+  await start();
+  await act(async () => done?.(rows));
+  expect(screen.getByText("Node.js：22.1.0；Python：3.13.1")).toBeTruthy();
+  vi.mocked(readProjectConfig).mockResolvedValueOnce({
+    path: "/work/project-2/mise.toml",
+    original: '\u00a0[tools]\nnode = "22.1.0"',
+    content: '\u00a0[tools]\nnode = "22.1.0"',
+  });
+  fireEvent.click(screen.getByRole("button", { name: "关闭项目" }));
+  fireEvent.click(await screen.findByRole("button", { name: "载入 project-2" }));
+  await start();
+  expect(screen.getByText(/声明有歧义或超出核对范围/)).toBeTruthy();
+  expect(screen.queryByText(/Python：未声明/)).toBeNull();
+  expect(presetParseTools).toHaveBeenCalledTimes(2);
+
+  vi.mocked(readProjectConfig).mockResolvedValueOnce({
+    path: "/work/project-3/mise.toml",
+    original: '[tools]\nnode = "22.1.0"',
+    content: '[tools]\nnode = "22.1.0"',
+  });
+  fireEvent.click(screen.getByRole("button", { name: "关闭项目" }));
+  fireEvent.click(await screen.findByRole("button", { name: "载入 project-3" }));
+  await start();
+  expect(screen.queryByText(/Python：未声明/)).toBeNull();
+  await act(async () => done?.(rows.slice(0, 1)));
+  expect(screen.getByText("Node.js：22.1.0；Python：未声明")).toBeTruthy();
+  expect(readProjectConfig).toHaveBeenCalledTimes(3);
+  expect(writeProjectConfig).not.toHaveBeenCalled();
+  expect(installAllProject).not.toHaveBeenCalled();
 });

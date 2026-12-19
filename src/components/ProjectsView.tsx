@@ -1,3 +1,4 @@
+import ProjectRecipeDraft from "./ProjectRecipeDraft";
 import ProjectWorktreeLink from "./ProjectWorktreeLink";
 import ProjectDraftReview from "./ProjectDraftReview";
 import { SearchBinding } from "./WorkspaceSearch";
@@ -98,7 +99,13 @@ export default function ProjectsView({
   const { path, setPath, content, setContent, target, original } = editor;
   const presets = useUserPresets();
   const [session, setSession] = useState(0);
-  const [stage, setStage] = useState<ProjectStage>("environment");
+  const [stage, setStageValue] = useState<ProjectStage>("environment");
+  const recipeScope = useRef(Symbol());
+  const displayedRecipeScope = recipeScope.current;
+  function setStage(next: ProjectStage) {
+    if (next !== stage) recipeScope.current = Symbol();
+    setStageValue(next);
+  }
   const [agent, setAgent] = useState<Client>();
   const loaded = session > 0;
   const [pending, setPending] = useState<ProjectAction | null>(null);
@@ -763,6 +770,7 @@ export default function ProjectsView({
                   value={content}
                   onChange={(value) => {
                     if (!operationRef.current) {
+                      if (value !== content) recipeScope.current = Symbol();
                       setContent(value);
                       setNotice(null);
                     }
@@ -773,6 +781,26 @@ export default function ProjectsView({
                 />
               </Suspense>
             </div>
+            {enabled.development &&
+              active &&
+              visibleStage === "environment" &&
+              target &&
+              original !== null &&
+              content === original &&
+              !busy &&
+              !environmentChanged &&
+              (filename === "mise.toml" || filename === ".mise.toml") && (
+                <ProjectRecipeDraft
+                  key={session}
+                  target={target}
+                  body={original}
+                  current={() =>
+                    recipeScope.current === displayedRecipeScope &&
+                    prepareProject.current === displayedPrepareProject &&
+                    !operationRef.current
+                  }
+                />
+              )}
             {active && visibleStage === "environment" && target && hasEdits && !busy && (
               <ProjectDraftReview
                 key={session}
