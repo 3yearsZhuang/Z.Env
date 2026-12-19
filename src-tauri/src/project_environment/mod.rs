@@ -496,8 +496,31 @@ fn selected_root(path: &str) -> Result<std::path::PathBuf, &'static str> {
     Ok(root)
 }
 
+pub(crate) enum ProjectSource {
+    Editor,
+    Path,
+}
+
 pub fn inspect(
     request: &EnvironmentRequest,
+    snapshot: &InventorySnapshot,
+    options: &NodeScanOptions,
+    global: &Path,
+    cancellation: &CancellationToken,
+) -> Result<ProjectEnvironment, String> {
+    inspect_with_source(
+        request,
+        ProjectSource::Path,
+        snapshot,
+        options,
+        global,
+        cancellation,
+    )
+}
+
+pub(crate) fn inspect_with_source(
+    request: &EnvironmentRequest,
+    source: ProjectSource,
     snapshot: &InventorySnapshot,
     options: &NodeScanOptions,
     global: &Path,
@@ -514,8 +537,13 @@ pub fn inspect(
         return Err("项目核对已取消".into());
     }
     // 编辑器传入的是已确认的具体配置文件。配方也可独立传入尚未打开的目录。
-    let target = match path.file_name().and_then(|p| p.to_str()) {
-        Some(name @ ("mise.toml" | ".mise.toml")) => {
+    let target = match source {
+        ProjectSource::Editor => {
+            let Some(name @ ("mise.toml" | ".mise.toml")) =
+                path.file_name().and_then(|p| p.to_str())
+            else {
+                return Err("请重新读取项目配置".into());
+            };
             let parent = path
                 .parent()
                 .and_then(|dir| dir.to_str())
@@ -524,7 +552,9 @@ pub fn inspect(
             crate::project::check_project_file(&file).map_err(|e| e.to_string())?;
             file
         }
-        _ => crate::project::target(&request.path).map_err(|_| "无法定位项目配置目标")?,
+        ProjectSource::Path => {
+            crate::project::target(&request.path).map_err(|_| "无法定位项目配置目标")?
+        }
     };
     let directory = target.parent().ok_or("项目目录无效")?.to_path_buf();
     let directory_before = files::directory_stamp(&directory).map_err(|_| "无法核对项目目录")?;

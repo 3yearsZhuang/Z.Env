@@ -87,6 +87,20 @@ describe("项目发现与编辑流程", () => {
     expect(scrolled).not.toContain(editor);
   });
 
+  it("离开准备环境时卸载核对弹窗，返回后重新核对同一个工具", async () => {
+    render(<ProjectsView />);
+    fireEvent.click(await screen.findByRole("button", { name: "载入 project-1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "核对环境" }));
+    const previous = await screen.findByRole("button", { name: "完成项目环境操作" });
+    fireEvent.click(screen.getByRole("button", { name: "AI 配置" }));
+    await screen.findByText("项目 AI · " + projects[0].path);
+    expect(previous.isConnected).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "准备环境" }));
+    const next = await screen.findByRole("button", { name: "完成项目环境操作" });
+    expect(next).not.toBe(previous);
+    expect(next.dataset.tool).toBe(previous.dataset.tool);
+  });
+
   it("Python 项目无需先保存空文件即可核对和预览，编辑后保护草稿", async () => {
     vi.mocked(discoverProjects).mockResolvedValueOnce([
       { ...projects[0], hasMiseToml: false, tools: ["python"] },

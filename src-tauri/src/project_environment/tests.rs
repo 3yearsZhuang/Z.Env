@@ -19,6 +19,18 @@ fn redirected_editor_project_is_rejected_before_reading_or_probing_either_tool()
     let other = root.with_file_name("moved");
     let mut node = f.request(true);
     node.path = root.join("mise.toml").to_string_lossy().into();
+    node.probe = false;
+    let before = inspect_with_source(
+        &node,
+        ProjectSource::Editor,
+        &f.snapshot,
+        &f.options,
+        &f.global,
+        &Default::default(),
+    )
+    .unwrap();
+    assert_eq!(before.configuration_path, node.path);
+    node.probe = true;
     let python = PythonProjectRequest {
         request_id: "check-python".into(),
         snapshot_request_id: f.snapshot.request_id.clone(),
@@ -27,12 +39,40 @@ fn redirected_editor_project_is_rejected_before_reading_or_probing_either_tool()
     std::fs::rename(&root, &other).unwrap();
     std::os::unix::fs::symlink(other, &root).unwrap();
     assert!(
-        matches!(inspect(&node, &f.snapshot, &f.options, &f.global, &Default::default()), Err(e) if e.contains("项目目录已变化"))
+        matches!(inspect_with_source(&node, ProjectSource::Editor, &f.snapshot, &f.options, &f.global, &Default::default()), Err(e) if e.contains("项目目录已变化"))
     );
     assert!(
         matches!(inspect_python_project(&f.snapshot, &python), Err(e) if e.contains("项目目录已变化"))
     );
     assert!(!f._root.path().join("started").exists());
+}
+
+#[test]
+fn a_recipe_directory_named_like_a_config_is_not_an_editor_file() {
+    let f = Fixture::new();
+    let dir = f
+        .project
+        .canonicalize()
+        .unwrap()
+        .with_file_name("mise.toml");
+    std::fs::create_dir(&dir).unwrap();
+    let mut request = f.request(false);
+    request.path = dir.to_string_lossy().into_owned();
+    let check = |source| {
+        inspect_with_source(
+            &request,
+            source,
+            &f.snapshot,
+            &f.options,
+            &f.global,
+            &Default::default(),
+        )
+    };
+    assert_eq!(
+        Path::new(&check(ProjectSource::Path).unwrap().project_directory),
+        dir
+    );
+    assert!(check(ProjectSource::Editor).is_err());
 }
 
 fn script(path: &Path, text: &str) {

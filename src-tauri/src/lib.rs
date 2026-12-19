@@ -909,7 +909,14 @@ async fn project_environment(
     tauri::async_runtime::spawn_blocking(move || {
         lease
             .read_snapshot(&expected, |snapshot, token| {
-                project_environment::inspect(&request, snapshot, &options, &global, token)
+                project_environment::inspect_with_source(
+                    &request,
+                    project_environment::ProjectSource::Editor,
+                    snapshot,
+                    &options,
+                    &global,
+                    token,
+                )
             })
             .map_err(|e| e.to_string())?
     })

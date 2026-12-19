@@ -110,6 +110,8 @@ export default function ProjectsView({
   const [notice, setNotice] = useState<string | null>(null);
   const [environmentRefresh, setEnvironmentRefresh] = useState(0);
   const [environmentChanged, setEnvironmentChanged] = useState(false);
+  const prepareProject = useRef(Symbol());
+  const displayedPrepareProject = prepareProject.current;
   const editorSection = useRef<HTMLElement>(null);
   const feedback = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -127,9 +129,7 @@ export default function ProjectsView({
   const dirty = loaded && (original === null || content !== original);
   const hasEdits = dirty && (original !== null || content.length > 0);
   const directory = target ? projectDirectory(target) : "";
-  const [launchOpen, setLaunchOpen] = useState(false);
-  const prepareProject = useRef(Symbol());
-  const displayedPrepareProject = prepareProject.current;
+  const [launchOpen, setLaunchVisible] = useState(false);
   const canLaunch = !!directory && enabled.development;
   const visibleStage = directory
     ? stage === "ai" && !enabled.ai
@@ -155,7 +155,7 @@ export default function ProjectsView({
       );
   }, [active, canRegister]);
   useEffect(() => {
-    if (!canLaunch || !active) setLaunchOpen(false);
+    if (!canLaunch || !active) setLaunchVisible(false);
   }, [active, canLaunch]);
   const checksSection = useRef<HTMLDivElement>(null);
   const focusChecksOnOpen = useRef(false);
@@ -354,6 +354,10 @@ export default function ProjectsView({
       setBindLoading(false);
     }
   }
+  function openPreparedProject() {
+    if (prepareProject.current !== displayedPrepareProject || operationRef.current) return;
+    setLaunchOpen(true);
+  }
   function openBindDialog() {
     if (operationRef.current) return;
     setBindOpen(true);
@@ -467,10 +471,9 @@ export default function ProjectsView({
   const canSave = !busy && !!target && !environmentChanged;
   const filename = target?.split(/[\\/]/).pop() || "mise.toml";
 
-  function openPreparedProject() {
-    if (prepareProject.current !== displayedPrepareProject || operationRef.current) return;
-    setStage("develop");
-    setLaunchOpen(true);
+  function setLaunchOpen(open: boolean) {
+    if (open) setStage("develop");
+    setLaunchVisible(open);
   }
   const environmentContent = (
     <>
@@ -870,14 +873,13 @@ export default function ProjectsView({
 
       {enabled.development && target && (
         <div ref={checksSection} tabIndex={-1} className="project-checks" hidden={!checking}>
-          {checking && (
+          {checking && active && visibleStage === "environment" && (
             <Suspense fallback={<p role="status">正在加载项目环境核对…</p>}>
               <ProjectEnvironmentPanel
                 key={session}
                 preferredTool={checking}
                 onSelectTool={setChecking}
                 path={target}
-                active={active && visibleStage === "environment"}
                 dirty={hasEdits}
                 needsReload={environmentChanged}
                 busy={busy}
@@ -993,7 +995,7 @@ export default function ProjectsView({
               busy={busy}
               open={launchOpen && active}
               sessions={canRegister && active ? sessions : undefined}
-              onOpenChange={setLaunchOpen}
+              onOpenChange={setLaunchVisible}
             />
             {visibleStage === "develop" && enabled.ai && (
               <Button variant="outline" disabled={busy} onClick={() => setStage("ai")}>
