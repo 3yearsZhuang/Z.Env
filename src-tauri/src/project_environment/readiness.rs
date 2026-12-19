@@ -132,6 +132,9 @@ pub fn project_readiness(path: &str) -> Result<ProjectReadiness, &'static str> {
     let root = Path::new(path)
         .canonicalize()
         .map_err(|_| "项目目录不可读取")?;
+    if !crate::project::matches_directory(Path::new(path), &root) {
+        return Err("项目目录已变化，请重新读取项目配置。");
+    }
     let before = directory_stamp(&root).map_err(|_| "无法核对项目目录")?;
     let mut reader = Reader::local();
     let (node, _) = load_project(&root, &mut reader);
@@ -192,7 +195,7 @@ mod tests {
         let project = root.path().join("empty");
         fs::create_dir(&project).unwrap();
         fs::write(root.path().join(".node-version"), "22").unwrap();
-        let result = project_readiness(project.to_str().unwrap()).unwrap();
+        let result = project_readiness(project.canonicalize().unwrap().to_str().unwrap()).unwrap();
         assert_eq!(result.node.state, RequirementState::Unspecified);
         assert!(result.manifests.is_empty());
         assert_eq!(fs::read_dir(project).unwrap().count(), 0);
@@ -200,7 +203,7 @@ mod tests {
     #[test]
     fn local_declarations_lock_conflict_and_file_markers_only() {
         let root = tempfile::tempdir().unwrap();
-        let dir = root.path();
+        let dir = root.path().canonicalize().unwrap();
         for (file, text) in [
             (
                 "package.json",
@@ -232,6 +235,20 @@ mod tests {
     }
     #[cfg(unix)]
     #[test]
+    fn redirected_project_is_not_a_new_source_of_readiness_evidence() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().canonicalize().unwrap();
+        let link = root.join("chosen");
+        let other = root.join("other");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join(".node-version"), "22").unwrap();
+        std::os::unix::fs::symlink(&other, &link).unwrap();
+        assert!(
+            matches!(project_readiness(link.to_str().unwrap()), Err(e) if e.contains("目录已变化"))
+        );
+    }
+    #[cfg(unix)]
+    #[test]
     fn links_and_malformed_declarations_cannot_produce_good_evidence() {
         let t = tempfile::tempdir().unwrap();
         let dir = t.path().join("project");
@@ -240,7 +257,7 @@ mod tests {
         std::os::unix::fs::symlink(t.path().join("version"), dir.join(".nvmrc")).unwrap();
         std::os::unix::fs::symlink(t.path(), dir.join(".codex")).unwrap();
         fs::write(dir.join(".python-version"), "PRIVATE").unwrap();
-        let report = project_readiness(dir.to_str().unwrap()).unwrap();
+        let report = project_readiness(dir.canonicalize().unwrap().to_str().unwrap()).unwrap();
         assert_eq!(report.node.state, RequirementState::Unknown);
         assert_eq!(report.unknown, vec![".codex/config.toml"]);
         assert!(!serde_json::to_string(&report).unwrap().contains("PRIVATE"));

@@ -224,6 +224,10 @@ impl Context {
             return err("请选择已存在的项目目录");
         }
         let root = path.canonicalize()?;
+        // 从已读项目切页、刷新、预览和确认都先核对目录，再按目录查找私有配置库。
+        if !crate::project::matches_directory(path, &root) {
+            return err("项目目录已变化，请重新读取项目配置。");
+        }
         if root.parent().is_none() || root.to_str().is_none() {
             return err("项目路径无效");
         }

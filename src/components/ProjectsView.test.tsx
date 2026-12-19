@@ -332,6 +332,8 @@ it("最近项目已移动时显示读取错误，不更新最近项目或写入�
 describe("项目 AI 目录验收", () => {
   it("普通载入遇到目录变化时，点击读取配置重试也不能接受其他目录", async () => {
     const onOpened = vi.fn();
+    const selected = "/work/project-1 ";
+    vi.mocked(discoverProjects).mockResolvedValueOnce([{ ...projects[0], path: selected }]);
     vi.mocked(readProjectConfig).mockResolvedValue({
       path: "/other/mise.toml",
       content: "",
@@ -344,7 +346,7 @@ describe("项目 AI 目录验收", () => {
     fireEvent.click(screen.getByRole("button", { name: "读取配置" }));
     expect((await screen.findByRole("alert")).textContent).toContain("会话目录已变化");
     expect(readProjectConfig).toHaveBeenCalledTimes(2);
-    expect(readProjectConfig).toHaveBeenLastCalledWith(projects[0].path, projects[0].path);
+    expect(readProjectConfig).toHaveBeenLastCalledWith(selected, selected);
     expect(onOpened).not.toHaveBeenCalled();
     expect(screen.queryByText(/项目 AI ·/)).toBeNull();
   });

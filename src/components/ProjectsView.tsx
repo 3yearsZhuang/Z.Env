@@ -303,7 +303,8 @@ export default function ProjectsView({
       setError("请输入项目目录或 mise.toml 文件路径");
       return;
     }
-    loadProjectAt(path.trim(), "input");
+    // 路径末尾的空格可能是文件名的一部分，重试时必须保留已选目录。
+    loadProjectAt(path, "input");
   }
   function handlePickDir() {
     void runOperation("picking", async () => {

@@ -51,7 +51,7 @@ pub fn read(path: &str) -> Result<ProjectDocument, AppError> {
 }
 
 // 不再解析期望路径。目录在选择后被链接替换时，重新 canonicalize 两边会丢失这一变化。
-fn matches_directory(expected: &Path, actual: &Path) -> bool {
+pub(crate) fn matches_directory(expected: &Path, actual: &Path) -> bool {
     if expected == actual {
         return true;
     }
@@ -143,15 +143,33 @@ pub fn read_selected(
     })
 }
 
+fn check_save_target(file: &Path, selected: &Path) -> Result<(), AppError> {
+    let parent = selected
+        .parent()
+        .ok_or_else(|| AppError::Other("项目目录无效".into()))?;
+    check_directory(file, parent)?;
+    if file.file_name() != selected.file_name()
+        || !matches_directory(parent, &parent.canonicalize()?)
+    {
+        return Err(AppError::Other(
+            "项目配置目标已变化，请重新读取项目。".into(),
+        ));
+    }
+    check_project_file(file)
+}
+
 pub fn save(path: &str, content: &str, original: Option<&str>) -> Result<String, AppError> {
     let target = target(path)?;
     // 编辑器保存的是上次读取返回的配置文件，不能随目录重定向到另一个项目。
-    let parent = Path::new(path)
-        .parent()
-        .ok_or_else(|| AppError::Other("项目目录无效".into()))?;
-    check_directory(&target, parent)?;
-    check_project_file(&target)?;
-    config::update(&target, Some(original), |_| Ok(content.into()))?;
+    config::update_text_checked(
+        &target,
+        Some(original),
+        |file| check_save_target(file, Path::new(path)),
+        |_| {
+            config::parse(content)?;
+            Ok(content.into())
+        },
+    )?;
     Ok(format!("已保存到 {}", target.display()))
 }
 
@@ -172,6 +190,36 @@ mod tests {
         assert_eq!(Path::new(&doc.path), selected.join("mise.toml"));
         let error = read_selected(other.to_str().unwrap(), Some(expected)).unwrap_err();
         assert!(error.to_string().contains("会话目录已变化"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn switching_directories_during_an_edit_creates_neither_backup_nor_write() {
+        use std::{fs, os::unix::fs::symlink};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let selected = root.join("chosen");
+        let other = root.join("other");
+        let file = selected.join("mise.toml");
+        for dir in [&selected, &other] {
+            fs::create_dir(dir).unwrap();
+            fs::write(dir.join("mise.toml"), "# same").unwrap();
+        }
+        let result = config::update_text_checked(
+            &file,
+            Some(Some("# same")),
+            |current| check_save_target(current, &file),
+            |_| {
+                fs::rename(&selected, root.join("old"))?;
+                symlink(&other, &selected)?;
+                Ok("# changed".into())
+            },
+        );
+        assert!(result.is_err());
+        for dir in [root.join("old"), other] {
+            assert_eq!(fs::read_to_string(dir.join("mise.toml")).unwrap(), "# same");
+            assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+        }
     }
 
     #[cfg(unix)]
@@ -211,12 +259,17 @@ mod tests {
     #[test]
     fn windows_discovery_accepts_drive_and_unc_prefixes_only_for_matching_paths() {
         let tmp = tempfile::tempdir().unwrap();
-        let raw = tmp.path().to_str().unwrap();
-        let doc = read_selected(raw, Some(raw)).unwrap();
-        assert_eq!(
-            Path::new(&doc.path).parent().unwrap(),
-            tmp.path().canonicalize().unwrap()
-        );
+        // TEMP 可能包含短文件名。固定发现时的真实目录，只改变待验证的前缀。
+        let root = tmp.path().canonicalize().unwrap();
+        let actual = root.to_str().unwrap();
+        let plain = if let Some(unc) = actual.strip_prefix(r"\\?\UNC\") {
+            format!(r"\\{unc}")
+        } else {
+            actual.strip_prefix(r"\\?\").unwrap_or(actual).to_owned()
+        };
+        let doc = read_selected(&plain, Some(&plain)).unwrap();
+        assert_eq!(Path::new(&doc.path).parent().unwrap(), root);
+        assert!(read_selected(&plain, Some(&format!(r"{plain}\other"))).is_err());
         for (plain, extended, valid) in [
             (r"C:\repo", r"\\?\C:\repo", true),
             (r"\\host\share\repo", r"\\?\UNC\host\share\repo", true),
