@@ -1,7 +1,5 @@
-.ai-context,
 .ai-toolbar,
 .ai-foot,
-.ai-project,
 .ai-item,
 .ai-clients,
 .ai-clients button,
@@ -20,14 +18,6 @@
 .ai-panel {
   overflow: hidden;
 }
-.ai-context {
-  padding: var(--gap-grid) var(--gap-block);
-}
-.ai-context strong {
-  overflow-wrap: anywhere;
-}
-.ai-context code,
-.ai-project code,
 .ai-item p,
 .ai-foot,
 .ai-help,
@@ -41,36 +31,12 @@
   display: block;
   color: inherit;
 }
-.ai-item p,
-.ai-project code {
+.ai-item p {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ai-context code {
-  flex: 1;
-  min-width: 0;
-  user-select: text;
-}
-.ai-project {
-  width: 100%;
-  padding: var(--gap-grid) var(--pad-card);
-  text-align: left;
-  border-top: 1px solid var(--border);
-  gap: var(--gap-grid);
-}
-.ai-project:hover {
-  background: var(--surface-2);
-}
-.ai-project span {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  flex: 1;
-}
-.ai-project svg,
-.ai-context svg,
 .ai-actions {
   color: var(--muted-foreground);
 }
@@ -91,41 +57,6 @@
 .ai-config-toolbar .ai-search {
   flex: 0 1 200px;
 }
-.ai-categories,
-.ai-categories button {
-  display: flex;
-  align-items: center;
-}
-.ai-categories {
-  gap: clamp(12px, 1.8vw, 28px);
-  margin-right: auto;
-}
-.ai-categories button {
-  position: relative;
-  color: var(--glass-dim);
-  font-weight: 550;
-  font-size: var(--fs-md);
-  gap: var(--gap-tight);
-  min-height: 32px;
-  white-space: nowrap;
-}
-.ai-categories button:is(:hover, [aria-pressed="true"]) {
-  color: var(--primary);
-}
-.ai-categories button[aria-pressed="true"]::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 calc(-1 * var(--gap-block) - 1px);
-  height: 3px;
-  border-radius: var(--r-pill);
-  background: currentColor;
-}
-@media (forced-colors: active) {
-  .ai-categories button[aria-pressed="true"] {
-    text-decoration: underline;
-    text-underline-offset: var(--gap-micro);
-  }
-}
 .ai-search svg {
   pointer-events: none;
   position: absolute;
@@ -137,17 +68,6 @@
   height: 32px;
   font-size: var(--fs-base);
   padding-left: 32px;
-}
-.ai-categories span {
-  font-size: var(--fs-sm);
-  background: var(--primary-soft);
-  border-radius: var(--r-pill);
-  padding: 0 6px;
-  font-variant-numeric: tabular-nums;
-}
-.ai-categories [aria-pressed="true"] span {
-  background: var(--action-fill);
-  color: var(--action-ink);
 }
 .ai-row {
   display: grid;
@@ -304,20 +224,6 @@
   background: var(--success-soft);
 }
 @container (max-width: 722px) {
-  .ai-categories {
-    flex-basis: 100%;
-    border-bottom: 1px solid var(--border);
-    margin-bottom: var(--gap-micro);
-  }
-  .ai-categories button {
-    min-height: 40px;
-  }
-  .ai-categories button[aria-pressed="true"]::after {
-    bottom: -1px;
-  }
-  .ai-config-toolbar .ai-search {
-    flex: 1;
-  }
 }
 @container (max-width:690px) {
   .ai-row {
@@ -336,19 +242,9 @@
     padding-inline: var(--gap-tight);
     gap: var(--gap-micro);
   }
-  .ai-context {
-    flex-wrap: wrap;
-  }
-  .ai-context code {
-    flex: 0 0 100%;
-    order: 3;
-  }
   .ai-search {
     flex: 0 0 100%;
     width: 100%;
-  }
-  .ai-toolbar:not(.ai-config-toolbar) .ai-search {
-    order: 3;
   }
   .ai-categories {
     width: 100%;
@@ -367,4 +263,11 @@
   .ai-names {
     grid-template-columns: 1fr;
   }
+}
+
+.ai-workflow-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-tight);
 }

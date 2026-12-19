@@ -90,6 +90,8 @@ describe("项目编辑会话", () => {
     ["/work/demo\\", "/work/demo\\/mise.toml"],
     ["C:\\", "C:\\mise.toml"],
     ["\\\\server\\share\\repo", "\\\\server\\share\\repo\\.mise.toml"],
+    ["C:\\", "\\\\?\\C:\\mise.toml"],
+    ["\\\\server\\share\\repo\\", "\\\\?\\UNC\\server\\share\\repo\\.mise.toml"],
   ])("精确目录检查按实际路径分隔符处理 %s", async (directory, target) => {
     vi.mocked(readProjectConfig).mockResolvedValue({ path: target, content: "", original: "" });
     const { result } = renderHook(useProjectEditor);
@@ -101,6 +103,10 @@ describe("项目编辑会话", () => {
     ["/work/demo", "/work/demo\\mise.toml"],
     ["C:\\repo", "D:\\repo\\mise.toml"],
     ["\\\\server\\share\\repo", "\\\\other\\share\\repo\\mise.toml"],
+    ["\\\\server\\share\\repo", "\\\\?\\UNC\\server\\other\\repo\\mise.toml"],
+    ["C:\\repo", "\\\\?\\C:\\Repo\\mise.toml"],
+    ["C:\\repo", "\\\\.\\C:\\repo\\mise.toml"],
+    ["/work/repo", "/work/repo/mise.toml/mise.toml"],
   ])("精确目录检查不折叠大小写或混用分隔符：%s → %s", async (directory, target) => {
     vi.mocked(readProjectConfig).mockResolvedValue({ path: target, content: "", original: "" });
     const { result } = renderHook(useProjectEditor);

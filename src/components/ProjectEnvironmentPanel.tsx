@@ -21,6 +21,7 @@ import PythonProjectReport from "./PythonProjectReport";
 import { useProjectEnvironment, usePythonProjectEnvironment } from "../lib/useProjectEnvironment";
 import "./ProjectEnvironmentPanel.css";
 import { Button } from "./ui/button";
+import { ProjectToolSelector, type Tool } from "./ProjectToolSelector";
 const OperationPlanDialog = lazy(() => import("./OperationPlanDialog"));
 const MATCH: Record<RequirementMatch, string> = {
   satisfied: "满足声明",
@@ -69,8 +70,7 @@ interface Props {
   refreshKey: number;
   onChanged: () => void;
 }
-type Tool = "node" | "python";
-type CheckProps = Props & { selector: ReactNode };
+type CheckProps = Props;
 
 export default function ProjectEnvironmentPanel({
   preferredTool = "node",
@@ -80,17 +80,15 @@ export default function ProjectEnvironmentPanel({
   const [localTool, setLocalTool] = useState<Tool>(preferredTool);
   const selected = onSelectTool ? preferredTool : localTool;
   const select = onSelectTool ?? setLocalTool;
-  const selector = (
-    <div className="project-tool-select" role="group" aria-label="核对项目环境">
-      {(["node", "python"] as const).map((tool) => (
-        <button key={tool} aria-pressed={selected === tool} onClick={() => select(tool)}>
-          {tool === "node" ? "Node.js" : "Python"}
-        </button>
-      ))}
+  const Checks = selected === "python" ? PythonChecks : NodeChecks;
+  return (
+    <div className="project-environment-sections">
+      <ProjectToolSelector selected={selected} select={select} />
+      <div id="project-runtime-check">
+        <Checks {...props} />
+      </div>
     </div>
   );
-  const Checks = selected === "python" ? PythonChecks : NodeChecks;
-  return <Checks {...props} selector={selector} />;
 }
 
 function PythonChecks(props: CheckProps) {
@@ -163,7 +161,6 @@ type InstallReadback = {
 };
 
 function NodeChecks({
-  selector,
   path,
   active = true,
   dirty,
@@ -373,7 +370,6 @@ function NodeChecks({
     <CheckFrame
       title="Node"
       state={state}
-      selector={selector}
       active={active}
       busy={busy}
       dirty={dirty}
@@ -654,14 +650,13 @@ function NodeChecks({
 function CheckFrame({
   title,
   state,
-  selector,
   active = true,
   busy,
   dirty,
   needsReload,
   onRefresh,
   children,
-}: Pick<CheckProps, "selector" | "active" | "busy" | "dirty" | "needsReload"> & {
+}: Pick<CheckProps, "active" | "busy" | "dirty" | "needsReload"> & {
   title: "Node" | "Python";
   onRefresh?: () => void;
   state: ReturnType<typeof useProjectEnvironment> | ReturnType<typeof usePythonProjectEnvironment>;
@@ -676,7 +671,6 @@ function CheckFrame({
       <div className="project-env-heading">
         <div className="project-env-actions">
           <h2>项目环境</h2>
-          {selector}
         </div>
         <div className="project-env-actions">
           <Button

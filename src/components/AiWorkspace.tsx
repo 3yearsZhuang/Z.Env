@@ -1,14 +1,9 @@
 import { SearchBinding } from "./WorkspaceSearch";
 import { useEffect, useRef, useState } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
 import {
   BookOpen,
   Check,
-  ChevronRight,
   FileText,
-  FileCode2,
-  FolderGit2,
-  FolderOpen,
   Pencil,
   Plus,
   RefreshCw,
@@ -17,8 +12,7 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react";
-import { discoverProjects, errorMessage, type DiscoveredProject } from "../api";
-import { projectName } from "../lib/recentProjects";
+import { errorMessage } from "../api";
 import {
   category,
   clients,
@@ -27,11 +21,13 @@ import {
   selectClient,
   type Asset,
   type Category,
+  type Client,
   type Workspace,
 } from "../api/aiWorkspace";
 import AiAssetDialog, { titles, type Intent } from "./AiAssetDialog";
 import { Button } from "./ui/button";
-import { WorkspaceHeader } from "./Navigation";
+import { WorkspaceChoice, WorkspaceChoices } from "./ui/workspace-choices";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Panel } from "./ui/panel";
 import { Notice } from "./ui/notice";
 import { StateBlock } from "./ui/state-block";
@@ -39,12 +35,11 @@ import "./AiWorkspace.css";
 
 interface Props {
   project: string;
-  openProject?: (path: string) => void;
-  onOpened?: (path: string) => void;
   kind?: Category;
   setKind?: (kind: Category) => void;
-  selectProject: (path: string) => void;
   preview?: boolean;
+  agent?: Client;
+  onAgentChange?: (client: Client | undefined) => void;
 }
 
 const sections = {
@@ -91,131 +86,16 @@ function detail({ data }: Asset) {
   }
 }
 
-function ChooseProject({ selectProject, preview }: Pick<Props, "selectProject" | "preview">) {
-  const [projects, setProjects] = useState<DiscoveredProject[]>([]);
-  const [query, setQuery] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [scan, setScan] = useState(0);
-  const [picking, setPicking] = useState(false);
-  useEffect(() => {
-    let current = true;
-    setLoading(true);
-    setError("");
-    discoverProjects()
-      .then((items) => {
-        if (!current) return;
-        setProjects(items);
-      })
-      .catch((e) => {
-        if (current) setError(errorMessage(e));
-      })
-      .finally(() => {
-        if (current) setLoading(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [scan]);
-  const filtered = projects.filter((p) =>
-    (p.name + " " + p.path).toLowerCase().includes(query.trim().toLowerCase()),
-  );
-  async function pick() {
-    if (picking) return;
-    setPicking(true);
-    try {
-      const path = await open({
-        directory: true,
-        multiple: false,
-        title: "选择 AI 工作区的项目目录",
-      });
-      if (typeof path === "string") selectProject(path);
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setPicking(false);
-    }
-  }
-  return (
-    <div className="view ai-view">
-      <WorkspaceHeader
-        page="ai"
-        actions={
-          <Button onClick={() => void pick()} disabled={picking || preview}>
-            <FolderOpen size={16} />
-            选择文件夹
-          </Button>
-        }
-      />
-      {error && <Notice tone="error">{error}</Notice>}
-      <Panel className="ai-panel" variant="flush" spacing="none">
-        <div className="ai-toolbar">
-          <h2>选择项目</h2>
-          <SearchBinding
-            scope="ai"
-            label="搜索 AI 工作区项目"
-            placeholder="搜索项目或路径"
-            value={query}
-            change={setQuery}
-            standaloneClass="ai-search"
-          />
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={loading || picking}
-            onClick={() => setScan((n) => n + 1)}
-          >
-            <RefreshCw size={14} />
-            重新扫描
-          </Button>
-        </div>
-        {loading ? (
-          <StateBlock size="md">正在查找项目…</StateBlock>
-        ) : filtered.length ? (
-          filtered.map((p) => (
-            <button
-              className="ai-project"
-              key={p.path}
-              onClick={() => selectProject(p.path)}
-              disabled={picking}
-            >
-              <FolderGit2 size={18} />
-              <span>
-                <strong>{p.name}</strong>
-                <code title={p.path}>{p.path}</code>
-              </span>
-              <ChevronRight size={16} />
-            </button>
-          ))
-        ) : (
-          <StateBlock
-            icon={query ? Search : FolderOpen}
-            title={query ? "没有匹配的项目" : "没有找到项目，请选择文件夹。"}
-            action={
-              query && (
-                <Button variant="outline" size="sm" onClick={() => setQuery("")}>
-                  清除搜索
-                </Button>
-              )
-            }
-          />
-        )}
-      </Panel>
-      {!preview && <p className="ai-help">首次打开只读取配置。预览并确认后才会写入项目目录。</p>}
-    </div>
-  );
-}
-
 export default function AiWorkspace({
   project,
-  openProject,
-  onOpened,
-  selectProject,
   kind: activeKind,
   setKind: onKindChange,
   preview = false,
+  agent,
+  onAgentChange,
 }: Props) {
-  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [loadedWorkspace, setWorkspace] = useState<Workspace | null>(null);
+  const workspace = loadedWorkspace?.project === project ? loadedWorkspace : null;
   const [localKind, setLocalKind] = useState<Category>("mcp");
   const kind = activeKind ?? localKind;
   const setKind = onKindChange ?? setLocalKind;
@@ -246,8 +126,13 @@ export default function AiWorkspace({
     loadWorkspace(project)
       .then((w) => {
         if (!current) return;
+        if (w.project !== project) {
+          setWorkspace(null);
+          setIntent(null);
+          setError("项目目录已变化。返回项目并重新读取配置后再试。");
+          return;
+        }
         setWorkspace(w);
-        onOpened?.(w.project);
       })
       .catch((e) => {
         if (current) setError(errorMessage(e));
@@ -258,62 +143,61 @@ export default function AiWorkspace({
     return () => {
       current = false;
     };
-  }, [project, refresh, onOpened]);
+  }, [project, refresh]);
 
-  if (!project) return <ChooseProject selectProject={selectProject} preview={preview} />;
+  if (!project) return null;
   const disabled = !!error || loading;
   const current = sections[kind];
   const filter = query.trim().toLowerCase();
-  const items = workspace?.assets.filter((a) => category(a) === kind) ?? [];
+  const available =
+    workspace?.assets.filter((asset) => !agent || asset.clients.includes(agent)) ?? [];
+  const items = available.filter((a) => category(a) === kind);
   const filtered = items.filter((a) =>
     (a.title + " " + a.name + " " + detail(a)).toLowerCase().includes(filter),
   );
   const undo = workspace?.undo;
   const reload = () => setRefresh((n) => n + 1);
+  const undoAction = undo && (
+    <Button
+      variant="ghost"
+      size="sm"
+      disabled={disabled}
+      title={undo.asset.title}
+      onClick={() => setIntent({ ...undo, mode: "undo" })}
+    >
+      <Undo2 size={14} />
+      撤销上次更改
+    </Button>
+  );
   return (
-    <div className="view ai-view">
-      <WorkspaceHeader
-        page="ai"
-        actions={
-          <>
-            {openProject && (
-              <Button
-                variant="outline"
-                size="sm"
-                aria-label="打开当前项目配置"
-                onClick={() => openProject(project)}
-              >
-                <FileCode2 size={15} />
-                项目配置
-              </Button>
-            )}
-            <Button variant="outline" size="sm" disabled={loading} onClick={reload}>
-              <RefreshCw size={14} className={loading ? "workspace-spinner" : ""} />
-              刷新
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => selectProject("")}>
-              <FolderOpen size={15} />
-              切换项目
-            </Button>
-          </>
-        }
-      />
-      <div className="workspace-bar ai-context">
-        <FolderGit2 size={18} />
-        <strong>{projectName(project)}</strong>
-        <code title={project}>{project}</code>
-        {undo && (
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={disabled}
-            title={undo.asset.title}
-            onClick={() => setIntent({ ...undo, mode: "undo" })}
+    <div className="project-stage ai-view">
+      <div className="workspace-bar ai-workflow-toolbar">
+        {onAgentChange && (
+          <Select
+            value={agent ?? "all"}
+            onValueChange={(value) => {
+              onAgentChange(clients.find((client) => client === value));
+              setQuery("");
+            }}
           >
-            <Undo2 size={14} />
-            撤销上次更改
-          </Button>
+            <SelectTrigger aria-label="查看 Agent 配置" size="sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">全部 Agent 配置</SelectItem>
+              {clients.map((client) => (
+                <SelectItem key={client} value={client}>
+                  {clientLabels[client]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )}
+        <Button variant="outline" size="sm" disabled={loading} onClick={reload}>
+          <RefreshCw size={14} className={loading ? "workspace-spinner" : ""} />
+          刷新
+        </Button>
+        {undoAction}
       </div>
       {notice && (
         <Notice tone="success" onDismiss={() => setNotice("")}>
@@ -345,28 +229,35 @@ export default function AiWorkspace({
               )}
             </Notice>
           )}
-          <Panel className="ai-panel" variant="flush" spacing="none">
+          <WorkspaceChoices label="配置类别">
+            {kinds.map((key) => {
+              const tab = sections[key];
+              const count = available.filter((asset) => category(asset) === key).length;
+              return (
+                <WorkspaceChoice
+                  key={key}
+                  label={tab.title}
+                  icon={<tab.icon />}
+                  summary={count + " 项"}
+                  selected={key === kind}
+                  aria-controls="ai-config-panel"
+                  onClick={() => {
+                    setKind(key);
+                    setQuery("");
+                  }}
+                />
+              );
+            })}
+          </WorkspaceChoices>
+          <Panel
+            id="ai-config-panel"
+            className="ai-panel"
+            variant="flush"
+            spacing="none"
+            aria-labelledby="ai-config-title"
+          >
             <div className="ai-toolbar ai-config-toolbar">
-              <h2 className="visually-hidden">{current.title}</h2>
-              <div className="ai-categories" role="group" aria-label="配置类别">
-                {kinds.map((key) => {
-                  const tab = sections[key];
-                  return (
-                    <button
-                      key={key}
-                      aria-pressed={key === kind}
-                      onClick={() => {
-                        setKind(key);
-                        setQuery("");
-                      }}
-                    >
-                      <tab.icon size={16} />
-                      {tab.title}
-                      <span>{workspace.assets.filter((a) => category(a) === key).length}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <h2 id="ai-config-title">{current.title}</h2>
               <SearchBinding
                 scope="ai"
                 label="搜索当前配置"
@@ -387,8 +278,20 @@ export default function AiWorkspace({
             {!filtered.length ? (
               <StateBlock
                 icon={filter ? Search : current.icon}
-                title={filter ? "没有匹配的配置" : "尚未添加" + titles[kind]}
-                detail={filter ? "请尝试其他名称或标识。" : current.hint}
+                title={
+                  filter
+                    ? "没有匹配的配置"
+                    : agent
+                      ? "未向 " + clientLabels[agent] + " 分发此类配置"
+                      : "尚未添加" + titles[kind]
+                }
+                detail={
+                  filter
+                    ? "请尝试其他名称或标识。"
+                    : agent
+                      ? "切换为全部 Agent 配置即可查看并分发已有条目。"
+                      : current.hint
+                }
                 action={
                   filter && (
                     <Button variant="outline" size="sm" onClick={() => setQuery("")}>

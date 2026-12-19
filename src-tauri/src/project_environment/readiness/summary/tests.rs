@@ -7,7 +7,7 @@ fn report(root: &Path, development: bool, ai: bool, containers: bool) -> Readine
         "development":development, "ai":ai, "containers":containers, "maintenance":false
     }))
     .unwrap();
-    project_readiness(root.to_str().unwrap())
+    project_readiness(root.canonicalize().unwrap().to_str().unwrap())
         .unwrap()
         .summarize(modules)
 }
