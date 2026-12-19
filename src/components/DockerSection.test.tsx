@@ -352,3 +352,72 @@ it("compares an explicit, still-current Docker list only within one connection",
   expect(lists).toBe(3);
   expect(confirmWrite).not.toHaveBeenCalled();
 });
+
+it("copies only the current unique Docker loopback mapping using the accepted list", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  const oldClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  const visible = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const timer = vi.spyOn(window, "setTimeout");
+  const mapping = "127.0.0.1:54321->5432/tcp";
+  call.mockImplementation(async (command) => {
+    if (command === "docker_containers")
+      return { ...data, containers: [{ ...row, ports: mapping }, data.containers[1]] };
+    if (command === "docker_container_stats")
+      return { id: row.id, cpu: "", memory: "", network: "", disk: "", pids: "" };
+    if (command === "docker_container_logs") return { id: row.id, lines: [] };
+    throw new Error("unexpected command " + command);
+  });
+  try {
+    render(
+      <Modules.Provider value={{ enabled: allModules }}>
+        <ServicesCachesView section="docker" selectSection={vi.fn()} />
+      </Modules.Provider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "查看 web-1 详情" }));
+    const copy = await screen.findByRole("button", { name: "复制回环地址" });
+    const prop = Object.keys(copy).find((key) => key.startsWith("__reactProps$"))!;
+    const held = (Reflect.get(copy, prop) as { onClick: () => void }).onClick;
+    expect(writeText).not.toHaveBeenCalled();
+    fireEvent.click(copy);
+    await screen.findByText("已复制回环地址。");
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("127.0.0.1:54321");
+    visible.mockReturnValue(true);
+    fireEvent(document, new Event("visibilitychange"));
+    visible.mockReturnValue(false);
+    fireEvent(document, new Event("visibilitychange"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "日志" }));
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("docker_container_logs", expect.anything()),
+    );
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "概览与资源" }));
+    expect(screen.queryByRole("button", { name: "复制回环地址" })).toBeNull();
+    await act(async () => held());
+    expect(writeText).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    timer.mockClear();
+    fireEvent.click(button("查看 web-1 详情"));
+    await screen.findByRole("button", { name: "复制回环地址" });
+    const expire = timer.mock.calls.find(
+      ([, delay]) => typeof delay === "number" && delay > 50_000,
+    )?.[0];
+    expect(expire).toBeTypeOf("function");
+    act(() => {
+      if (typeof expire === "function") expire();
+    });
+    expect(screen.queryByRole("button", { name: "复制回环地址" })).toBeNull();
+    expect(call.mock.calls.map(([command]) => command)).toEqual([
+      "docker_containers",
+      "docker_container_stats",
+      "docker_container_logs",
+      "docker_container_stats",
+      "docker_container_stats",
+    ]);
+  } finally {
+    visible.mockRestore();
+    timer.mockRestore();
+    if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});

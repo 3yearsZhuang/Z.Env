@@ -659,6 +659,7 @@ export default function DockerSection({
         <DockerDetails
           data={data}
           row={detail.row}
+          receipt={comparisonReceipt}
           logs={detail.logs}
           close={() => setDetail(null)}
         />
