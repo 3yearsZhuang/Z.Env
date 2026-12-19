@@ -1,9 +1,11 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   PythonCandidate,
   PythonProjectEnvironment,
   VirtualEnvironment,
 } from "../api/pythonProject";
+import { projectDirectory } from "../lib/recentProjects";
+import { useModules } from "../lib/modules";
 import { pythonSourceName } from "../lib/pythonSources";
 import { Button } from "./ui/button";
 
@@ -52,9 +54,114 @@ interface Props {
   onFinished: (bound: boolean) => void;
 }
 
+type PythonOffer = { version: string; current: () => boolean };
+type PythonIntent = PythonOffer & { offer: PythonOffer };
+type LegacyPlan = { target: PythonCandidate | "install" };
+type DialogOwner = PythonIntent | LegacyPlan;
+
 export default function PythonProjectReport({ report, path, stale, canPlan, onFinished }: Props) {
-  const [plan, setPlan] = useState<PythonCandidate | "install" | null>(null);
+  const [legacy, setLegacy] = useState<LegacyPlan>();
   const { virtualEnvironment: env, selection, requirementState: state } = report;
+  const { catalog } = useModules();
+  const activeOffer = useRef<PythonOffer | undefined>(undefined);
+  const dialogOwner = useRef<DialogOwner | undefined>(undefined);
+  const legacyEntry = useMemo(() => ({}), [report, path, stale, canPlan]);
+  const activeLegacyEntry = useRef<object | undefined>(undefined);
+  useLayoutEffect(() => {
+    activeLegacyEntry.current = legacyEntry;
+    return () => {
+      activeLegacyEntry.current = undefined;
+    };
+  }, [legacyEntry]);
+  useLayoutEffect(
+    () => () => {
+      dialogOwner.current = undefined;
+    },
+    [],
+  );
+  const [intent, setIntent] = useState<PythonIntent>();
+  const offer = useMemo(() => {
+    const version = selection.requirement;
+    if (
+      !canPlan ||
+      stale ||
+      catalog?.platform !== "macos" ||
+      report.projectDirectory !== projectDirectory(path) ||
+      !report.inventoryComplete ||
+      state !== "supported" ||
+      env?.state !== "absent" ||
+      selection.kind !== "mise" ||
+      selection.path !== path ||
+      !version ||
+      !/^3\.(?:[89]|[1-9][0-9]{1,2})\.(?:0|[1-9][0-9]{0,2})$/u.test(version) ||
+      !report.declarations.some(
+        (row) =>
+          row.path === path &&
+          (row.source === "mise tools.python" || row.source === "mise tools.core:python"),
+      ) ||
+      !report.declarations.every(
+        (row) =>
+          row.supported && (row.requirement === version || row.requirement === "==" + version),
+      ) ||
+      report.candidates.some((row) => row.requirementMatch !== "mismatch")
+    )
+      return;
+    const start = performance.now();
+    let expired = false;
+    const currentOffer: PythonOffer = {
+      version,
+      current() {
+        if (activeOffer.current !== currentOffer) return false;
+        if (!expired)
+          expired = ![Date.now() - report.observedAt, performance.now() - start].every(
+            (age) => age >= 0 && age < 120_000,
+          );
+        return !expired;
+      },
+    };
+    return currentOffer;
+  }, [canPlan, stale, catalog, path, state, env, selection, report]);
+  useLayoutEffect(() => {
+    activeOffer.current = offer;
+    return () => {
+      activeOffer.current = undefined;
+    };
+  }, [offer]);
+  const exact = intent?.offer === offer ? intent : undefined;
+  useLayoutEffect(() => {
+    if (intent && !exact && dialogOwner.current === intent) {
+      dialogOwner.current = undefined;
+      setIntent(undefined);
+    }
+  }, [intent, exact]);
+  function openExact(expected: PythonOffer) {
+    if (dialogOwner.current || !expected.current()) return;
+    const next: PythonIntent = {
+      offer: expected,
+      version: expected.version,
+      current: () => dialogOwner.current === next && expected.current(),
+    };
+    dialogOwner.current = next;
+    setIntent(next);
+  }
+  function closeExact(expected: PythonIntent) {
+    if (dialogOwner.current !== expected) return;
+    dialogOwner.current = undefined;
+    setIntent(undefined);
+  }
+  function openLegacy(target: LegacyPlan["target"]) {
+    if (dialogOwner.current || activeLegacyEntry.current !== legacyEntry || stale || !canPlan)
+      return;
+    const next = { target };
+    dialogOwner.current = next;
+    setLegacy(next);
+  }
+  function closeLegacy(expected: LegacyPlan) {
+    if (dialogOwner.current !== expected) return;
+    dialogOwner.current = undefined;
+    setLegacy(undefined);
+  }
+  const plan = legacy?.target;
   // 先显示已匹配且可绑定的实例。同一组内保留清单原有顺序。
   const priority = (item: PythonCandidate) =>
     (item.requirementMatch === "satisfied" ? 0 : 2) + (item.providerId === "mise" ? 0 : 1);
@@ -115,11 +222,16 @@ export default function PythonProjectReport({ report, path, stale, canPlan, onFi
                 variant="outline"
                 size="sm"
                 disabled={!canPlan || !known}
-                onClick={() => setPlan("install")}
+                onClick={() => openLegacy("install")}
               >
                 预览 Python 安装计划
               </Button>
             </div>
+            {offer && (
+              <Button variant="outline" size="sm" onClick={() => openExact(offer)}>
+                使用已声明的 Python {offer.version} 预览安装
+              </Button>
+            )}
             {!report.inventoryComplete &&
               !report.issues.some((i) => i.code === "inventoryIncomplete") && (
                 <p className="project-env-note">部分来源未读取，无法确定完整安装情况。</p>
@@ -157,7 +269,7 @@ export default function PythonProjectReport({ report, path, stale, canPlan, onFi
                             variant="outline"
                             size="sm"
                             disabled={!canPlan}
-                            onClick={() => setPlan(item)}
+                            onClick={() => openLegacy(item)}
                           >
                             预览项目绑定
                           </Button>
@@ -187,7 +299,23 @@ export default function PythonProjectReport({ report, path, stale, canPlan, onFi
           )}
         </>
       )}
-      {plan && (
+      {exact && (
+        <Suspense fallback={<p role="status">正在加载 Python 操作计划…</p>}>
+          <OperationPlanDialog
+            toolId="python"
+            snapshotRequestId={report.snapshotRequestId}
+            installationId={null}
+            initialAction="install"
+            projectPythonInstall={exact}
+            onClose={() => closeExact(exact)}
+            onFinished={() => {
+              closeExact(exact);
+              onFinished(false);
+            }}
+          />
+        </Suspense>
+      )}
+      {legacy && plan && (
         <Suspense fallback={<p role="status">正在加载 Python 操作计划…</p>}>
           <OperationPlanDialog
             toolId="python"
@@ -204,8 +332,11 @@ export default function PythonProjectReport({ report, path, stale, canPlan, onFi
                 ? { version: plan.version, locator: plan.locator }
                 : undefined
             }
-            onClose={() => setPlan(null)}
-            onFinished={() => onFinished(plan !== "install")}
+            pythonProjectReviewCurrent={() => dialogOwner.current === legacy}
+            onClose={() => closeLegacy(legacy)}
+            onFinished={() => {
+              if (dialogOwner.current === legacy) onFinished(plan !== "install");
+            }}
           />
         </Suspense>
       )}
