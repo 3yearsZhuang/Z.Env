@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { GitBranch } from "lucide-react";
 import {
   changedHead,
@@ -237,15 +237,40 @@ export default function ProjectSession({
 }) {
   const { first, latest, registeredAt } = session;
   const [review, setReview] = useState<GitSnapshot | "reading" | "failed">();
+  const [selfReport, setSelfReport] = useState<"passed" | "failed" | "notRun">();
+  const scope = useRef<object | undefined>(undefined);
+  const observed = useRef<GitSnapshot | undefined>(undefined);
+  useLayoutEffect(() => {
+    scope.current = {};
+    return () => {
+      scope.current = undefined;
+      observed.current = undefined;
+    };
+  }, [directory, session]);
+  const checking = useRef(false);
+  function reportTests(sample: GitSnapshot, result: NonNullable<typeof selfReport>) {
+    if (!scope.current || busy || observed.current !== sample || sample.baseline.kind !== "commit")
+      return;
+    setSelfReport(result);
+  }
   const peers = [first.baseline, latest.baseline];
   if (typeof review === "object") peers.push(review.baseline);
   async function checkHead() {
-    if (busy || review === "reading") return;
+    const owner = scope.current;
+    if (!owner || busy || checking.current) return;
+    checking.current = true;
+    observed.current = undefined;
+    setSelfReport(undefined);
     setReview("reading");
     try {
-      setReview(await readGitBaseline(directory));
+      const sample = await readGitBaseline(directory);
+      if (scope.current !== owner) return;
+      observed.current = sample;
+      setReview(sample);
     } catch {
-      setReview("failed");
+      if (scope.current === owner) setReview("failed");
+    } finally {
+      checking.current = false;
     }
   }
   return (
@@ -295,6 +320,32 @@ export default function ProjectSession({
           </p>
           <PanelDescription>仅核对读取时的 HEAD，未检查未提交的改动。</PanelDescription>
         </div>
+      )}
+      {typeof review === "object" && review.baseline.kind === "commit" && (
+        <section aria-label="本窗口测试交付记录">
+          <p>手动记录与上面这次 Git 观察一起显示，不确认测试覆盖此提交或工作区。</p>
+          <div className="session-actions">
+            {(
+              [
+                ["passed", "自报通过"],
+                ["failed", "自报未通过"],
+                ["notRun", "自报未运行"],
+              ] as const
+            ).map(([value, label]) => (
+              <Button
+                key={value}
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                aria-pressed={selfReport === value}
+                onClick={() => reportTests(review, value)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+          {selfReport && <p>用户自报，未验证。重新核对 Git 基线或离开本会话视图会清除。</p>}
+        </section>
       )}
       <PanelDescription>
         仅记录系统已接收的请求，未核验进程状态，未登记服务资源。结束只清除此项目的会话，不关闭外部应用。

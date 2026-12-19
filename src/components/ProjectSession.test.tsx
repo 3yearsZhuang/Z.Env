@@ -379,11 +379,23 @@ it("按需比较首次和最近请求，完整提交不同但前八位相同也�
   expect(panel.getByText("1a".repeat(20))).toBeTruthy();
   expect(result.textContent).toContain("未检查未提交的改动");
   expect(invoke).toHaveBeenLastCalledWith("project_git_baseline", { path: a });
+  const mark = panel.getByRole("button", { name: "自报通过" });
+  fireEvent.click(mark);
+  expect(mark.getAttribute("aria-pressed")).toBe("true");
+  expect(panel.getByText(/用户自报，未验证/)).toBeTruthy();
+  const key = Object.keys(mark).find((item) => item.startsWith("__reactProps$"))!;
+  const old = (Reflect.get(mark, key) as { onClick: () => void }).onClick;
+
   baseline = { kind: "commit", branch: null, oid: baseline.oid };
   click(review);
   const again = await panel.findByRole("status");
   expect(again.textContent).toContain("与首次请求相比，分支和提交已变化");
   expect(again.textContent).toContain("与最近请求一致");
+  act(() => old());
+  expect(panel.getByRole("button", { name: "自报通过" }).getAttribute("aria-pressed")).toBe(
+    "false",
+  );
+  expect(panel.queryByText(/用户自报，未验证/)).toBeNull();
   expect(panel.getAllByRole("definition")).toHaveLength(2);
   expect(invoked().slice(before.length)).toEqual(["project_git_baseline", "project_git_baseline"]);
 });
