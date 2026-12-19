@@ -389,3 +389,56 @@ it("监控关闭时摘要保留实测 Git 版本，未安装 mise 不填充介�
   expect(screen.getByRole("link", { name: "查看安装指南" })).toBeTruthy();
   expect(screen.queryByText("运行时版本、环境变量与软件安装")).toBeNull();
 });
+
+it("restores grouped overview and explicitly saves, cancels, or resets independent cards", async () => {
+  const key = "zenv:overview-layout:v2";
+  const legacy = "zenv:overview-layout:v1";
+  localStorage.removeItem(key);
+  localStorage.removeItem(legacy);
+  const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  let page = render(<Dashboard onNavigate={navigate} />);
+  try {
+    await flush();
+    expect(screen.getByRole("region", { name: "设备" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "资源监测" })).toBeTruthy();
+    click("编辑布局");
+    click("改用独立卡片");
+    click("前移 CPU 用量");
+    fireEvent.change(screen.getByRole("combobox", { name: "CPU 用量宽度" }), {
+      target: { value: "wide" },
+    });
+    click("隐藏 磁盘容量");
+    click("保存布局");
+    expect(JSON.parse(localStorage.getItem(key)!).cards).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "cpu", size: "wide" }),
+        expect.objectContaining({ id: "disk", visible: false }),
+      ]),
+    );
+    expect(screen.queryByRole("button", { name: "磁盘" })).toBeNull();
+    const previous = JSON.stringify({
+      schemaVersion: 1,
+      cards: [{ id: "network", visible: false, size: "wide" }],
+    });
+    localStorage.setItem(legacy, previous);
+    page.unmount();
+    page = render(<Dashboard onNavigate={navigate} />);
+    await flush();
+    expect(screen.queryByRole("button", { name: "磁盘" })).toBeNull();
+    click("编辑布局");
+    click("恢复默认");
+    click("取消调整");
+    expect(screen.queryByRole("button", { name: "磁盘" })).toBeNull();
+    click("编辑布局");
+    click("恢复默认");
+    click("保存布局");
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ schemaVersion: 2, mode: "grouped" });
+    expect(localStorage.getItem(legacy)).toBe(previous);
+    expect(screen.getByRole("region", { name: "资源监测" })).toBeTruthy();
+    click("安装软件");
+    expect(navigate).toHaveBeenCalledWith("software");
+  } finally {
+    localStorage.removeItem(key);
+    localStorage.removeItem(legacy);
+  }
+});
