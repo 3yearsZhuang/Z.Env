@@ -15,6 +15,7 @@ import {
 } from "../api/docker";
 import DockerSection from "./DockerSection";
 import ServicesCachesView from "./ServicesCachesView";
+import { useWorkspaceSearch, WorkspaceSearchProvider } from "./WorkspaceSearch";
 import { allModules, Modules } from "../lib/modules";
 
 vi.mock("../lib/confirm", () => ({ confirmWrite: vi.fn() }));
@@ -280,6 +281,11 @@ it("容器页每次进入重读，新引擎不继承上个引擎的筛选", asyn
 
 it("compares an explicit, still-current Docker list only within one connection", async () => {
   let lists = 0;
+  let changeSearch: ((value: string) => void) | undefined;
+  function SearchProbe() {
+    changeSearch = useWorkspaceSearch()?.scopes.docker?.change;
+    return null;
+  }
   call.mockImplementation(async (command) => {
     expect(command).toBe("docker_containers");
     if (++lists === 1) return { ...data };
@@ -297,7 +303,10 @@ it("compares an explicit, still-current Docker list only within one connection",
   });
   render(
     <Modules.Provider value={{ enabled: allModules }}>
-      <ServicesCachesView section="docker" selectSection={vi.fn()} />
+      <WorkspaceSearchProvider>
+        <SearchProbe />
+        <ServicesCachesView section="docker" selectSection={vi.fn()} />
+      </WorkspaceSearchProvider>
     </Modules.Provider>,
   );
   fireEvent.click(await screen.findByRole("button", { name: "暂存当前清单" }));
@@ -309,6 +318,37 @@ it("compares an explicit, still-current Docker list only within one connection",
   fireEvent.click(button("暂存当前清单"));
   fireEvent.click(button("刷新并比较清单"));
   await screen.findByText(/仅本次可见 1，本次未见 1，状态不同 1/);
+  const previousSearch = changeSearch;
+  const heldFilter = (name: string) => {
+    const select = screen.getByRole<HTMLSelectElement>("combobox", { name });
+    const key = Object.keys(select).find((k) => k.startsWith("__reactProps$"))!;
+    return (
+      Reflect.get(select, key) as { onChange: (event: { target: { value: string } }) => void }
+    ).onChange;
+  };
+  const oldProject = heldFilter("Compose 项目");
+  const oldState = heldFilter("容器状态");
+
+  expect(previousSearch).toBeTypeOf("function");
+  fireEvent.click(button("只查看本次变化的容器"));
+  expect(changeSearch).toBeUndefined();
+  act(() => {
+    previousSearch?.("no-match");
+    oldProject({ target: { value: "demo" } });
+    oldState({ target: { value: "stopped" } });
+  });
+  expect(button("查看 newly-visible 详情")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "查看 worker 详情" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "启动 web-1" })).toBeNull();
+  fireEvent.click(button("返回标准清单"));
+  expect(button("查看 worker 详情")).toBeTruthy();
+  expect(changeSearch).toBeTypeOf("function");
+  act(() => {
+    oldProject({ target: { value: "demo" } });
+    oldState({ target: { value: "stopped" } });
+  });
+  expect(screen.getByRole("combobox", { name: "Compose 项目" })).toHaveProperty("value", "");
+  expect(screen.getByRole("combobox", { name: "容器状态" })).toHaveProperty("value", "");
   expect(lists).toBe(3);
   expect(confirmWrite).not.toHaveBeenCalled();
 });

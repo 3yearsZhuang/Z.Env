@@ -79,9 +79,9 @@ function useResource<T>(fetcher: () => Promise<T>, active: boolean, refreshOnEnt
   const [error, setError] = useState("");
   const generation = useRef(0);
   const mounted = useRef(false);
-  const accepted = useRef<{ value: T; current: () => boolean; fresh: () => boolean } | undefined>(
-    undefined,
-  );
+  const accepted = useRef<
+    { value: T; current: () => boolean; fresh: () => boolean; remaining: () => number } | undefined
+  >(undefined);
 
   const readingVisit = useRef<symbol | undefined>(undefined);
   useLayoutEffect(() => {
@@ -104,6 +104,11 @@ function useResource<T>(fetcher: () => Promise<T>, active: boolean, refreshOnEnt
       if (mounted.current && request === generation.current) {
         if (refreshOnEnter && visit && readingVisit.current === visit) {
           let expired = false;
+          const remaining = () => {
+            const ages = [Date.now() - wall, performance.now() - mono];
+            if (!expired) expired = !ages.every((age) => age >= 0 && age < 60_000);
+            return expired ? 0 : 60_000 - Math.max(...ages);
+          };
           const receipt = {
             value: next,
             current: () =>
@@ -111,13 +116,8 @@ function useResource<T>(fetcher: () => Promise<T>, active: boolean, refreshOnEnt
               readingVisit.current === visit &&
               request === generation.current &&
               accepted.current === receipt,
-            fresh: () => {
-              if (!expired)
-                expired = ![Date.now() - wall, performance.now() - mono].every(
-                  (age) => age >= 0 && age < 60_000,
-                );
-              return !expired;
-            },
+            remaining,
+            fresh: () => remaining() > 0,
           };
           accepted.current = receipt;
           setData(next);
