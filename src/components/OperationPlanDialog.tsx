@@ -26,6 +26,7 @@ interface Props {
   installationId: string | null;
   onClose: () => void;
   onBackground?: () => void;
+  onSubmitted?: () => void;
   onFinished: (
     completion?: "verifiedExactNodeInstall" | "verifiedExactPythonInstall" | "unknown",
   ) => void;
@@ -142,6 +143,7 @@ export default function OperationPlanDialog({
   installationId,
   onClose,
   onBackground,
+  onSubmitted,
   onFinished,
   initialAction,
   projectNodeInstall,
@@ -410,6 +412,7 @@ export default function OperationPlanDialog({
     setMessage("");
     let verifiedExactInstall = false;
     try {
+      onSubmitted?.();
       const result = await operationExecute(plan.planId);
       if (
         (result.toolId ?? "node") !== toolId ||

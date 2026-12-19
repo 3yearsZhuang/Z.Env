@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import fixture from "../../fixtures/project-environment/python-project-v1.json";
 import { allModules, Modules } from "../lib/modules";
 import { demoReadiness } from "../lib/projectReadinessPreview";
@@ -9,6 +10,7 @@ import { usePythonProjectEnvironment } from "../lib/useProjectEnvironment";
 import ProjectsView from "./ProjectsView";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("../lib/useProjectEnvironment", () => ({
   useProjectEnvironment: vi.fn(),
   usePythonProjectEnvironment: vi.fn(),
@@ -245,6 +247,16 @@ it("offers one exact missing declaration in the existing install review, without
   fireEvent.click(await screen.findByRole("button", { name: "执行安装" }));
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText(/Python 安装已在后台执行/)).toBeTruthy();
+  let cancelPick!: () => void;
+  vi.mocked(open).mockReturnValueOnce(
+    new Promise((resolve) => {
+      cancelPick = () => resolve(null);
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^(选择文件夹|切换项目)$/ }));
+  expect(screen.getByRole("button", { name: "选择中…" })).toBeTruthy();
+  await act(async () => cancelPick());
   expect(screen.getByText(/Python 安装已在后台执行/)).toBeTruthy();
   await act(async () => resume());
   await screen.findByText(/安装来源已核验 Python 3.12.12/);

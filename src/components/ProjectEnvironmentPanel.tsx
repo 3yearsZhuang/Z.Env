@@ -152,7 +152,7 @@ function PythonChecks(props: CheckProps) {
 
 type DeclaredInstall = { version: string; current: () => boolean; evidence: EvidenceWindow };
 type DeclaredDialog = { version: string; current: () => boolean; offer: DeclaredInstall };
-type LegacyDialog = { target: ProjectCandidate | "install" };
+type LegacyDialog = { target: ProjectCandidate | "install"; entry: object };
 type InstallReadback = {
   version: string;
   verified: boolean;
@@ -177,6 +177,7 @@ function NodeChecks({
   const [legacy, setLegacy] = useState<LegacyDialog>();
   const planning = legacy?.target;
   const [declaredPlan, setDeclaredPlan] = useState<DeclaredDialog>();
+  const [submitted, setSubmitted] = useState<DeclaredDialog>();
   const [background, setBackground] = useState(false);
   const liveDialog = useRef<DeclaredDialog | LegacyDialog | undefined>(undefined);
   const liveOffer = useRef<DeclaredInstall | undefined>(undefined);
@@ -188,8 +189,8 @@ function NodeChecks({
     report && !retired && !state.stale && !dirty && !needsReload && !busy && active,
   );
   const followupScope = useMemo(
-    () => ({ path, active, busy, dirty, needsReload, refreshKey, revision: catalog?.revision }),
-    [path, active, busy, dirty, needsReload, refreshKey, catalog?.revision],
+    () => ({ path, active, refreshKey, revision: catalog?.revision }),
+    [path, active, refreshKey, catalog?.revision],
   );
   const liveFollowupScope = useRef<typeof followupScope | undefined>(undefined);
   const followup = useRef<InstallReadback | undefined>(undefined);
@@ -225,7 +226,7 @@ function NodeChecks({
       liveFollowupScope.current === followupScope &&
       followup.current === item &&
       item.evidence.fresh();
-    if (!current() || state.loading || item.attempted) return;
+    if (!current() || state.loading || busy || dirty || needsReload || item.attempted) return;
     item.attempted = true;
     item.pending = true;
     renderFollowup((v) => v + 1);
@@ -322,20 +323,32 @@ function NodeChecks({
   useLayoutEffect(() => {
     liveEntry.current = entry;
     liveOffer.current = exactOffer;
-    liveDialog.current = undefined;
-    setDeclaredPlan(undefined);
-    setBackground(false);
-    setLegacy(undefined);
     return () => {
       liveEntry.current = undefined;
       liveOffer.current = undefined;
-      liveDialog.current = undefined;
     };
   }, [exactOffer, entry]);
-  const exactDialog = declaredPlan?.offer === exactOffer ? declaredPlan : undefined;
+  // 编辑草稿或取消目录选择会暂时撤销预览资格，不影响已提交任务的归属。
+  const exactDialog = submitted ?? (declaredPlan?.offer === exactOffer ? declaredPlan : undefined);
+  useLayoutEffect(() => {
+    if (declaredPlan && !exactDialog && liveDialog.current === declaredPlan) {
+      liveDialog.current = undefined;
+      setDeclaredPlan(undefined);
+    }
+  }, [declaredPlan, exactDialog]);
+  useLayoutEffect(() => {
+    liveDialog.current = undefined;
+    setDeclaredPlan(undefined);
+    setSubmitted(undefined);
+    setBackground(false);
+    setLegacy(undefined);
+    return () => {
+      liveDialog.current = undefined;
+    };
+  }, [followupScope]);
   function openLegacy(target: LegacyDialog["target"]) {
     if (!canPlan || liveEntry.current !== entry || liveDialog.current) return;
-    const dialog = { target };
+    const dialog = { target, entry };
     liveDialog.current = dialog;
     setLegacy(dialog);
   }
@@ -353,6 +366,7 @@ function NodeChecks({
     if (liveDialog.current !== request) return;
     liveDialog.current = undefined;
     setDeclaredPlan(undefined);
+    setSubmitted(undefined);
     setBackground(false);
   }
   return (
@@ -378,7 +392,7 @@ function NodeChecks({
               type="button"
               size="sm"
               variant="outline"
-              disabled={state.loading}
+              disabled={state.loading || busy || dirty || needsReload}
               onClick={() => void readInstalled(currentReadback)}
             >
               核对安装后的项目候选
@@ -455,13 +469,21 @@ function NodeChecks({
             </section>
           </div>
           <div className="project-env-contexts">
-            <ContextCard title="项目受控上下文" result={report.controlled} stale={state.stale} />
+            <ContextCard
+              title="项目受控上下文"
+              result={report.controlled}
+              stale={state.stale || retired}
+            />
             <ContextCard
               title="应用继承 PATH"
               result={report.applicationPath}
-              stale={state.stale}
+              stale={state.stale || retired}
             />
-            <ContextCard title="用户终端与 IDE" result={report.terminal} stale={state.stale} />
+            <ContextCard
+              title="用户终端与 IDE"
+              result={report.terminal}
+              stale={state.stale || retired}
+            />
           </div>
           <p className="project-env-note">
             受控验证只检查选中的 Node，不加载项目环境表达式、钩子或任务，也不会自动安装。终端和 IDE
@@ -581,6 +603,7 @@ function NodeChecks({
             installationId={null}
             initialAction="install"
             projectNodeInstall={exactDialog}
+            onSubmitted={() => setSubmitted(exactDialog)}
             projectReviewExpired={offerExpired}
             onBackground={() => {
               if (liveDialog.current === exactDialog) setBackground(true);
@@ -609,8 +632,9 @@ function NodeChecks({
                   }
             }
             projectReviewCurrent={() =>
-              liveDialog.current === legacy && liveEntry.current === entry
+              liveDialog.current === legacy && liveEntry.current === legacy.entry
             }
+            projectReviewExpired={legacy.entry !== entry}
             onClose={() => {
               if (liveDialog.current !== legacy) return;
               liveDialog.current = undefined;

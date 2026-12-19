@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import type { ProjectCandidate } from "../api/projectEnvironment";
 import fixture from "../../fixtures/project-environment/contract-v1.json";
 import { allModules, Modules } from "../lib/modules";
@@ -10,6 +11,7 @@ import { useProjectEnvironment } from "../lib/useProjectEnvironment";
 import ProjectsView from "./ProjectsView";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("../lib/useProjectEnvironment", () => ({
   useProjectEnvironment: vi.fn(),
   usePythonProjectEnvironment: vi.fn(),
@@ -232,6 +234,16 @@ it("offers one exact missing declaration in the existing install review, without
   fireEvent.click(screen.getByText("关闭", { selector: "button" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getByText(/Node.js 安装已在后台执行/)).toBeTruthy();
+  let cancelPick!: () => void;
+  vi.mocked(open).mockReturnValueOnce(
+    new Promise((resolve) => {
+      cancelPick = () => resolve(null);
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^(选择文件夹|切换项目)$/ }));
+  expect(screen.getByRole("button", { name: "选择中…" })).toBeTruthy();
+  await act(async () => cancelPick());
+  expect(screen.getByText(/Node.js 安装已在后台执行/)).toBeTruthy();
   act(() => {
     openExact();
     openLegacy();
@@ -240,6 +252,7 @@ it("offers one exact missing declaration in the existing install review, without
   await act(async () => resume());
   await screen.findByText(/安装回执：已核验本机 Node.js 22.14.0/);
   expect(screen.queryByText(/完整来源范围内未发现/)).toBeNull();
+  expect(screen.getAllByText("上次结果 · 待重新核对")).toHaveLength(3);
   expect(screen.queryByRole("button", { name: /使用已声明的 Node.js/ })).toBeNull();
   expect([signed, dispatched]).toEqual([3, 1]);
   expect(refresh).not.toHaveBeenCalled();

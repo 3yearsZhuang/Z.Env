@@ -60,7 +60,7 @@ interface Props {
 
 type PythonOffer = { version: string; current: () => boolean; evidence: EvidenceWindow };
 type PythonIntent = { version: string; current: () => boolean; offer: PythonOffer };
-type LegacyPlan = { target: PythonCandidate | "install" };
+type LegacyPlan = { target: PythonCandidate | "install"; entry: object };
 type DialogOwner = PythonIntent | LegacyPlan;
 
 export default function PythonProjectReport({
@@ -101,6 +101,7 @@ export default function PythonProjectReport({
   const receiptExpired = useExpiredEvidence(receipt?.evidence);
   const activeReceipt = useRef<typeof receipt>(undefined);
   const [intent, setIntent] = useState<PythonIntent>();
+  const [submitted, setSubmitted] = useState<PythonIntent>();
   const [background, setBackground] = useState(false);
   const offer = useMemo(() => {
     const version = selection.requirement;
@@ -156,7 +157,7 @@ export default function PythonProjectReport({
       activeOffer.current = undefined;
     };
   }, [offer, retired, receipt]);
-  const exact = intent?.offer === offer ? intent : undefined;
+  const exact = submitted ?? (intent?.offer === offer ? intent : undefined);
   useLayoutEffect(() => {
     if (intent && !exact && dialogOwner.current === intent) {
       dialogOwner.current = undefined;
@@ -180,6 +181,7 @@ export default function PythonProjectReport({
     if (dialogOwner.current !== expected) return;
     dialogOwner.current = undefined;
     setIntent(undefined);
+    setSubmitted(undefined);
     setBackground(false);
   }
   function openLegacy(target: LegacyPlan["target"]) {
@@ -192,7 +194,7 @@ export default function PythonProjectReport({
       !evidenceCurrent()
     )
       return;
-    const next = { target };
+    const next = { target, entry: legacyEntry };
     activeReceipt.current = undefined;
     setReceipt(undefined);
     dialogOwner.current = next;
@@ -383,13 +385,14 @@ export default function PythonProjectReport({
             installationId={null}
             initialAction="install"
             projectPythonInstall={exact}
+            onSubmitted={() => setSubmitted(exact)}
             projectReviewExpired={offerExpired}
             onBackground={() => {
               if (dialogOwner.current === exact) setBackground(true);
             }}
             onClose={() => closeExact(exact)}
             onFinished={(completion) => {
-              if (dialogOwner.current !== exact || activeOffer.current !== exact.offer) return;
+              if (dialogOwner.current !== exact) return;
               closeExact(exact);
               const next = {
                 offer: exact.offer,
@@ -420,7 +423,12 @@ export default function PythonProjectReport({
                 ? { version: plan.version, locator: plan.locator }
                 : undefined
             }
-            projectReviewCurrent={() => dialogOwner.current === legacy && evidenceCurrent()}
+            projectReviewCurrent={() =>
+              dialogOwner.current === legacy &&
+              activeLegacyEntry.current === legacy.entry &&
+              evidenceCurrent()
+            }
+            projectReviewExpired={legacy.entry !== legacyEntry}
             onClose={() => closeLegacy(legacy)}
             onFinished={() => onFinished(plan !== "install")}
           />

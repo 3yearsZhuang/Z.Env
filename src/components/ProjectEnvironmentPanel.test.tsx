@@ -81,6 +81,16 @@ it("项目绑定复用计划弹窗并预选项目作用域，完成后刷新及�
   expect(props.onChanged).toHaveBeenCalledOnce();
   expect(current.refresh).toHaveBeenCalledOnce();
 });
+it("普通 Node 操作完成后保留弹窗中的结果直到用户关闭", async () => {
+  const view = render(<ProjectEnvironmentPanel {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: "预览 Node 安装计划" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "完成模拟操作" }));
+  view.rerender(<ProjectEnvironmentPanel {...props} needsReload />);
+  expect(dialog.isConnected).toBe(true);
+  fireEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
 it("旧结果不能显示当前成功，也不能用于发起操作计划", () => {
   current.stale = true;
   render(<ProjectEnvironmentPanel {...props} />);
