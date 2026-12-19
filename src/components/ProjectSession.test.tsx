@@ -665,3 +665,58 @@ it("explicitly picks both folders without launching and drops a linked result wh
   expect(invoked()).not.toContain("project_launch_execute");
   expect(invoked()).not.toContain("project_git_baseline");
 });
+
+it("revises a manual two-task resource collision without probing or launching", async () => {
+  render(page());
+  await loaded();
+  const before = invoked();
+  click("继续开发");
+  click("核对双任务资源草案");
+  const area = within(screen.getByRole("region", { name: "双任务资源草案" }));
+  const field = (name: string) => area.getByRole("textbox", { name });
+  fireEvent.change(field("任务 A 回环 TCP 端口"), { target: { value: "54001" } });
+  const portB = field("任务 B 回环 TCP 端口");
+  fireEvent.change(portB, { target: { value: "54001" } });
+  fireEvent.change(field("任务 A 可写卷名称"), { target: { value: "shared-test" } });
+  fireEvent.change(field("任务 B 可写卷名称"), { target: { value: "shared-test" } });
+  click("核对当前两份声明");
+  expect(area.getByText(/两份声明使用相同端口/)).toBeTruthy();
+  expect(area.getByText(/无法比较；需两个受支持名称/)).toBeTruthy();
+  fireEvent.click(area.getByRole("checkbox", { name: "两份可写卷声明使用同一命名空间" }));
+  expect(area.queryByRole("list", { name: "资源声明核对结果" })).toBeNull();
+  click("核对当前两份声明");
+  expect(area.getByText(/命名空间中卷名相同/)).toBeTruthy();
+  click("修改任务 B 的端口");
+  expect(document.activeElement).toBe(portB);
+  fireEvent.change(portB, { target: { value: "54002" } });
+  expect(area.queryByRole("list", { name: "资源声明核对结果" })).toBeNull();
+  click("核对当前两份声明");
+  expect(area.getByText(/这两份声明的端口不同/)).toBeTruthy();
+  const oldButton = area.getByRole("button", { name: "核对当前两份声明" });
+  const oldToggle = area.getByRole("button", { name: "收起双任务资源草案" });
+  const reactProps = (element: HTMLElement) =>
+    Reflect.get(
+      element,
+      Object.keys(element).find((key) => key.startsWith("__reactProps$"))!,
+    );
+  const staleReview = reactProps(oldButton).onClick;
+  const staleEdit = reactProps(portB).onChange;
+  const staleToggle = reactProps(oldToggle).onClick;
+  click("收起双任务资源草案");
+  click("核对双任务资源草案");
+  act(() => {
+    staleEdit({ currentTarget: { value: "54001" } });
+    staleReview();
+    staleToggle();
+  });
+  expect(area.queryByRole("list", { name: "资源声明核对结果" })).toBeNull();
+  expect(field("任务 B 回环 TCP 端口")).toHaveProperty("value", "54002");
+  click("核对当前两份声明");
+  expect(area.getByText(/这两份声明的端口不同/)).toBeTruthy();
+  click("准备环境");
+  click("继续开发");
+  expect(screen.queryByRole("list", { name: "资源声明核对结果" })).toBeNull();
+  click("核对双任务资源草案");
+  expect(screen.getByRole("textbox", { name: "任务 B 回环 TCP 端口" })).toHaveProperty("value", "");
+  expect(invoked()).toEqual(before);
+});
