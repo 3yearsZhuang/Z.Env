@@ -1,7 +1,7 @@
 //! 项目页独立读取 .venv。只检查配置和文件引用，不导入项目、不运行虚拟环境中的程序。
 use super::{
     files::{directory_stamp, Reader},
-    inspect_python, Match, PythonProjectEnvironment, PythonProjectRequest,
+    python, selected_root, Match, PythonProjectEnvironment, PythonProjectRequest,
 };
 use crate::{
     domain::{Health, InventorySnapshot, ProviderId, ToolId},
@@ -51,7 +51,8 @@ pub fn inspect_python_project(
     if snapshot.request_id != request.snapshot_request_id {
         return Err("Python 清单已变化，请重新核对");
     }
-    let report = inspect_python(snapshot, request)?;
+    let directory = selected_root(&request.path)?;
+    let report = python::inspect_at(snapshot, request, directory)?;
     let virtual_environment = inspect(snapshot, &report).unwrap_or_else(metadata_error);
     Ok(PythonProjectInspection {
         report,

@@ -1,5 +1,5 @@
 import { SearchBinding } from "./WorkspaceSearch";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Boxes,
@@ -25,6 +25,13 @@ import { StateBlock } from "./ui/state-block";
 import DockerDetails from "./DockerDetails";
 import "./DockerSection.css";
 
+type AcceptedList = Readonly<{
+  value: DockerInventory;
+  current: () => boolean;
+  fresh: () => boolean;
+  remaining: () => number;
+}>;
+
 interface Props {
   active: boolean;
   data: DockerInventory | null;
@@ -32,6 +39,8 @@ interface Props {
   error: string;
   reload: () => Promise<void>;
   openRuntime: () => void;
+  comparisonReceipt?: AcceptedList;
+  readComparison?: () => Promise<AcceptedList | undefined>;
 }
 const labels = { start: "启动", stop: "停止", restart: "重启" };
 const states: Record<string, string> = {
@@ -107,6 +116,8 @@ export default function DockerSection({
   error,
   reload,
   openRuntime,
+  comparisonReceipt,
+  readComparison,
 }: Props) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
@@ -137,17 +148,180 @@ export default function DockerSection({
     }
     previousEngine.current = data.engineKey;
   }, [data]);
+  const [pinned, setPinned] = useState<AcceptedList>();
+  const [expired, setExpired] = useState(false);
+  const [comparing, setComparing] = useState(false);
+  const [comparison, setComparison] = useState<{
+    receipt: AcceptedList;
+    counts: [number, number, number];
+    affected: ReadonlySet<string>;
+  }>();
+  const [inspection, setInspection] = useState<AcceptedList>();
+  const inspectionRef = useRef<AcceptedList | undefined>(undefined);
+  const pin = useRef<AcceptedList | undefined>(undefined);
+  const attempt = useRef<symbol | undefined>(undefined);
+  const liveView = useRef<symbol | undefined>(undefined);
+  const liveRender = useRef<symbol | undefined>(undefined);
+  const renderEpoch = Symbol();
+  function clearComparison() {
+    inspectionRef.current = undefined;
+    setInspection(undefined);
+    pin.current = undefined;
+    attempt.current = undefined;
+    setPinned(undefined);
+    setComparing(false);
+    setComparison(undefined);
+  }
+  useLayoutEffect(() => {
+    setExpired(false);
+    if (!comparisonReceipt) return;
+    let timer: number;
+    const check = () => {
+      const remaining = comparisonReceipt.remaining();
+      if (remaining > 0) {
+        timer = window.setTimeout(check, Math.ceil(remaining));
+      } else {
+        clearComparison();
+        setExpired(true);
+      }
+    };
+    check();
+    return () => window.clearTimeout(timer);
+  }, [comparisonReceipt]);
+  useLayoutEffect(() => {
+    if (!active) return;
+    const owner = Symbol();
+    liveView.current = owner;
+    const hide = () => {
+      if (document.hidden) clearComparison();
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      liveView.current = undefined;
+      pin.current = undefined;
+      attempt.current = undefined;
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, [active]);
+  useLayoutEffect(() => {
+    liveRender.current = renderEpoch;
+    return () => {
+      liveRender.current = undefined;
+    };
+  });
+
+  function canStartComparison(receipt: AcceptedList | undefined) {
+    return (
+      !!liveView.current &&
+      liveRender.current === renderEpoch &&
+      !document.hidden &&
+      !loading &&
+      !error &&
+      !inFlight.current &&
+      !attempt.current &&
+      !!receipt &&
+      receipt.value === data &&
+      receipt.value.overrideSource === null &&
+      receipt.current() &&
+      receipt.fresh()
+    );
+  }
+  function pinComparison() {
+    if (!comparisonReceipt || !canStartComparison(comparisonReceipt) || pin.current) return;
+    pin.current = comparisonReceipt;
+    setPinned(comparisonReceipt);
+    setComparison(undefined);
+  }
+  async function compare() {
+    const baseline = pinned;
+    if (!baseline || pin.current !== baseline || !canStartComparison(baseline) || !readComparison)
+      return;
+    const owner = liveView.current;
+    const ticket = Symbol();
+    pin.current = undefined;
+    attempt.current = ticket;
+    setPinned(undefined);
+    setComparing(true);
+    setComparison(undefined);
+    try {
+      const next = await readComparison();
+      if (
+        !next ||
+        liveView.current !== owner ||
+        attempt.current !== ticket ||
+        document.hidden ||
+        !next.current() ||
+        !next.fresh() ||
+        !baseline.fresh() ||
+        next.value.overrideSource !== null ||
+        next.value.engineKey !== baseline.value.engineKey ||
+        next.value.context !== baseline.value.context
+      )
+        return;
+      const before = new Map(baseline.value.containers.map((row) => [row.id, row.state]));
+      const after = new Map(next.value.containers.map((row) => [row.id, row.state]));
+      let newer = 0,
+        absent = 0,
+        changed = 0;
+      const affected = new Set<string>();
+      for (const [id, state] of after) {
+        if (!before.has(id)) {
+          newer++;
+          affected.add(id);
+        } else if (before.get(id) !== state) {
+          changed++;
+          affected.add(id);
+        }
+      }
+      for (const id of before.keys()) if (!after.has(id)) absent++;
+      setComparison({ receipt: next, counts: [newer, absent, changed], affected });
+    } finally {
+      if (attempt.current === ticket) {
+        attempt.current = undefined;
+        setComparing(false);
+      }
+    }
+  }
   const rows = data?.containers ?? [];
   const projects = Array.from(new Set(rows.map((r) => r.project).filter(Boolean))).sort();
   const scoped =
     projects.includes(project) || (project === "@none" && rows.some((r) => !r.project))
       ? project
       : "";
-  const groups = groupsFor(rows, scoped, filter, query);
+  const inspecting =
+    !!comparison &&
+    inspection === comparison.receipt &&
+    inspection.value === data &&
+    inspection.current() &&
+    inspection.fresh();
+  useLayoutEffect(() => {
+    if (inspection && !inspecting) {
+      inspectionRef.current = undefined;
+      setInspection(undefined);
+    }
+  }, [inspection, inspecting]);
+  const groups = inspecting
+    ? groupsFor(
+        rows.filter((row) => comparison.affected.has(row.id)),
+        "",
+        "",
+        "",
+      )
+    : groupsFor(rows, scoped, filter, query);
   const unavailable = !active || loading || !!error || !!busy;
   const readOnly = !data?.canManage;
   async function change(row: Container, action: ContainerAction) {
-    if (!data || unavailable || readOnly || inFlight.current) return;
+    if (
+      !data ||
+      liveRender.current !== renderEpoch ||
+      unavailable ||
+      readOnly ||
+      inFlight.current ||
+      attempt.current ||
+      inspectionRef.current
+    )
+      return;
+    clearComparison();
     const turn = epoch.current;
     inFlight.current = true;
     setBusy({ id: row.id, action });
@@ -218,6 +392,8 @@ export default function DockerSection({
           disabled={loading || !!busy}
           aria-label="刷新 Docker 容器"
           onClick={() => {
+            if (attempt.current) return;
+            clearComparison();
             setNotice(null);
             void reload();
           }}
@@ -225,21 +401,64 @@ export default function DockerSection({
           <RefreshCw size={14} className={loading ? "state-spinning" : ""} aria-hidden="true" />
           {loading ? "读取中" : error ? "重试" : "刷新"}
         </Button>
-        <SearchBinding
-          scope="docker"
-          label="搜索容器"
-          placeholder="名称、镜像、端口或 ID"
-          value={query}
-          change={setQuery}
-          standaloneClass="ops-search"
-          standaloneVisible={rows.length > 0}
-        />
-        {rows.length > 0 && (
+        {readComparison &&
+          data?.overrideSource === null &&
+          !error &&
+          !expired &&
+          (comparisonReceipt || comparing) &&
+          (pinned ? (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={loading || !!busy}
+                onClick={() => void compare()}
+              >
+                刷新并比较清单
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  if (pin.current === pinned && liveRender.current === renderEpoch)
+                    clearComparison();
+                }}
+              >
+                清除暂存
+              </Button>
+            </>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={loading || !!busy || comparing}
+              onClick={pinComparison}
+            >
+              {comparing ? "比较中…" : "暂存当前清单"}
+            </Button>
+          ))}
+        {!inspecting && (
+          <SearchBinding
+            scope="docker"
+            label="搜索容器"
+            placeholder="名称、镜像、端口或 ID"
+            value={query}
+            change={(next) => {
+              if (!inspectionRef.current && liveRender.current === renderEpoch) setQuery(next);
+            }}
+            standaloneClass="ops-search"
+            standaloneVisible={rows.length > 0}
+          />
+        )}
+        {!inspecting && rows.length > 0 && (
           <div className="docker-toolbar">
             {projects.length > 0 && (
               <select
                 value={scoped}
-                onChange={(e) => setProject(e.target.value)}
+                onChange={(e) => {
+                  if (!inspectionRef.current && liveRender.current === renderEpoch)
+                    setProject(e.target.value);
+                }}
                 aria-label="Compose 项目"
               >
                 <option value="">全部项目</option>
@@ -253,7 +472,10 @@ export default function DockerSection({
             )}
             <select
               value={filter}
-              onChange={(e) => setFilter(e.target.value)}
+              onChange={(e) => {
+                if (!inspectionRef.current && liveRender.current === renderEpoch)
+                  setFilter(e.target.value);
+              }}
               aria-label="容器状态"
             >
               <option value="">全部状态</option>
@@ -268,6 +490,49 @@ export default function DockerSection({
         <div role="alert" className="ops-feedback ops-feedback-error">
           {error}
           {data ? " 上次清单已失效，请刷新。" : ""}
+        </div>
+      )}
+      {expired && !loading && !error && data?.overrideSource === null && (
+        <p role="status" className="ops-note">
+          清单已过期，请刷新后再比较或复制回环地址。
+        </p>
+      )}
+      {comparison?.receipt.value === data && comparison?.receipt.current() && (
+        <div>
+          <p className="ops-note" role="status">
+            两次清单：仅本次可见 {comparison.counts[0]}，本次未见 {comparison.counts[1]}，状态不同{" "}
+            {comparison.counts[2]}。 不代表创建、删除或健康。
+          </p>
+          {comparison.affected.size > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-pressed={inspecting}
+              disabled={unavailable}
+              onClick={() => {
+                if (
+                  liveRender.current !== renderEpoch ||
+                  !liveView.current ||
+                  !comparison.receipt.current() ||
+                  unavailable ||
+                  inFlight.current ||
+                  attempt.current ||
+                  document.hidden
+                )
+                  return;
+                if (inspecting) {
+                  inspectionRef.current = undefined;
+                  setInspection(undefined);
+                } else if (comparison.receipt.fresh()) {
+                  inspectionRef.current = comparison.receipt;
+                  setInspection(comparison.receipt);
+                }
+              }}
+            >
+              {inspecting ? "返回标准清单" : "只查看本次变化的容器"}
+            </Button>
+          )}
         </div>
       )}
       {notice && (
@@ -365,7 +630,7 @@ export default function DockerSection({
                           <FileText size={14} aria-hidden="true" />
                           日志
                         </Button>
-                        {running && (
+                        {running && !inspecting && (
                           <Button
                             size="icon-xs"
                             variant="ghost"
@@ -377,7 +642,7 @@ export default function DockerSection({
                             <RotateCw size={14} aria-hidden="true" />
                           </Button>
                         )}
-                        {(running || startable) && (
+                        {!inspecting && (running || startable) && (
                           <Button
                             size="xs"
                             variant={running ? "outline" : "secondary"}
@@ -410,6 +675,7 @@ export default function DockerSection({
         <DockerDetails
           data={data}
           row={detail.row}
+          receipt={comparisonReceipt}
           logs={detail.logs}
           close={() => setDetail(null)}
         />

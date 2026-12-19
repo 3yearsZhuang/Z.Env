@@ -73,6 +73,11 @@ fn scan_with_roots(roots: Vec<(std::path::PathBuf, usize)>) -> Vec<DiscoveredPro
     let mut found: Vec<RawProject> = Vec::new();
     let mut budget = DIR_BUDGET;
     for (root, depth) in roots {
+        // Windows 的 HOME 和常用目录可能是短名或大小写别名。在展示候选项前固定路径。
+        #[cfg(windows)]
+        let Ok(root) = root.canonicalize() else {
+            continue;
+        };
         scan_dir(&root, depth, &mut budget, &mut found);
         if budget == 0 || found.len() >= MAX_PROJECTS {
             break;
@@ -230,6 +235,25 @@ fn tools_from_tool_versions(content: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn discovered_windows_project_round_trips_through_the_editor() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().join("Case Test");
+        std::fs::create_dir(&project).unwrap();
+        std::fs::write(project.join("mise.toml"), "# selected").unwrap();
+        let found = scan_with_roots(vec![(tmp.path().to_owned(), 2)]);
+        assert_eq!(found.len(), 1);
+        let path = &found[0].path;
+        assert_eq!(std::path::Path::new(path), project.canonicalize().unwrap());
+        let doc = crate::project::read_selected(path, Some(path)).unwrap();
+        assert_eq!(doc.content, "# selected");
+        crate::project::save(&doc.path, "# updated", doc.original.as_deref()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(project.join("mise.toml")).unwrap(),
+            "# updated"
+        );
+    }
 
     #[test]
     fn tools_from_mise_toml_reads_tools_section_only() {

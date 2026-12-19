@@ -79,6 +79,9 @@ let currentReport: ReadinessReport;
 const commands = () => vi.mocked(invoke).mock.calls.map(([command]) => command);
 const openRequest = { path: directory };
 
+vi.mock("./AiWorkspace", () => ({
+  default: ({ project }: { project: string }) => <p>项目 AI · {project}</p>,
+}));
 beforeEach(() => {
   vi.resetAllMocks();
   currentReport = report;
@@ -115,11 +118,10 @@ describe("项目体检与本机核对分离", () => {
   it("仅启用 AI 时保留项目证据，未启用的容器入口跳转设置而不触发探测", async () => {
     currentReport = aiOnlyReport;
     const navigate = vi.fn();
-    const openAi = vi.fn();
     const enabled = { ...allModules, development: false, containers: false, maintenance: false };
     render(
       <Modules.Provider value={{ enabled }}>
-        <ProjectsView openRequest={openRequest} onNavigate={navigate} openAi={openAi} />
+        <ProjectsView openRequest={openRequest} onNavigate={navigate} />
       </Modules.Provider>,
     );
     await screen.findByText(/Python 3\.13/);
@@ -127,8 +129,6 @@ describe("项目体检与本机核对分离", () => {
     expect(screen.getAllByText("未采集")).toHaveLength(3);
     expect(screen.queryByRole("button", { name: "核对环境" })).toBeNull();
     expect(screen.queryByRole("button", { name: "保存并安装" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "查看 AI 配置" }));
-    expect(openAi).toHaveBeenCalledWith(directory);
     fireEvent.click(screen.getByRole("button", { name: "设置中启用容器" }));
     expect(navigate).toHaveBeenCalledWith("settings");
     expect(commands()).toEqual(["discover_projects", "read_project_config", "project_readiness"]);
@@ -136,6 +136,11 @@ describe("项目体检与本机核对分离", () => {
     const preview = within(await screen.findByRole("dialog"));
     expect(await preview.findAllByText("已跳过")).toHaveLength(3);
     expect(preview.queryByText(/拉取镜像|下载、安装/)).toBeNull();
+    expect(commands().slice(3)).toEqual(["project_readiness"]);
+    fireEvent.click(preview.getByRole("button", { name: "关闭" }));
+    fireEvent.click(await screen.findByRole("button", { name: "查看 AI 配置" }));
+    await screen.findByText("项目 AI · " + directory);
+    expect(screen.queryByRole("button", { name: "继续开发" })).toBeNull();
     expect(commands().slice(3)).toEqual(["project_readiness"]);
   });
 

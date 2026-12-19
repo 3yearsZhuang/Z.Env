@@ -933,6 +933,47 @@ it("用户显式关闭执行计划后，后台完成仍通知刷新且不重复�
   expect(operationExecute).toHaveBeenCalledExactlyOnceWith("server-plan");
 });
 
+it("项目 Python 绑定在关闭后返回时仍通知原会话", async () => {
+  const preview = pythonPlan();
+  const projectPath = "/project/mise.toml";
+  const locator = "/fixture/mise/3.13.15";
+  preview.action = "bind";
+  preview.target.locator = locator;
+  preview.configurationDiff = [
+    { path: projectPath, field: "tools.python", before: "3.13", after: "3.13.15" },
+  ];
+  vi.mocked(operationPlan).mockResolvedValue(preview);
+  let finish!: (record: ExecutionRecord) => void;
+  vi.mocked(operationExecute).mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  let open = true;
+  const view = render(
+    <OperationPlanDialog
+      toolId="python"
+      snapshotRequestId="snapshot"
+      installationId="instance"
+      initialAction="bind"
+      initialBinding={{ strategy: "direct", scope: "project", projectPath }}
+      fixedProjectBinding={{ version: "3.13.15", locator }}
+      projectReviewCurrent={() => open}
+      onClose={() => {
+        open = false;
+      }}
+      onFinished={finished}
+    />,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "执行绑定" }));
+  fireEvent.click(screen.getByText("关闭", { selector: "button" }));
+  expect(open).toBe(false);
+  view.unmount();
+  expect(finished).not.toHaveBeenCalled();
+  await act(async () => finish({ ...result, toolId: "python", action: "bind", outcome: "bound" }));
+  expect(finished).toHaveBeenCalledOnce();
+  expect(operationExecute).toHaveBeenCalledExactlyOnceWith("server-plan");
+});
 it("关闭计划将焦点归还导航前的可见入口", async () => {
   const opener = document.createElement("button");
   opener.textContent = "工具卡入口";

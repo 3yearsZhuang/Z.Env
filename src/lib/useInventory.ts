@@ -11,7 +11,7 @@ export interface InventoryState {
   error: string | null;
   /** 当前激活周期的成功读取已完成；旧缓存不获得本轮计划入口资格。 */
   ready: boolean;
-  refresh: (providerId?: ProviderId) => Promise<void>;
+  refresh: (providerId?: ProviderId, accepted?: (requestId: string) => void) => Promise<void>;
   cancel: () => Promise<void>;
 }
 
@@ -69,7 +69,7 @@ export function useInventory(active: boolean, toolId: "node" | "python" = "node"
   );
 
   const refresh = useCallback(
-    async (providerId?: ProviderId) => {
+    async (providerId?: ProviderId, accepted?: (requestId: string) => void) => {
       // 等待之前就占用当前请求，连续点击不能创建重叠扫描。
       if (!enabled.current || current.current) return;
       const request: Request = {
@@ -121,6 +121,7 @@ export function useInventory(active: boolean, toolId: "node" | "python" = "node"
         setSnapshot(next);
         successfulGeneration.current = request.generation;
         setError(null);
+        accepted?.(request.id);
       } catch (reason) {
         if (!isCurrent(request)) return;
         setSnapshot(staleSnapshot);

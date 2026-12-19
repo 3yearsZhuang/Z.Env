@@ -553,3 +553,6 @@ mod tests {
         assert!(!merged.contains("runtimes"));
     }
 }
+
+#[cfg(target_os = "macos")]
+pub(crate) mod selected;

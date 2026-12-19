@@ -20,6 +20,7 @@ import {
   Search,
   Save,
   ScanLine,
+  SquareTerminal,
   X,
 } from "lucide-react";
 import {
@@ -33,14 +34,15 @@ import {
   type PresetFile,
 } from "../api";
 import { presetToToml, toolsOf } from "../lib/preset";
-import type { Navigate } from "../lib/nav";
+import type { AiPane, Navigate, ProjectRequest, ProjectStage } from "../lib/nav";
+import { clientLabels, type Client } from "../api/aiWorkspace";
 import { exportPresetFile } from "../lib/presetFileIO";
 import { useProjectEditor } from "../lib/useProjectEditor";
 import ProjectReadiness from "./ProjectReadiness";
 import ProjectLaunch from "./ProjectLaunch";
 import ProjectSession, { SessionSwitcher, useProjectSessions } from "./ProjectSession";
 import { useModules } from "../lib/modules";
-import { projectDirectory } from "../lib/recentProjects";
+import { projectDirectory, sameProjectDirectory } from "../lib/recentProjects";
 import { useUserPresets } from "../lib/useUserPresets";
 import PresetLibrary, { type PresetChoice } from "./PresetLibrary";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
@@ -52,30 +54,39 @@ import { Panel } from "./ui/panel";
 import { WorkspaceHeader } from "./Navigation";
 import { Badge } from "./ui/badge";
 import { Notice } from "./ui/notice";
+import { WorkspaceChoice, WorkspaceChoices } from "./ui/workspace-choices";
 
 // CodeMirror 与 TOML 语言包只在首次载入项目后拉取。
+const AiWorkspace = lazy(() => import("./AiWorkspace"));
 const TomlEditor = lazy(() => import("./TomlEditor"));
 const ProjectEnvironmentPanel = lazy(() => import("./ProjectEnvironmentPanel"));
 const PAGE_SIZE = 6;
 type Operation = "loading" | "picking" | "saving" | "installing" | "binding" | "exporting";
 
+type ProjectLoad = {
+  type: "load";
+  path: string;
+  source: "directory" | "session" | "input";
+  stage: "ai" | "environment";
+};
 type ProjectAction =
-  | { type: "load"; path: string; fromSession?: boolean }
-  | { type: "replace"; choice: PresetChoice }
-  | { type: "install" }
-  | { type: "close" };
+  ProjectLoad | { type: "replace"; choice: PresetChoice } | { type: "install" } | { type: "close" };
 
 interface Props {
   onNavigate?: Navigate;
   active?: boolean;
-  openAi?: (project: string) => void;
-  openRequest?: { path: string };
+  aiKind?: AiPane;
+  onAiKindChange?: (kind: AiPane) => void;
+  onStageChange?: (stage: ProjectStage) => void;
+  openRequest?: ProjectRequest;
   onOpened?: (path: string) => void;
 }
 
 export default function ProjectsView({
   onNavigate,
-  openAi,
+  aiKind,
+  onAiKindChange,
+  onStageChange,
   openRequest,
   onOpened,
   active = true,
@@ -85,6 +96,8 @@ export default function ProjectsView({
   const { path, setPath, content, setContent, target, original } = editor;
   const presets = useUserPresets();
   const [session, setSession] = useState(0);
+  const [stage, setStage] = useState<ProjectStage>("environment");
+  const [agent, setAgent] = useState<Client>();
   const loaded = session > 0;
   const [pending, setPending] = useState<ProjectAction | null>(null);
   const [presetMode, setPresetMode] = useState<"save" | "export" | null>(null);
@@ -97,10 +110,12 @@ export default function ProjectsView({
   const [notice, setNotice] = useState<string | null>(null);
   const [environmentRefresh, setEnvironmentRefresh] = useState(0);
   const [environmentChanged, setEnvironmentChanged] = useState(false);
+  const prepareProject = useRef(Symbol());
+  const displayedPrepareProject = prepareProject.current;
   const editorSection = useRef<HTMLElement>(null);
   const feedback = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!session) return;
+    if (!session || editorSection.current?.closest("[hidden]")) return;
     editorSection.current?.focus({ preventScroll: true });
     // 编辑区常高于可用视口。只确保文件名可见，不能为了滚到保存按钮而把页头、路径和核对提示推走。
     editorSection.current
@@ -114,18 +129,36 @@ export default function ProjectsView({
   const dirty = loaded && (original === null || content !== original);
   const hasEdits = dirty && (original !== null || content.length > 0);
   const directory = target ? projectDirectory(target) : "";
-  const [launchOpen, setLaunchOpen] = useState(false);
+  const [launchOpen, setLaunchVisible] = useState(false);
   const canLaunch = !!directory && enabled.development;
+  const visibleStage = directory
+    ? stage === "ai" && !enabled.ai
+      ? "environment"
+      : stage === "develop" && !canLaunch
+        ? "environment"
+        : stage
+    : "environment";
+  useEffect(() => {
+    onStageChange?.(visibleStage);
+  }, [onStageChange, visibleStage]);
+  useEffect(() => {
+    if ((!enabled.ai && stage === "ai") || (!enabled.development && stage === "develop")) {
+      setStage("environment");
+    }
+  }, [enabled.ai, enabled.development, stage]);
   const canRegister = enabled.development && !preview && (!catalog || catalog.platform === "macos");
   const sessions = useProjectSessions(directory, canRegister);
   useEffect(() => {
     if (!active || !canRegister)
-      setPending((action) => (action?.type === "load" && action.fromSession ? null : action));
+      setPending((action) =>
+        action?.type === "load" && action.source === "session" ? null : action,
+      );
   }, [active, canRegister]);
   useEffect(() => {
-    if (!canLaunch || !active) setLaunchOpen(false);
+    if (!canLaunch || !active) setLaunchVisible(false);
   }, [active, canLaunch]);
   const checksSection = useRef<HTMLDivElement>(null);
+  const focusChecksOnOpen = useRef(false);
   const [checking, setChecking] = useState<"node" | "python">();
   const [declaredTool, setDeclaredTool] = useState<"node" | "python">();
   useEffect(() => {
@@ -135,8 +168,16 @@ export default function ProjectsView({
     checksSection.current?.focus({ preventScroll: true });
     checksSection.current?.scrollIntoView({ block: "start" });
   }
+  function openChecks(tool: "node" | "python") {
+    if (checking === tool) focusChecks();
+    else {
+      focusChecksOnOpen.current = true;
+      setChecking(tool);
+    }
+  }
   useLayoutEffect(() => {
-    if (checking) focusChecks();
+    if (checking && focusChecksOnOpen.current) focusChecks();
+    focusChecksOnOpen.current = false;
   }, [checking]);
   const consumedRequest = useRef<Props["openRequest"]>(undefined);
   useEffect(() => {
@@ -144,7 +185,9 @@ export default function ProjectsView({
   }, [directory, onOpened, session]);
 
   const [discovered, setDiscovered] = useState<DiscoveredProject[] | null>(null);
-  const projectTools = discovered?.find((entry) => entry.path === directory)?.tools;
+  const projectTools = discovered?.find((entry) =>
+    sameProjectDirectory(entry.path, directory),
+  )?.tools;
   const prefersPython = projectTools?.length
     ? projectTools.includes("python") && !projectTools.includes("node")
     : /^\s*["']?(?:core:)?python["']?\s*=/m.test(original ?? "") &&
@@ -208,14 +251,17 @@ export default function ProjectsView({
     void rescan();
   }, []);
 
-  async function readProjectAt(projectPath: string, fromSession = false) {
+  async function readProjectAt({ path: projectPath, source, stage: next }: ProjectLoad) {
     // 先解除旧保存目标：读取新目录失败时，保留草稿但不能误写回旧项目。
+    prepareProject.current = Symbol();
     setLaunchOpen(false);
     setPath(projectPath);
     setLoadingPath(projectPath);
     setOperation("loading");
     try {
-      if (!(await editor.load(projectPath, { requireExactDirectory: fromSession }))) return;
+      if (!(await editor.load(projectPath, { requireExactDirectory: source !== "input" }))) return;
+      setAgent(undefined);
+      setStage(next === "ai" && enabled.ai ? "ai" : "environment");
       setChecking(undefined);
       setSession((value) => value + 1);
       setEnvironmentChanged(false);
@@ -223,26 +269,35 @@ export default function ProjectsView({
       throw new Error(`读取项目配置失败：${errorMessage(e)}`);
     }
   }
-  function loadProjectAt(projectPath: string, fromSession = false) {
+  function loadProjectAt(
+    path: string,
+    source: ProjectLoad["source"],
+    next: ProjectLoad["stage"] = stage === "ai" && !directory && enabled.ai ? "ai" : "environment",
+  ) {
     if (operationRef.current) return;
+    const request: ProjectLoad = { type: "load", path, source, stage: next };
     if (hasEdits) {
-      setPending({ type: "load", path: projectPath, fromSession });
+      setPending(request);
       return;
     }
-    void runOperation("loading", () => readProjectAt(projectPath, fromSession));
+    void runOperation("loading", () => readProjectAt(request));
   }
   // 跨页入口复用项目切换确认。回到同一个项目只恢复编辑器，保留未保存的内容。
   useEffect(() => {
-    if (!openRequest || openRequest === consumedRequest.current) return;
+    if (!active || !openRequest || openRequest === consumedRequest.current) return;
     consumedRequest.current = openRequest;
-    if (!active) return;
-    if (directory === openRequest.path) {
-      onOpened?.(directory);
-      editorSection.current?.focus({ preventScroll: true });
-    } else if (operationRef.current) {
+    const next = openRequest.stage === "ai" && enabled.ai ? "ai" : "environment";
+    if (operationRef.current || pending) {
       setError("当前项目操作尚未结束，请稍后再切换项目。");
+    } else if (!openRequest.path) {
+      setStage(next);
+    } else if (sameProjectDirectory(directory, openRequest.path)) {
+      onOpened?.(directory);
+      setStage(next);
+      if (next === "environment" && visibleStage === "environment")
+        editorSection.current?.focus({ preventScroll: true });
     } else {
-      loadProjectAt(openRequest.path);
+      loadProjectAt(openRequest.path, "directory", next);
     }
   });
   function handleLoad() {
@@ -251,7 +306,8 @@ export default function ProjectsView({
       setError("请输入项目目录或 mise.toml 文件路径");
       return;
     }
-    void loadProjectAt(path.trim());
+    // 路径末尾的空格可能是文件名的一部分，重试时必须保留已选目录。
+    loadProjectAt(path, "input");
   }
   function handlePickDir() {
     void runOperation("picking", async () => {
@@ -262,8 +318,14 @@ export default function ProjectsView({
         throw new Error(`选择项目目录失败：${errorMessage(e)}`);
       }
       if (typeof selected !== "string" || !selected) return;
-      if (hasEdits) setPending({ type: "load", path: selected });
-      else await readProjectAt(selected);
+      const request: ProjectLoad = {
+        type: "load",
+        path: selected,
+        source: "directory",
+        stage: stage === "ai" && enabled.ai ? "ai" : "environment",
+      };
+      if (hasEdits) setPending(request);
+      else await readProjectAt(request);
     });
   }
   function handleSave(install = false) {
@@ -291,6 +353,10 @@ export default function ProjectsView({
       bindLoadingRef.current = false;
       setBindLoading(false);
     }
+  }
+  function openPreparedProject() {
+    if (prepareProject.current !== displayedPrepareProject || operationRef.current) return;
+    setLaunchOpen(true);
   }
   function openBindDialog() {
     if (operationRef.current) return;
@@ -352,7 +418,10 @@ export default function ProjectsView({
   }
   function closeProject() {
     if (operationRef.current) return;
+    prepareProject.current = Symbol();
     editor.close();
+    setStage("environment");
+    setAgent(undefined);
     setSession(0);
     setError(null);
     setNotice(null);
@@ -370,8 +439,8 @@ export default function ProjectsView({
         closeProject();
         break;
       case "load":
-        if (pending.fromSession && (!active || !canRegister)) return;
-        void runOperation("loading", () => readProjectAt(pending.path, pending.fromSession));
+        if (pending.source === "session" && (!active || !canRegister)) return;
+        void runOperation("loading", () => readProjectAt(pending));
         break;
       case "replace":
         if (target) replaceDraft(pending.choice);
@@ -402,39 +471,15 @@ export default function ProjectsView({
   const canSave = !busy && !!target && !environmentChanged;
   const filename = target?.split(/[\\/]/).pop() || "mise.toml";
 
-  return (
-    <div className="view project-view">
-      <WorkspaceHeader
-        page="projects"
-        actions={
-          <>
-            <Button
-              variant={directory ? "outline" : "default"}
-              onClick={handlePickDir}
-              disabled={busy}
-            >
-              <FolderOpen size={16} aria-hidden="true" />
-              {operation === "picking" ? "选择中…" : "选择文件夹"}
-            </Button>
-            {directory && openAi && (
-              <Button variant="outline" disabled={busy} onClick={() => openAi(directory)}>
-                <Blocks size={15} aria-hidden="true" /> 项目 AI 配置
-              </Button>
-            )}
-            {canLaunch && (
-              <ProjectLaunch
-                key={session}
-                directory={directory}
-                dirty={hasEdits}
-                busy={busy}
-                open={launchOpen && active}
-                sessions={canRegister && active ? sessions : undefined}
-                onOpenChange={setLaunchOpen}
-              />
-            )}
-          </>
-        }
-      />
+  function setLaunchOpen(open: boolean) {
+    if (open) setStage("develop");
+    setLaunchVisible(open);
+  }
+  const environmentContent = (
+    <>
+      {!directory && stage === "ai" && enabled.ai && (
+        <Notice>选择并读取一个项目后，即可配置这个项目的 AI 工具。</Notice>
+      )}
       <form
         className="workspace-bar project-path-form"
         onSubmit={(event) => {
@@ -465,51 +510,19 @@ export default function ProjectsView({
           <ArrowRight size={14} aria-hidden="true" />
         </Button>
       </form>
-      {(notice || error) && (
-        <div ref={feedback}>
-          {error && (
-            <Notice tone="error" onDismiss={() => setError(null)}>
-              {error}
-            </Notice>
-          )}
-          {notice && (
-            <Notice tone="success" onDismiss={() => setNotice(null)}>
-              {notice}
-            </Notice>
-          )}
-        </div>
-      )}
-
-      {active && canRegister && (
-        <SessionSwitcher
-          key={directory}
-          controls={sessions}
-          busy={busy}
-          onSwitch={(path) => loadProjectAt(path, true)}
-        />
-      )}
-      {active && sessions.session && (
-        <ProjectSession
-          key={`${session}-${sessions.session.revision}`}
-          directory={directory}
-          session={sessions.session}
-          busy={busy}
-          onEnd={sessions.end}
-        />
-      )}
 
       {directory && (
         <ProjectReadiness
           key={session + "-" + environmentRefresh + "-" + environmentChanged}
           directory={directory}
-          active={active}
+          active={active && visibleStage === "environment"}
           dirty={hasEdits}
           busy={busy}
-          onCheck={(tool) => (checking === tool ? focusChecks() : setChecking(tool))}
+          onCheck={openChecks}
           onPreferredTool={setDeclaredTool}
-          onLaunch={canLaunch && active && !busy ? () => setLaunchOpen(true) : undefined}
+          onLaunch={canLaunch && active && !busy && !pending ? openPreparedProject : undefined}
           navigate={onNavigate}
-          openAi={openAi}
+          openAi={enabled.ai ? () => setStage("ai") : undefined}
         />
       )}
       <div className={loaded ? "project-board editing" : "project-board"}>
@@ -601,9 +614,7 @@ export default function ProjectsView({
             discovered !== null && (
               <ul className="project-list" aria-label="发现的项目列表" aria-busy={scanning}>
                 {visibleProjects.map((project, index) => {
-                  const current =
-                    target?.replace(/[\\/]\.?mise\.toml$/, "").replace(/\\/g, "/") ===
-                    project.path.replace(/\\/g, "/").replace(/\/$/, "");
+                  const current = sameProjectDirectory(directory, project.path);
                   const state = current ? "当前项目" : project.hasMiseToml ? "已有配置" : "未配置";
                   return (
                     <li key={project.path} className="project-entry">
@@ -613,7 +624,7 @@ export default function ProjectsView({
                         aria-describedby={`project-path-${index} project-state-${index} project-tools-${index}`}
                         aria-label={`载入 ${project.name}`}
                         aria-current={current ? "true" : undefined}
-                        onClick={() => loadProjectAt(project.path)}
+                        onClick={() => loadProjectAt(project.path, "directory")}
                         disabled={busy}
                         title={`${project.path} · ${state}${project.tools.length ? " · 推断工具 " + project.tools.join(" / ") : ""}`}
                       >
@@ -654,14 +665,14 @@ export default function ProjectsView({
                           <ChevronRight size={16} aria-hidden="true" />
                         )}
                       </button>
-                      {!loaded && openAi && (
+                      {!loaded && enabled.ai && (
                         <Button
                           variant="ghost"
                           size="sm"
                           className="project-open-ai"
                           disabled={busy}
                           aria-label={`配置 ${project.name} 的 AI 工具`}
-                          onClick={() => openAi(project.path)}
+                          onClick={() => loadProjectAt(project.path, "directory", "ai")}
                         >
                           <Blocks size={15} /> AI 配置
                         </Button>
@@ -801,7 +812,7 @@ export default function ProjectsView({
                     onClick={() =>
                       checking
                         ? focusChecks()
-                        : setChecking(declaredTool ?? (prefersPython ? "python" : "node"))
+                        : openChecks(declaredTool ?? (prefersPython ? "python" : "node"))
                     }
                   >
                     <ScanLine size={15} />
@@ -862,22 +873,180 @@ export default function ProjectsView({
 
       {enabled.development && target && (
         <div ref={checksSection} tabIndex={-1} className="project-checks" hidden={!checking}>
-          {checking && (
+          {checking && active && visibleStage === "environment" && (
             <Suspense fallback={<p role="status">正在加载项目环境核对…</p>}>
               <ProjectEnvironmentPanel
                 key={session}
                 preferredTool={checking}
                 onSelectTool={setChecking}
                 path={target}
-                active={active}
                 dirty={hasEdits}
                 needsReload={environmentChanged}
                 busy={busy}
                 refreshKey={environmentRefresh}
                 onChanged={() => {
+                  if (prepareProject.current !== displayedPrepareProject) return;
                   setEnvironmentChanged(true);
                   setNotice("项目环境操作已结束，重新读取配置后才能保存。");
                 }}
+              />
+            </Suspense>
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  return (
+    <div className="view project-view">
+      <WorkspaceHeader
+        page="projects"
+        actions={
+          <>
+            <Button
+              variant={directory ? "outline" : "default"}
+              onClick={handlePickDir}
+              disabled={busy}
+            >
+              <FolderOpen size={16} aria-hidden="true" />
+              {operation === "picking" ? "选择中…" : directory ? "切换项目" : "选择文件夹"}
+            </Button>
+          </>
+        }
+      />
+      {(notice || error) && (
+        <div ref={feedback}>
+          {error && (
+            <Notice tone="error" onDismiss={() => setError(null)}>
+              {error}
+            </Notice>
+          )}
+          {notice && (
+            <Notice tone="success" onDismiss={() => setNotice(null)}>
+              {notice}
+            </Notice>
+          )}
+        </div>
+      )}
+
+      {directory && (
+        <>
+          <div className="workspace-bar project-context">
+            <FolderOpen size={17} aria-hidden="true" />
+            <code>{directory}</code>
+          </div>
+          {(enabled.ai || canLaunch) && (
+            <WorkspaceChoices label="项目开发流程">
+              <WorkspaceChoice
+                label={enabled.development ? "准备环境" : "项目配置"}
+                icon={<Layers />}
+                selected={visibleStage === "environment"}
+                aria-controls="project-environment-stage"
+                disabled={busy}
+                onClick={() => setStage("environment")}
+              />
+              {enabled.ai && (
+                <WorkspaceChoice
+                  label="AI 配置"
+                  icon={<Blocks />}
+                  selected={visibleStage === "ai"}
+                  aria-controls="project-ai-stage"
+                  disabled={busy}
+                  onClick={() => setStage("ai")}
+                />
+              )}
+              {canLaunch && (
+                <WorkspaceChoice
+                  label="继续开发"
+                  icon={<SquareTerminal />}
+                  selected={visibleStage === "develop"}
+                  aria-controls="project-develop-stage"
+                  disabled={busy}
+                  onClick={() => setStage("develop")}
+                />
+              )}
+            </WorkspaceChoices>
+          )}
+        </>
+      )}
+      {canLaunch && (
+        <section
+          id="project-develop-stage"
+          className={visibleStage === "develop" ? "project-develop-card" : undefined}
+          aria-labelledby={visibleStage === "develop" ? "project-develop-title" : undefined}
+        >
+          {visibleStage === "develop" && (
+            <>
+              <h2 id="project-develop-title" className="panel-title">
+                在当前项目继续开发
+              </h2>
+              <p>先核对运行时版本，再确认要打开的终端或 IDE。打开应用不会补装依赖或启动 Agent。</p>
+            </>
+          )}
+          <div
+            className={
+              visibleStage === "develop" ? "project-develop-actions" : "workspace-page-actions"
+            }
+          >
+            <ProjectLaunch
+              key={session}
+              directory={directory}
+              dirty={hasEdits}
+              busy={busy}
+              open={launchOpen && active}
+              sessions={canRegister && active ? sessions : undefined}
+              onOpenChange={setLaunchVisible}
+            />
+            {visibleStage === "develop" && enabled.ai && (
+              <Button variant="outline" disabled={busy} onClick={() => setStage("ai")}>
+                <Blocks size={16} aria-hidden="true" />
+                {agent ? "查看 " + clientLabels[agent] + " 配置" : "选择 Agent 配置"}
+              </Button>
+            )}
+          </div>
+          {visibleStage === "develop" && agent && enabled.ai && (
+            <p>{clientLabels[agent]}：请在目标窗口中手动启动并核对项目配置。</p>
+          )}
+        </section>
+      )}
+      {active && canRegister && (
+        <SessionSwitcher
+          key={directory}
+          controls={sessions}
+          busy={busy}
+          onSwitch={(path) => loadProjectAt(path, "session")}
+        />
+      )}
+      {active && sessions.session && (
+        <ProjectSession
+          key={`${session}-${sessions.session.revision}`}
+          directory={directory}
+          session={sessions.session}
+          busy={busy}
+          onEnd={sessions.end}
+        />
+      )}
+
+      <div
+        id="project-environment-stage"
+        className="project-stage"
+        hidden={visibleStage !== "environment"}
+      >
+        {environmentContent}
+      </div>
+
+      {directory && enabled.ai && (
+        <div id="project-ai-stage" className="project-stage" hidden={visibleStage !== "ai"}>
+          {visibleStage === "ai" && active && (
+            <Suspense fallback={<StateBlock size="md">正在加载项目 AI 配置…</StateBlock>}>
+              <AiWorkspace
+                key={session}
+                project={directory}
+                kind={aiKind}
+                setKind={onAiKindChange}
+                preview={preview}
+                agent={agent}
+                onAgentChange={setAgent}
               />
             </Suspense>
           )}

@@ -254,6 +254,7 @@ it("最近项目按路径单独打开配置、进入 AI 或移除记录", async 
   };
   render(<Dashboard onNavigate={navigate} projects={projects} />);
   await flush();
+  fireEvent.click(screen.getByRole("button", { name: "最近项目" }));
   expect(screen.getByRole("button", { name: "打开 /work/api" }).textContent).toContain("/work");
   expect(screen.getByRole("button", { name: "打开 /other/api" }).textContent).toContain("/other");
   fireEvent.click(screen.getByTitle("/work/api"));
@@ -268,6 +269,14 @@ it("最近项目按路径单独打开配置、进入 AI 或移除记录", async 
 it("内存环使用实际百分比并直达内存趋势，硬件详情保留系统和存储读数", async () => {
   render(<Dashboard onNavigate={navigate} />);
   await tick(2000);
+  const layoutKey = "zenv:overview-layout:v2";
+  fireEvent.click(screen.getByRole("button", { name: "内存" }));
+  expect(screen.getByRole("slider")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "收起趋势" }));
+  fireEvent.click(screen.getByRole("button", { name: "编辑布局" }));
+  fireEvent.click(screen.getByRole("button", { name: "改用独立卡片" }));
+  fireEvent.click(screen.getByRole("button", { name: "保存布局" }));
+  localStorage.removeItem(layoutKey);
   const dial = screen.getByRole("button", { name: "内存占用 38%，查看趋势" });
   expect(dial.querySelector("circle[pathLength='100']")?.getAttribute("stroke-dasharray")).toBe(
     "38 100",
@@ -388,4 +397,57 @@ it("监控关闭时摘要保留实测 Git 版本，未安装 mise 不填充介�
   fireEvent.click(screen.getByRole("button", { name: "开发环境" }));
   expect(screen.getByRole("link", { name: "查看安装指南" })).toBeTruthy();
   expect(screen.queryByText("运行时版本、环境变量与软件安装")).toBeNull();
+});
+
+it("restores grouped overview and explicitly saves, cancels, or resets independent cards", async () => {
+  const key = "zenv:overview-layout:v2";
+  const legacy = "zenv:overview-layout:v1";
+  localStorage.removeItem(key);
+  localStorage.removeItem(legacy);
+  const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  let page = render(<Dashboard onNavigate={navigate} />);
+  try {
+    await flush();
+    expect(screen.getByRole("region", { name: "设备" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "资源监测" })).toBeTruthy();
+    click("编辑布局");
+    click("改用独立卡片");
+    click("前移 CPU 用量");
+    fireEvent.change(screen.getByRole("combobox", { name: "CPU 用量宽度" }), {
+      target: { value: "wide" },
+    });
+    click("隐藏 磁盘容量");
+    click("保存布局");
+    expect(JSON.parse(localStorage.getItem(key)!).cards).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "cpu", size: "wide" }),
+        expect.objectContaining({ id: "disk", visible: false }),
+      ]),
+    );
+    expect(screen.queryByRole("button", { name: "磁盘" })).toBeNull();
+    const previous = JSON.stringify({
+      schemaVersion: 1,
+      cards: [{ id: "network", visible: false, size: "wide" }],
+    });
+    localStorage.setItem(legacy, previous);
+    page.unmount();
+    page = render(<Dashboard onNavigate={navigate} />);
+    await flush();
+    expect(screen.queryByRole("button", { name: "磁盘" })).toBeNull();
+    click("编辑布局");
+    click("恢复默认");
+    click("取消调整");
+    expect(screen.queryByRole("button", { name: "磁盘" })).toBeNull();
+    click("编辑布局");
+    click("恢复默认");
+    click("保存布局");
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ schemaVersion: 2, mode: "grouped" });
+    expect(localStorage.getItem(legacy)).toBe(previous);
+    expect(screen.getByRole("region", { name: "资源监测" })).toBeTruthy();
+    click("安装软件");
+    expect(navigate).toHaveBeenCalledWith("software");
+  } finally {
+    localStorage.removeItem(key);
+    localStorage.removeItem(legacy);
+  }
 });

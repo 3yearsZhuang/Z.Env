@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { errorMessage } from "../api";
 import {
@@ -17,6 +17,12 @@ interface Props {
   data: DockerInventory;
   row: Container;
   logs: boolean;
+  receipt?: {
+    value: DockerInventory;
+    current: () => boolean;
+    fresh: () => boolean;
+    remaining: () => number;
+  };
   close: () => void;
 }
 
@@ -138,13 +144,105 @@ function DetailBody({ data, row, logs }: { data: DockerInventory; row: Container
   );
 }
 
-export default function DockerDetails({ data, row, logs, close }: Props) {
+function loopbackPort(ports: string) {
+  const match = /^127\.0\.0\.1:([1-9][0-9]{0,4})->([1-9][0-9]{0,4})\/tcp(?![\s\S])/u.exec(ports);
+  if (match && Number(match[1]) <= 65535 && Number(match[2]) <= 65535)
+    return `127.0.0.1:${match[1]}`;
+}
+
+export default function DockerDetails({ data, row, logs, receipt, close }: Props) {
   const [showLogs, setShowLogs] = useState(logs);
+  const scope = useRef<symbol | undefined>(undefined);
+  const rendered = useRef<symbol | undefined>(undefined);
+  const tabVisit = useRef<symbol | undefined>(undefined);
+  const frame = Symbol();
+  const [status, setStatus] = useState("");
+  const [retired, setRetired] = useState(false);
+  const address =
+    data.overrideSource === null &&
+    row.state === "running" &&
+    receipt?.value === data &&
+    data.containers.includes(row) &&
+    receipt.current() &&
+    receipt.fresh()
+      ? loopbackPort(row.ports)
+      : undefined;
+  useLayoutEffect(() => {
+    rendered.current = frame;
+    return () => {
+      rendered.current = undefined;
+    };
+  });
+  useLayoutEffect(() => {
+    tabVisit.current = Symbol();
+    setStatus("");
+    return () => {
+      tabVisit.current = undefined;
+    };
+  }, [showLogs]);
+  useLayoutEffect(() => {
+    const owner = Symbol();
+    scope.current = owner;
+    setRetired(false);
+    setStatus("");
+    const hidden = () => {
+      if (document.hidden) {
+        scope.current = undefined;
+        setRetired(true);
+        setStatus("");
+      }
+    };
+    document.addEventListener("visibilitychange", hidden);
+    const remaining = receipt?.remaining() ?? 0;
+    const timer = remaining
+      ? window.setTimeout(() => {
+          if (scope.current !== owner) return;
+          scope.current = undefined;
+          setRetired(true);
+          setStatus("");
+        }, remaining)
+      : undefined;
+    return () => {
+      scope.current = undefined;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, [data, row, receipt]);
+
+  async function copyAddress() {
+    const owner = scope.current;
+    const tab = tabVisit.current;
+    const current = () =>
+      !!owner &&
+      scope.current === owner &&
+      !!tab &&
+      tabVisit.current === tab &&
+      !document.hidden &&
+      receipt?.current() &&
+      receipt.fresh();
+    if (!address || showLogs || rendered.current !== frame || !current()) return;
+    try {
+      await navigator.clipboard.writeText(address);
+      if (current()) setStatus("已复制回环地址。");
+    } catch {
+      if (current()) setStatus("无法复制，可以手动选中地址。");
+    }
+  }
+
+  function selectLogs(next: boolean) {
+    if (next === showLogs) return;
+    tabVisit.current = undefined;
+    setShowLogs(next);
+  }
+
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open) {
+          scope.current = undefined;
+          close();
+        }
       }}
     >
       <DialogContent className="docker-dialog">
@@ -155,13 +253,23 @@ export default function DockerDetails({ data, row, logs, close }: Props) {
           </DialogDescription>
         </header>
         <div className="docker-tabs" role="group" aria-label="容器详情">
-          <button aria-pressed={!showLogs} onClick={() => setShowLogs(false)}>
+          <button aria-pressed={!showLogs} onClick={() => selectLogs(false)}>
             概览与资源
           </button>
-          <button aria-pressed={showLogs} onClick={() => setShowLogs(true)}>
+          <button aria-pressed={showLogs} onClick={() => selectLogs(true)}>
             日志
           </button>
         </div>
+        {!showLogs && !retired && address && (
+          <div className="ops-note">
+            <code>{address}</code>{" "}
+            <Button type="button" variant="outline" size="sm" onClick={() => void copyAddress()}>
+              复制回环地址
+            </Button>
+            <p>来自本次清单的 TCP 映射，不验证服务可达或项目归属。</p>
+            {status && <p role="status">{status}</p>}
+          </div>
+        )}
         <DetailBody key={showLogs ? "logs" : "stats"} data={data} row={row} logs={showLogs} />
       </DialogContent>
     </Dialog>

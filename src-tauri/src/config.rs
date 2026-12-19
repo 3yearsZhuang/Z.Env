@@ -29,11 +29,20 @@ pub fn backup_path(path: &Path) -> PathBuf {
 
 /// 不覆盖符号链接本身；失败时原文件仍可读取，备份只保存上一次成功修改前的内容。
 pub fn atomic_write(path: &Path, content: &[u8]) -> Result<(), AppError> {
+    atomic_write_checked(path, content, |_| Ok(()))
+}
+
+fn atomic_write_checked(
+    path: &Path,
+    content: &[u8],
+    check: impl Fn(&Path) -> Result<(), AppError>,
+) -> Result<(), AppError> {
     let target = if std::fs::symlink_metadata(path).is_ok() {
         path.canonicalize()?
     } else {
         path.to_path_buf()
     };
+    check(&target)?;
     let dir = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -45,11 +54,13 @@ pub fn atomic_write(path: &Path, content: &[u8]) -> Result<(), AppError> {
     }
     temp.write_all(content)?;
     temp.as_file().sync_all()?;
+    check(&target)?;
     match std::fs::read(&target) {
         Ok(old) => {
             let mut backup = tempfile::NamedTempFile::new_in(dir)?;
             backup.write_all(&old)?;
             backup.as_file().sync_all()?;
+            check(&target)?;
             backup
                 .persist(backup_path(&target))
                 .map_err(|e| AppError::Io(e.to_string()))?;
@@ -57,6 +68,7 @@ pub fn atomic_write(path: &Path, content: &[u8]) -> Result<(), AppError> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
+    check(&target)?;
     temp.persist(&target)
         .map_err(|e| AppError::Io(e.to_string()))?;
     Ok(())
@@ -80,9 +92,20 @@ pub fn update_text(
     expected: Option<Option<&str>>,
     edit: impl FnOnce(&str) -> Result<String, AppError>,
 ) -> Result<String, AppError> {
+    update_text_checked(path, expected, |_| Ok(()), edit)
+}
+
+/// 项目编辑器在等待写锁时也可能失去原目录。读取和落盘都要复核目标。
+pub(crate) fn update_text_checked(
+    path: &Path,
+    expected: Option<Option<&str>>,
+    check: impl Fn(&Path) -> Result<(), AppError>,
+    edit: impl FnOnce(&str) -> Result<String, AppError>,
+) -> Result<String, AppError> {
     let _guard = CONFIG_LOCK
         .lock()
         .map_err(|e| AppError::Other(e.to_string()))?;
+    check(path)?;
     let old = read_optional(path)?;
     if expected.is_some_and(|e| e != old.as_deref()) {
         return Err(AppError::Other(
@@ -90,10 +113,11 @@ pub fn update_text(
         ));
     }
     let content = edit(old.as_deref().unwrap_or(""))?;
+    check(path)?;
     if read_optional(path)? != old {
         return Err(AppError::Other("保存前检测到外部修改，请重新载入".into()));
     }
-    atomic_write(path, content.as_bytes())?;
+    atomic_write_checked(path, content.as_bytes(), check)?;
     Ok(content)
 }
 

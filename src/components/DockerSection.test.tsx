@@ -15,6 +15,8 @@ import {
 } from "../api/docker";
 import DockerSection from "./DockerSection";
 import ServicesCachesView from "./ServicesCachesView";
+import { useWorkspaceSearch, WorkspaceSearchProvider } from "./WorkspaceSearch";
+import { allModules, Modules } from "../lib/modules";
 
 vi.mock("../lib/confirm", () => ({ confirmWrite: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -275,4 +277,201 @@ it("容器页每次进入重读，新引擎不继承上个引擎的筛选", asyn
   await screen.findByRole("button", { name: "other" });
   await waitFor(() => expect(screen.getByRole("searchbox")).toHaveProperty("value", ""));
   expect(call).toHaveBeenCalledTimes(2);
+});
+
+it("expires the list, the pin and the comparison without any automatic Docker request", async () => {
+  call.mockImplementation(async () => ({
+    ...data,
+    containers: [{ ...row, state: call.mock.calls.length === 4 ? "exited" : "running" }],
+  }));
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      render(
+        <StrictMode>
+          <Modules.Provider value={{ enabled: allModules }}>
+            <ServicesCachesView section="docker" selectSection={vi.fn()} />
+          </Modules.Provider>
+        </StrictMode>,
+      );
+    });
+    const expire = async (reads: number) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_001);
+      });
+      expect(screen.getByText(/清单已过期/)).toBeTruthy();
+      expect(
+        screen.queryByText(/暂存当前清单|刷新并比较清单|两次清单|只查看本次变化|返回标准清单/),
+      ).toBeNull();
+      expect(call).toHaveBeenCalledTimes(reads);
+    };
+    const refresh = async () => {
+      await act(async () => {
+        fireEvent.click(button("刷新 Docker 容器"));
+      });
+      fireEvent.click(button("暂存当前清单"));
+    };
+    expect(button("暂存当前清单")).toBeTruthy();
+    await expire(1);
+    await refresh();
+    expect(button("刷新并比较清单")).toBeTruthy();
+    await expire(2);
+    await refresh();
+    await act(async () => {
+      fireEvent.click(button("刷新并比较清单"));
+    });
+    fireEvent.click(button("只查看本次变化的容器"));
+    await expire(4);
+    expect(button("启动 web-1")).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("compares an explicit, still-current Docker list only within one connection", async () => {
+  let lists = 0;
+  let changeSearch: ((value: string) => void) | undefined;
+  function SearchProbe() {
+    changeSearch = useWorkspaceSearch()?.scopes.docker?.change;
+    return null;
+  }
+  call.mockImplementation(async (command) => {
+    expect(command).toBe("docker_containers");
+    if (++lists === 1) return { ...data };
+    if (lists === 2) return { ...data, engineKey: "f".repeat(64) };
+    return {
+      ...data,
+      engineKey: "f".repeat(64),
+      containers: [
+        { ...row, state: "exited" },
+        data.containers[1],
+        data.containers[3],
+        { ...row, id: "9".repeat(64), name: "newly-visible" },
+      ],
+    };
+  });
+  render(
+    <StrictMode>
+      <Modules.Provider value={{ enabled: allModules }}>
+        <WorkspaceSearchProvider>
+          <SearchProbe />
+          <ServicesCachesView section="docker" selectSection={vi.fn()} />
+        </WorkspaceSearchProvider>
+      </Modules.Provider>
+    </StrictMode>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "暂存当前清单" }));
+  expect(lists).toBe(1);
+  fireEvent.click(button("刷新并比较清单"));
+  await waitFor(() => expect((button("暂存当前清单") as HTMLButtonElement).disabled).toBe(false));
+  expect(lists).toBe(2);
+  expect(screen.queryByText(/两次清单/)).toBeNull();
+  fireEvent.click(button("暂存当前清单"));
+  fireEvent.click(button("刷新并比较清单"));
+  await screen.findByText(/仅本次可见 1，本次未见 1，状态不同 1/);
+  const previousSearch = changeSearch;
+  const heldFilter = (name: string) => {
+    const select = screen.getByRole<HTMLSelectElement>("combobox", { name });
+    const key = Object.keys(select).find((k) => k.startsWith("__reactProps$"))!;
+    return (
+      Reflect.get(select, key) as { onChange: (event: { target: { value: string } }) => void }
+    ).onChange;
+  };
+  const oldProject = heldFilter("Compose 项目");
+  const oldState = heldFilter("容器状态");
+
+  expect(previousSearch).toBeTypeOf("function");
+  fireEvent.click(button("只查看本次变化的容器"));
+  expect(changeSearch).toBeUndefined();
+  act(() => {
+    previousSearch?.("no-match");
+    oldProject({ target: { value: "demo" } });
+    oldState({ target: { value: "stopped" } });
+  });
+  expect(button("查看 newly-visible 详情")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "查看 worker 详情" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "启动 web-1" })).toBeNull();
+  fireEvent.click(button("返回标准清单"));
+  expect(button("查看 worker 详情")).toBeTruthy();
+  expect(changeSearch).toBeTypeOf("function");
+  act(() => {
+    oldProject({ target: { value: "demo" } });
+    oldState({ target: { value: "stopped" } });
+  });
+  expect(screen.getByRole("combobox", { name: "Compose 项目" })).toHaveProperty("value", "");
+  expect(screen.getByRole("combobox", { name: "容器状态" })).toHaveProperty("value", "");
+  expect(lists).toBe(3);
+  expect(confirmWrite).not.toHaveBeenCalled();
+});
+
+it("copies only the current unique Docker loopback mapping using the accepted list", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  const oldClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  const visible = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const timer = vi.spyOn(window, "setTimeout");
+  const mapping = "127.0.0.1:54321->5432/tcp";
+  call.mockImplementation(async (command) => {
+    if (command === "docker_containers")
+      return { ...data, containers: [{ ...row, ports: mapping }, data.containers[1]] };
+    if (command === "docker_container_stats")
+      return { id: row.id, cpu: "", memory: "", network: "", disk: "", pids: "" };
+    if (command === "docker_container_logs") return { id: row.id, lines: [] };
+    throw new Error("unexpected command " + command);
+  });
+  try {
+    render(
+      <StrictMode>
+        <Modules.Provider value={{ enabled: allModules }}>
+          <ServicesCachesView section="docker" selectSection={vi.fn()} />
+        </Modules.Provider>
+      </StrictMode>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "查看 web-1 详情" }));
+    const copy = await screen.findByRole("button", { name: "复制回环地址" });
+    const prop = Object.keys(copy).find((key) => key.startsWith("__reactProps$"))!;
+    const held = (Reflect.get(copy, prop) as { onClick: () => void }).onClick;
+    expect(writeText).not.toHaveBeenCalled();
+    fireEvent.click(copy);
+    await screen.findByText("已复制回环地址。");
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("127.0.0.1:54321");
+    visible.mockReturnValue(true);
+    fireEvent(document, new Event("visibilitychange"));
+    visible.mockReturnValue(false);
+    fireEvent(document, new Event("visibilitychange"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "日志" }));
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("docker_container_logs", expect.anything()),
+    );
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "概览与资源" }));
+    expect(screen.queryByRole("button", { name: "复制回环地址" })).toBeNull();
+    await act(async () => held());
+    expect(writeText).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    timer.mockClear();
+    fireEvent.click(button("查看 web-1 详情"));
+    await screen.findByRole("button", { name: "复制回环地址" });
+    // StrictMode 首次挂载的定时器已随清理取消，触发仍在使用的最后一次注册。
+    const expire = [...timer.mock.calls]
+      .reverse()
+      .find(([, delay]) => typeof delay === "number" && delay > 50_000)?.[0];
+    expect(expire).toBeTypeOf("function");
+    act(() => {
+      if (typeof expire === "function") expire();
+    });
+    expect(screen.queryByRole("button", { name: "复制回环地址" })).toBeNull();
+    expect(call.mock.calls.map(([command]) => command)).toEqual([
+      "docker_containers",
+      "docker_container_stats",
+      "docker_container_logs",
+      "docker_container_stats",
+      "docker_container_stats",
+    ]);
+  } finally {
+    visible.mockRestore();
+    timer.mockRestore();
+    if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
 });

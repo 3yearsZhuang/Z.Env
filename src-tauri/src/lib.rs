@@ -411,8 +411,11 @@ fn project_npm_execute(
 
 /// 读取项目根目录的 mise 配置文件内容。
 #[tauri::command(async)]
-fn read_project_config(path: String) -> Result<project::ProjectDocument, String> {
-    project::read(&path).map_err(String::from)
+fn read_project_config(
+    path: String,
+    expected_directory: Option<String>,
+) -> Result<project::ProjectDocument, String> {
+    project::read_selected(&path, expected_directory.as_deref()).map_err(String::from)
 }
 
 #[tauri::command(async)]
@@ -906,7 +909,14 @@ async fn project_environment(
     tauri::async_runtime::spawn_blocking(move || {
         lease
             .read_snapshot(&expected, |snapshot, token| {
-                project_environment::inspect(&request, snapshot, &options, &global, token)
+                project_environment::inspect_with_source(
+                    &request,
+                    project_environment::ProjectSource::Editor,
+                    snapshot,
+                    &options,
+                    &global,
+                    token,
+                )
             })
             .map_err(|e| e.to_string())?
     })
@@ -1282,6 +1292,8 @@ pub fn run() {
             snapshot_export,
             snapshot_restore,
             snapshot_preview,
+            #[cfg(target_os = "macos")]
+            snapshot::selected::snapshot_selected_versions,
             preset_export,
             preset_import,
             preset_parse_tools,

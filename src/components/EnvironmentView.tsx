@@ -14,7 +14,7 @@ import {
   ToolInfo,
   type EnvCenterSnapshot,
 } from "../api";
-import { Check, ChevronDown, Layers, Plus, RefreshCw, Download } from "lucide-react";
+import { Camera, ChevronDown, Layers, Plus, RefreshCw, Download } from "lucide-react";
 import { confirmWrite } from "../lib/confirm";
 import InstallDialog from "./InstallDialog";
 import { readEnvInfo } from "../lib/envInfo";
@@ -39,7 +39,13 @@ import { Notice } from "./ui/notice";
 import { StateBlock } from "./ui/state-block";
 import { Button } from "./ui/button";
 import { WorkspaceHeader } from "./Navigation";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
+import { Tabs, TabsContent } from "./ui/tabs";
+import {
+  WorkspaceChoice,
+  WorkspaceChoices,
+  WorkspaceChoiceTab,
+  WorkspaceChoiceTabs,
+} from "./ui/workspace-choices";
 
 /** 工具徽标：先走显式映射，再按 /tools/{name}.svg 通用查找，都没有则回退名称缩写 */
 function ToolBadge({ name }: { name: string }) {
@@ -430,50 +436,45 @@ export default function EnvironmentView({
 
       <div className="tools-pane" hidden={pane !== "runtime"}>
         {/* 实例优先：先用工具切换器选择运行时，再看下方实机清单 */}
-        <div className="workspace-switch runtime-switch" role="group" aria-label="选择运行时清单">
+        <WorkspaceChoices label="选择运行时清单">
           {(["node", "python"] as const).map((tool) => (
-            <button
+            <WorkspaceChoice
               key={tool}
-              className="runtime-switch-btn"
               data-runtime-switch={tool}
-              aria-pressed={detailTool === tool}
+              label={tool === "node" ? "Node.js" : "Python"}
+              selected={detailTool === tool}
+              aria-controls={tool === "node" || pythonVisited ? "runtime-" + tool : undefined}
               onClick={() => showInventory(tool, false)}
-            >
-              <img
-                width={24}
-                height={24}
-                alt=""
-                src={tool === "node" ? "/tools/nodejs.svg" : "/tools/python.svg"}
-              />
-              <span className="runtime-switch-name">{tool === "node" ? "Node.js" : "Python"}</span>
-              <span className="runtime-switch-meta">
-                {runtimeSummary(tool === "node" ? catalogRead : pythonRead)}
-              </span>
-              {detailTool === tool && <Check size={16} aria-hidden="true" />}
-            </button>
+              icon={
+                <img
+                  width={24}
+                  height={24}
+                  alt=""
+                  src={tool === "node" ? "/tools/nodejs.svg" : "/tools/python.svg"}
+                />
+              }
+              summary={runtimeSummary(tool === "node" ? catalogRead : pythonRead)}
+            />
           ))}
-          <button
-            className="runtime-switch-btn"
-            type="button"
-            aria-pressed={managedExpanded}
+          <WorkspaceChoice
+            label="切换与接管"
+            icon={<Layers />}
+            selected={managedExpanded}
+            aria-controls="runtime-managed"
             onClick={() => {
               setPendingInstall(null);
               setDetailTool("managed");
             }}
-          >
-            <Layers size={20} className="runtime-switch-icon" aria-hidden="true" />
-            <span className="runtime-switch-name">切换与接管</span>
-            <span className="runtime-switch-meta">
-              {loading && managedExpanded
+            summary={
+              loading && managedExpanded
                 ? "读取中…"
                 : cards.length
                   ? cards.length + " 个运行时"
-                  : "mise 与外部来源"}
-            </span>
-            {managedExpanded && <Check size={16} aria-hidden="true" />}
-          </button>
-        </div>
-        <div hidden={detailTool !== "node"}>
+                  : "mise 与外部来源"
+            }
+          />
+        </WorkspaceChoices>
+        <div id="runtime-node" hidden={detailTool !== "node"}>
           <NodeInventoryPanel
             active={active && pane === "runtime" && detailTool === "node"}
             focusRequest={catalogNodeFocus}
@@ -487,7 +488,7 @@ export default function EnvironmentView({
           />
         </div>
         {pythonVisited && (
-          <div hidden={detailTool !== "python"}>
+          <div id="runtime-python" hidden={detailTool !== "python"}>
             <Suspense fallback={<p role="status">正在加载 Python 清单…</p>}>
               <PythonInventoryPanel
                 active={active && pane === "runtime" && detailTool === "python"}
@@ -503,7 +504,12 @@ export default function EnvironmentView({
             </Suspense>
           </div>
         )}
-        <section className="runtime-management" hidden={!managedExpanded} aria-label="版本管理">
+        <section
+          className="runtime-management"
+          id="runtime-managed"
+          hidden={!managedExpanded}
+          aria-label="版本管理"
+        >
           {error && (
             <Notice tone="error" onDismiss={() => setError(null)}>
               {error}
@@ -757,10 +763,10 @@ export default function EnvironmentView({
           value={target === "snapshot" ? "snapshot" : "preset"}
           onValueChange={(value) => onNavigate?.(value === "snapshot" ? "snapshot" : "preset")}
         >
-          <TabsList className="workspace-switch workspace-tabs" aria-label="预设与快照">
-            <TabsTrigger value="preset">环境预设</TabsTrigger>
-            <TabsTrigger value="snapshot">整机快照</TabsTrigger>
-          </TabsList>
+          <WorkspaceChoiceTabs aria-label="预设与快照">
+            <WorkspaceChoiceTab value="preset" label="环境预设" icon={<Layers />} />
+            <WorkspaceChoiceTab value="snapshot" label="整机快照" icon={<Camera />} />
+          </WorkspaceChoiceTabs>
           <TabsContent
             forceMount
             value="preset"
@@ -781,6 +787,7 @@ export default function EnvironmentView({
             hidden={target !== "snapshot"}
           >
             <SnapshotPanel
+              versionPreviewActive={active && target === "snapshot"}
               onRestored={() => {
                 setInventoryRevision((revision) => revision + 1);
                 reloadEnv();

@@ -1,5 +1,14 @@
 import { SearchBinding } from "./WorkspaceSearch";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Boxes,
   Container,
@@ -30,6 +39,7 @@ import { humanBytes } from "../lib/bytes";
 import { useModules } from "../lib/modules";
 import { StateBlock } from "./ui/state-block";
 import { Button } from "./ui/button";
+import { WorkspaceChoice, WorkspaceChoices } from "./ui/workspace-choices";
 import { WorkspaceHeader } from "./Navigation";
 import type { OpsPane } from "../lib/nav";
 
@@ -79,26 +89,72 @@ function useResource<T>(fetcher: () => Promise<T>, active: boolean, refreshOnEnt
   const [error, setError] = useState("");
   const generation = useRef(0);
   const mounted = useRef(false);
+  const accepted = useRef<
+    { value: T; current: () => boolean; fresh: () => boolean; remaining: () => number } | undefined
+  >(undefined);
 
-  const reload = useCallback(async () => {
+  // 同一次访问的 effect 重放复用身份，真正离开后再进入才需要新的清单。
+  const visitId = useMemo(
+    () => (active && refreshOnEnter ? Symbol() : undefined),
+    [active, refreshOnEnter],
+  );
+  const readingVisit = useRef<symbol | undefined>(undefined);
+  useLayoutEffect(() => {
+    readingVisit.current = visitId;
+    return () => {
+      readingVisit.current = undefined;
+    };
+  }, [visitId]);
+
+  const readWithReceipt = useCallback(async () => {
     if (!mounted.current) return;
     const request = ++generation.current;
+    const visit = readingVisit.current;
+    const wall = Date.now();
+    const mono = performance.now();
     setLoading(true);
     setError("");
     try {
       const next = await fetcher();
-      if (mounted.current && request === generation.current) setData(next);
+      if (mounted.current && request === generation.current) {
+        if (refreshOnEnter && visit && readingVisit.current === visit) {
+          let expired = false;
+          const remaining = () => {
+            const ages = [Date.now() - wall, performance.now() - mono];
+            if (!expired) expired = !ages.every((age) => age >= 0 && age < 60_000);
+            return expired ? 0 : 60_000 - Math.max(...ages);
+          };
+          const receipt = {
+            value: next,
+            current: () =>
+              mounted.current &&
+              readingVisit.current === visit &&
+              request === generation.current &&
+              accepted.current === receipt,
+            remaining,
+            fresh: () => remaining() > 0,
+          };
+          accepted.current = receipt;
+          setData(next);
+          return receipt;
+        }
+        setData(next);
+      }
     } catch (e) {
       if (mounted.current && request === generation.current) setError(errorMessage(e));
     } finally {
       if (mounted.current && request === generation.current) setLoading(false);
     }
-  }, [fetcher]);
+  }, [fetcher, refreshOnEnter]);
+  const reload = useCallback(async () => {
+    await readWithReceipt();
+  }, [readWithReceipt]);
 
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      accepted.current = undefined;
     };
   }, []);
 
@@ -116,7 +172,16 @@ function useResource<T>(fetcher: () => Promise<T>, active: boolean, refreshOnEnt
     setError("");
     if (entered.current) void reload();
   }
-  return { data, loading, error, reload, invalidate };
+  const receipt = accepted.current;
+  return {
+    data,
+    loading,
+    error,
+    reload,
+    invalidate,
+    readWithReceipt,
+    receipt: receipt?.value === data && receipt?.current() ? receipt : undefined,
+  };
 }
 
 function LoadError({
@@ -238,77 +303,66 @@ export default function ServicesCachesView({
     <div className="view ops-view">
       <WorkspaceHeader page={section === "caches" ? "caches" : "ops"} />
       {enabled.containers && section !== "caches" && (
-        <div className="workspace-switch ops-summary" role="group" aria-label="选择资源类型">
+        <WorkspaceChoices label="选择资源类型">
           {enabled.maintenance && (
-            <button
-              aria-label="本地服务"
-              aria-pressed={section === "services"}
+            <WorkspaceChoice
+              label="本地服务"
+              icon={<Server />}
+              selected={section === "services"}
               aria-controls="ops-services"
-              aria-describedby="ops-services-summary"
               onClick={() => selectSection("services")}
-            >
-              <Server size={17} aria-hidden="true" />
-              <span>
-                本地服务
-                <strong id="ops-services-summary">
-                  {services.error
-                    ? "读取失败"
-                    : !services.data
-                      ? services.loading
-                        ? "读取中…"
-                        : "未读取"
-                      : serviceItems.length > 0
-                        ? `${runningCount} / ${serviceItems.length} 运行中`
-                        : "未发现服务"}
-                </strong>
-              </span>
-            </button>
-          )}
-          <button
-            aria-label="Docker 容器"
-            aria-pressed={section === "docker"}
-            aria-controls="ops-docker"
-            aria-describedby="ops-docker-summary"
-            onClick={() => selectSection("docker")}
-          >
-            <Boxes size={17} aria-hidden="true" />
-            <span>
-              Docker 容器
-              <strong id="ops-docker-summary">
-                {docker.error
+              summary={
+                services.error
                   ? "读取失败"
-                  : docker.loading
-                    ? "读取中…"
-                    : docker.data
-                      ? `${docker.data.containers.filter((c) => c.state === "running").length} / ${docker.data.containers.length} 运行中`
-                      : "未读取"}
-              </strong>
-            </span>
-          </button>
-          <button
-            aria-label="容器运行时"
-            aria-pressed={section === "containers"}
-            aria-controls="ops-containers"
-            aria-describedby="ops-containers-summary"
-            onClick={() => selectSection("containers")}
-          >
-            <Container size={17} aria-hidden="true" />
-            <span>
-              容器运行时
-              <strong id="ops-containers-summary" title={currentContext?.name}>
-                {runtimes.error
-                  ? "读取失败"
-                  : !runtimes.data
-                    ? runtimes.loading
+                  : !services.data
+                    ? services.loading
                       ? "读取中…"
                       : "未读取"
-                    : currentContext
-                      ? `当前 · ${currentContext.name}`
-                      : `${engineCount} 个引擎`}
-              </strong>
-            </span>
-          </button>
-        </div>
+                    : serviceItems.length > 0
+                      ? `${runningCount} / ${serviceItems.length} 运行中`
+                      : "未发现服务"
+              }
+            />
+          )}
+          <WorkspaceChoice
+            label="Docker 容器"
+            icon={<Boxes />}
+            selected={section === "docker"}
+            aria-controls={section === "docker" ? "ops-docker" : undefined}
+            onClick={() => selectSection("docker")}
+            summary={
+              docker.error
+                ? "读取失败"
+                : docker.loading
+                  ? "读取中…"
+                  : docker.data
+                    ? `${docker.data.containers.filter((c) => c.state === "running").length} / ${docker.data.containers.length} 运行中`
+                    : "未读取"
+            }
+          />
+          <WorkspaceChoice
+            label="容器运行时"
+            icon={<Container />}
+            selected={section === "containers"}
+            aria-controls={
+              section === "containers" || runtimes.data || runtimes.loading
+                ? "ops-containers"
+                : undefined
+            }
+            onClick={() => selectSection("containers")}
+            summary={
+              runtimes.error
+                ? "读取失败"
+                : !runtimes.data
+                  ? runtimes.loading
+                    ? "读取中…"
+                    : "未读取"
+                  : currentContext
+                    ? `当前 · ${currentContext.name}`
+                    : `${engineCount} 个引擎`
+            }
+          />
+        </WorkspaceChoices>
       )}
 
       <section
@@ -622,6 +676,8 @@ export default function ServicesCachesView({
               loading={docker.loading}
               error={docker.error}
               reload={docker.reload}
+              comparisonReceipt={docker.receipt}
+              readComparison={docker.readWithReceipt}
               openRuntime={() => selectSection("containers")}
             />
           </Suspense>

@@ -25,6 +25,9 @@ vi.mock("../api", () => ({
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("./ProjectReadiness", () => ({ default: () => <p>项目体检</p> }));
+vi.mock("./AiWorkspace", () => ({
+  default: ({ project }: { project: string }) => <p>项目 AI · {project}</p>,
+}));
 vi.mock("./PresetLibrary", () => ({ default: () => <div>预设库</div> }));
 vi.mock("./ProjectEnvironmentPanel", () => ({
   default: ({
@@ -63,7 +66,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(discoverProjects).mockResolvedValue(projects);
   vi.mocked(readProjectConfig).mockImplementation(async (path) => ({
-    path: `${path}/mise.toml`,
+    path: path.endsWith("/mise.toml") ? path : `${path}/mise.toml`,
     content: '[tools]\nnode = "22"',
     original: '[tools]\nnode = "22"',
   }));
@@ -82,6 +85,20 @@ describe("项目发现与编辑流程", () => {
     const scrolled = vi.mocked(Element.prototype.scrollIntoView).mock.contexts;
     expect(scrolled).toContain(heading);
     expect(scrolled).not.toContain(editor);
+  });
+
+  it("离开准备环境时卸载核对弹窗，返回后重新核对同一个工具", async () => {
+    render(<ProjectsView />);
+    fireEvent.click(await screen.findByRole("button", { name: "载入 project-1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "核对环境" }));
+    const previous = await screen.findByRole("button", { name: "完成项目环境操作" });
+    fireEvent.click(screen.getByRole("button", { name: "AI 配置" }));
+    await screen.findByText("项目 AI · " + projects[0].path);
+    expect(previous.isConnected).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "准备环境" }));
+    const next = await screen.findByRole("button", { name: "完成项目环境操作" });
+    expect(next).not.toBe(previous);
+    expect(next.dataset.tool).toBe(previous.dataset.tool);
   });
 
   it("Python 项目无需先保存空文件即可核对和预览，编辑后保护草稿", async () => {
@@ -241,6 +258,20 @@ describe("项目发现与编辑流程", () => {
     expect(screen.getByText("草稿 · 待读取项目")).toBeTruthy();
     expect(writeProjectConfig).not.toHaveBeenCalled();
   });
+  it("关闭并重开后，旧项目的后台绑定完成不能让新编辑器失效", async () => {
+    render(<ProjectsView />);
+    fireEvent.click(await screen.findByRole("button", { name: "载入 project-1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "核对环境" }));
+    const finish = await screen.findByRole("button", { name: "完成项目环境操作" });
+    const key = Object.keys(finish).find((k) => k.startsWith("__reactProps$"))!;
+    const onFinished = (Reflect.get(finish, key) as { onClick: () => void }).onClick;
+    fireEvent.click(screen.getByRole("button", { name: "关闭项目" }));
+    fireEvent.click(await screen.findByRole("button", { name: "载入 project-2" }));
+    await screen.findByRole("textbox", { name: "配置内容" });
+    act(() => onFinished());
+    expect(screen.queryByText(/项目环境操作已结束/)).toBeNull();
+    expect(screen.getByRole("button", { name: "保存配置" })).toHaveProperty("disabled", false);
+  });
   it("环境操作后保留草稿并阻止覆盖外部配置，重新读取后恢复保存", async () => {
     const user = userEvent.setup();
     render(<ProjectsView />);
@@ -257,6 +288,10 @@ describe("项目发现与编辑流程", () => {
     await user.click(screen.getByRole("button", { name: "重新读取" }));
     await user.click(screen.getByRole("button", { name: "放弃修改并读取" }));
     const reloaded = await screen.findByRole("textbox", { name: "配置内容" });
+    expect(readProjectConfig).toHaveBeenLastCalledWith(
+      "/work/project-1/mise.toml",
+      "/work/project-1",
+    );
     expect(reloaded).not.toBe(editor); // 新会话必须清空旧编辑器的撤销历史。
     expect((reloaded as HTMLTextAreaElement).value).toContain('node = "22"');
     expect((screen.getByRole("button", { name: "保存配置" }) as HTMLButtonElement).disabled).toBe(
@@ -265,31 +300,52 @@ describe("项目发现与编辑流程", () => {
   });
 });
 
-it("从列表直接打开 AI 不读取项目配置，返回同项目时保留草稿，切换目录须先确认", async () => {
-  const openAi = vi.fn();
+it("先读取同一项目，再进入 AI 子页；切回保留草稿，快捷切到 B 仍须确认", async () => {
   const onOpened = vi.fn();
   const path = projects[0].path;
-  const page = render(<ProjectsView openAi={openAi} onOpened={onOpened} />);
+  const page = render(<ProjectsView onOpened={onOpened} />);
   fireEvent.click(await screen.findByRole("button", { name: "配置 project-1 的 AI 工具" }));
-  expect(openAi).toHaveBeenCalledWith(path);
-  expect(readProjectConfig).not.toHaveBeenCalled();
-  expect(onOpened).not.toHaveBeenCalled();
-  page.rerender(<ProjectsView onOpened={onOpened} openRequest={{ path }} />);
-  const editor = await screen.findByLabelText("配置内容");
+  await screen.findByText("项目 AI · " + path);
+  expect(readProjectConfig).toHaveBeenCalledWith(path, path);
   expect(onOpened).toHaveBeenCalledWith(path);
+  fireEvent.click(screen.getByRole("button", { name: "准备环境" }));
+  const editor = await screen.findByRole("textbox", { name: "配置内容" });
   fireEvent.change(editor, { target: { value: "尚未保存" } });
-  page.rerender(<ProjectsView onOpened={onOpened} openRequest={{ path }} />);
-  expect(screen.queryByRole("dialog")).toBeNull();
-  const next = { path: projects[1].path };
+  fireEvent.click(screen.getByRole("button", { name: "AI 配置" }));
+  const next = { path: projects[1].path, stage: "ai" as const };
   page.rerender(<ProjectsView onOpened={onOpened} openRequest={next} />);
   fireEvent.click(await screen.findByRole("button", { name: "取消" }));
-  page.rerender(<ProjectsView active={false} onOpened={onOpened} openRequest={next} />);
-  page.rerender(<ProjectsView active onOpened={onOpened} openRequest={next} />);
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText("项目 AI · " + path)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "准备环境" }));
   expect(editor).toHaveProperty("value", "尚未保存");
   expect(readProjectConfig).toHaveBeenCalledOnce();
-  expect(writeProjectConfig).not.toHaveBeenCalled();
   expect(onOpened).not.toHaveBeenCalledWith(next.path);
+  page.rerender(<ProjectsView onOpened={onOpened} openRequest={{ ...next }} />);
+  fireEvent.click(await screen.findByRole("button", { name: "放弃修改并读取" }));
+  await screen.findByText("项目 AI · " + next.path);
+  expect(writeProjectConfig).not.toHaveBeenCalled();
+});
+
+it("无项目的 AI 深链停在统一项目选择器，读取成功后才显示 AI", async () => {
+  render(<ProjectsView openRequest={{ stage: "ai" }} aiKind="skill" />);
+  expect(await screen.findByText(/选择并读取一个项目/)).toBeTruthy();
+  expect(readProjectConfig).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", { name: "载入 project-1" }));
+  await screen.findByText("项目 AI · " + projects[0].path);
+  expect(writeProjectConfig).not.toHaveBeenCalled();
+});
+
+it("过期的项目 AI 快捷入口不能替换成其他规范目录", async () => {
+  vi.mocked(readProjectConfig).mockResolvedValueOnce({
+    path: "/other/mise.toml",
+    content: "",
+    original: null,
+  });
+  render(<ProjectsView openRequest={{ path: projects[0].path, stage: "ai" }} />);
+  expect((await screen.findByRole("alert")).textContent).toContain("目录已变化");
+  expect(screen.queryByText(/项目 AI ·/)).toBeNull();
+  expect(writeProjectConfig).not.toHaveBeenCalled();
 });
 
 it("最近项目已移动时显示读取错误，不更新最近项目或写入文件", async () => {
@@ -299,4 +355,105 @@ it("最近项目已移动时显示读取错误，不更新最近项目或写入�
   expect((await screen.findByRole("alert")).textContent).toContain("目录不存在");
   expect(onOpened).not.toHaveBeenCalled();
   expect(writeProjectConfig).not.toHaveBeenCalled();
+});
+
+describe("项目 AI 目录验收", () => {
+  it("普通载入遇到目录变化时，点击读取配置重试也不能接受其他目录", async () => {
+    const onOpened = vi.fn();
+    const selected = "/work/project-1 ";
+    vi.mocked(discoverProjects).mockResolvedValueOnce([{ ...projects[0], path: selected }]);
+    vi.mocked(readProjectConfig).mockResolvedValue({
+      path: "/other/mise.toml",
+      content: "",
+      original: null,
+    });
+    render(<ProjectsView openRequest={{ stage: "ai" }} aiKind="skill" onOpened={onOpened} />);
+    await screen.findByText(/选择并读取一个项目/);
+    fireEvent.click(await screen.findByRole("button", { name: "载入 project-1" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("会话目录已变化");
+    fireEvent.click(screen.getByRole("button", { name: "读取配置" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("会话目录已变化");
+    expect(readProjectConfig).toHaveBeenCalledTimes(2);
+    expect(readProjectConfig).toHaveBeenLastCalledWith(selected, selected);
+    expect(onOpened).not.toHaveBeenCalled();
+    expect(screen.queryByText(/项目 AI ·/)).toBeNull();
+  });
+  it("最近项目的普通入口遇到目录变化也要保留草稿并解除旧保存目标", async () => {
+    const onOpened = vi.fn();
+    const page = render(<ProjectsView onOpened={onOpened} />);
+    fireEvent.click(await screen.findByRole("button", { name: "载入 project-1" }));
+    const editor = await screen.findByRole("textbox", { name: "配置内容" });
+    fireEvent.change(editor, { target: { value: "需要保留" } });
+    onOpened.mockClear();
+    vi.mocked(readProjectConfig).mockResolvedValueOnce({
+      path: "/other/mise.toml",
+      content: "wrong",
+      original: null,
+    });
+    page.rerender(<ProjectsView onOpened={onOpened} openRequest={{ path: projects[1].path }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "放弃修改并读取" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("会话目录已变化");
+    expect(editor).toHaveProperty("value", "需要保留");
+    expect(screen.getByRole("button", { name: "保存配置" })).toHaveProperty("disabled", true);
+    expect(onOpened).not.toHaveBeenCalled();
+    expect(writeProjectConfig).not.toHaveBeenCalled();
+  });
+  it("手动输入文件路径仍可由原生端解析", async () => {
+    vi.mocked(readProjectConfig).mockResolvedValueOnce({
+      path: "/work/manual/mise.toml",
+      content: "",
+      original: null,
+    });
+    render(<ProjectsView openRequest={{ stage: "ai" }} />);
+    await screen.findByText(/选择并读取一个项目/);
+    fireEvent.change(screen.getByLabelText("项目目录或配置文件"), {
+      target: { value: "./manual/.tool-versions" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "读取配置" }));
+    await screen.findByText("项目 AI · /work/manual");
+    expect(readProjectConfig).toHaveBeenCalledWith("./manual/.tool-versions", undefined);
+  });
+
+  const disk = "C:\\Users\\Demo\\Projects\\TestA";
+  const extended = "\\\\?\\" + disk;
+  const unc = "\\\\server\\repo\\TestA";
+  const extendedUnc = "\\\\?\\UNC\\server\\repo\\TestA";
+
+  it.each([
+    ["普通载入保留同一项目", false, "/work/A", "/work/A", true],
+    ["普通载入拒绝目录变更", false, "/work/A", "/work/B", false],
+    ["专用入口拒绝目录变更", true, "/work/A", "/work/B", false],
+    ["专用入口接受同一 Windows 盘符路径", true, disk, extended, true],
+    ["专用入口接受同一 Windows UNC 路径", true, unc, extendedUnc, true],
+    ["专用入口接受一致的扩展路径", true, extended, extended, true],
+    ["专用入口拒绝不同的 Windows 目录", true, disk, extended + "-other", false],
+  ] as const)("%s", async (_name, shortcut, requested, actual, allowed) => {
+    const onOpened = vi.fn();
+    vi.mocked(discoverProjects).mockResolvedValueOnce([{ ...projects[0], path: requested }]);
+    const filename = actual.startsWith("/") ? "/mise.toml" : "\\mise.toml";
+    vi.mocked(readProjectConfig).mockResolvedValueOnce({
+      path: actual + filename,
+      original: "",
+      content: "",
+    });
+    render(<ProjectsView openRequest={{ stage: "ai" }} aiKind="skill" onOpened={onOpened} />);
+    await screen.findByText(/选择并读取一个项目/);
+    const name = shortcut ? "配置 project-1 的 AI 工具" : "载入 project-1";
+    fireEvent.click(await screen.findByRole("button", { name }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alert") || screen.queryByText(/项目 AI ·/)).toBeTruthy();
+    });
+    expect(readProjectConfig).toHaveBeenCalledWith(requested, requested);
+    expect(writeProjectConfig).not.toHaveBeenCalled();
+    expect(installAllProject).not.toHaveBeenCalled();
+    if (allowed) {
+      expect(screen.queryByRole("alert")?.textContent).toBeUndefined();
+      expect(screen.queryByText(/项目 AI ·/)).toBeTruthy();
+      expect(onOpened).toHaveBeenCalled();
+    } else {
+      expect(onOpened).not.toHaveBeenCalled();
+      expect(screen.queryByText(/项目 AI ·/)).toBeNull();
+      expect(screen.queryByRole("alert")).toBeTruthy();
+    }
+  });
 });

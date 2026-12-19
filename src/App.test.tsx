@@ -33,12 +33,18 @@ vi.mock("./components/EnvironmentView", () => ({
   },
 }));
 vi.mock("./components/ProjectsView", () => ({
-  default: ({ openRequest }: { openRequest?: { path: string } }) => (
-    <div>打开 {openRequest?.path}</div>
-  ),
-}));
-vi.mock("./components/AiWorkspace", () => ({
-  default: ({ kind }: { kind: string }) => <div>AI 分类 {kind}</div>,
+  default: ({
+    openRequest,
+    aiKind,
+  }: {
+    openRequest?: { path?: string; stage?: string };
+    aiKind?: string;
+  }) =>
+    openRequest?.stage === "ai" && !openRequest.path ? (
+      <div>项目 AI 分类 {aiKind}</div>
+    ) : (
+      <div>打开 {openRequest?.path}</div>
+    ),
 }));
 vi.mock("./components/ServicesCachesView", () => ({
   default: ({ section }: { section: string }) => <div>运维分类 {section}</div>,
@@ -185,7 +191,7 @@ it("侧栏按任务分组，软件安装与环境变量分别高亮", async () =
   const drawer = openDrawer();
   for (const [group, labels] of Object.entries({
     本机环境: ["软件安装", "运行时版本", "环境变量", "预设与快照"],
-    "项目与 AI": ["项目配置", "AI 工作区"],
+    项目: ["项目配置"],
     系统维护: ["环境体检", "服务与容器", "缓存清理", "操作历史"],
   })) {
     const section = drawer.getByRole("group", { name: group });
@@ -208,9 +214,9 @@ it.each([
   ["Docker", "服务与容器", "运维分类 docker"],
   ["context", "服务与容器", "运维分类 containers"],
   ["缓存清理", "缓存清理", "运维分类 caches"],
-  ["Skills", "AI 工作区", "AI 分类 skill"],
-  ["提示词", "AI 工作区", "AI 分类 prompt"],
-  ["MCP", "AI 工作区", "AI 分类 mcp"],
+  ["Skills", "项目配置", "项目 AI 分类 skill"],
+  ["提示词", "项目配置", "项目 AI 分类 prompt"],
+  ["MCP", "项目配置", "项目 AI 分类 mcp"],
   ["快照", "预设与快照", "snapshot 请求 1"],
   ["软件", "软件安装", "software 请求 1"],
   ["安装软件", "软件安装", "software 请求 1"],
@@ -317,4 +323,30 @@ it("页面标题在时钟区，局部筛选复用唯一搜索框且不影响全�
   );
   fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
   expect(screen.queryByText("当前筛选：node")).toBeNull();
+});
+
+it("完整名称可从快速跳转直达真实设置分区，侧栏不重复新入口", async () => {
+  render(<App />);
+  const drawer = openDrawer();
+  expect(drawer.getAllByRole("button", { name: "设置" })).toHaveLength(1);
+  expect(drawer.queryByRole("button", { name: "通用" })).toBeNull();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  for (const [query, label] of [
+    ["开机自启", "通用"],
+    ["检查更新", "通用"],
+    ["功能模块", "功能模块"],
+  ]) {
+    fireEvent.click(screen.getByRole("button", { name: "快速跳转" }));
+    const field = screen.getByRole("combobox", { name: "搜索页面和工具" });
+    fireEvent.change(field, { target: { value: query } });
+    expect(screen.getByRole("option", { name: new RegExp("^" + label) })).toBeTruthy();
+    fireEvent.keyDown(field, { key: "Escape" });
+  }
+});
+
+it("顶栏不再单列 AI，项目入口保留", () => {
+  render(<App />);
+  const capsule = within(screen.getByRole("navigation", { name: "常用页面" }));
+  expect(capsule.getByRole("button", { name: "项目" })).toBeTruthy();
+  expect(capsule.queryByRole("button", { name: "AI 工作区" })).toBeNull();
 });

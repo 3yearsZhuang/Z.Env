@@ -2,7 +2,7 @@
   --task-size: 44px;
   --task-clearance: calc(var(--task-size) + var(--gap-grid) + var(--gap-tight));
 }
-.task-center-toggle {
+.workspace .task-center-toggle {
   position: fixed;
   z-index: 12;
   right: var(--gap-grid);
@@ -45,26 +45,21 @@
 
 /* 桌面把入口放在正文侧边的留白中，概览借用左侧留白保留原来的仪表宽度。 */
 @media (min-width: 721px) {
-  .workspace-frame .content {
+  .workspace .workspace-frame .content {
     padding-inline-end: max(var(--frame-x), var(--task-clearance));
   }
   .overview .workspace-frame .content {
     margin-inline-start: calc(-1 * max(var(--frame-x), var(--task-clearance)));
   }
 }
-/* 窄窗优先保留正文宽度；快捷入口避开悬浮按钮，末行可以完全滚到按钮上方。 */
+/* 窄窗和外观、设置一起排进顶栏，正文滚动时不遮挡操作。 */
 @media (max-width: 720px) {
-  .workspace-frame .content {
-    scroll-padding-bottom: var(--task-clearance);
-  }
-  .workspace-frame .content :is(.view, .dashboard-view) {
-    padding-bottom: var(--task-clearance);
-  }
-  .overview .home-launchers {
-    padding-inline-end: max(0px, var(--task-clearance) - var(--frame-x) - var(--home-pad));
-  }
-  .preview-note ~ .task-center-toggle {
-    bottom: 32px;
+  .workspace .task-center-toggle {
+    position: relative;
+    inset: auto;
+    width: 32px;
+    height: 32px;
+    z-index: auto;
   }
 }
 

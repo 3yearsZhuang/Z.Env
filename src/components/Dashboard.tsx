@@ -1,3 +1,4 @@
+import DashboardLayout from "./DashboardLayout";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight,
@@ -278,6 +279,149 @@ export default function Dashboard({ onNavigate, projects, active = true, initial
     enabled.development && env
       ? [env.os.name, env.os.version].filter(Boolean).join(" ")
       : stats?.osName;
+  const renderWorkbench = (compact = false) => (
+    <OverviewLinks
+      key={projects?.recent[0] ?? ""}
+      projects={projects}
+      onNavigate={onNavigate}
+      compact={compact}
+    >
+      <dl className="device-list">
+        <Info label="mise" icon={SquareTerminal}>
+          {mise?.installed ? (
+            <>
+              <span className="install-dot" aria-label="已安装" />
+              {mise.version ? <Version text={mise.version} /> : "已安装"}
+            </>
+          ) : mise ? (
+            <a href="https://mise.jdx.dev/getting-started.html" target="_blank" rel="noreferrer">
+              查看安装指南
+              <ArrowUpRight size={14} />
+            </a>
+          ) : checking ? (
+            "检测中…"
+          ) : (
+            "检测失败"
+          )}
+        </Info>
+        <Info label="Git" icon={GitBranch}>
+          {env?.git_version ? <Version text={env.git_version} /> : env ? "未检测到" : "—"}
+        </Info>
+        {packages?.length ? (
+          packages.map((pkg) => (
+            <Info label={pkg.name === "brew" ? "Homebrew" : pkg.name} icon={Package} key={pkg.name}>
+              {pkg.version ? <Version text={pkg.version} /> : "可用"}
+            </Info>
+          ))
+        ) : (
+          <Info label="包管理器" icon={Package}>
+            {env ? "未检测到" : "—"}
+          </Info>
+        )}
+      </dl>
+      <div className="env-actions">
+        <button className="overview-link" onClick={() => void detect(true)} disabled={checking}>
+          <RefreshCw size={14} />
+          刷新环境
+        </button>
+        <button className="overview-link" onClick={() => onNavigate("runtime")}>
+          运行时版本
+          <ArrowRight size={14} />
+        </button>
+      </div>
+    </OverviewLinks>
+  );
+  const workbench = renderWorkbench();
+  const device = stats && (
+    <div className="resource-info">
+      <div className="resource-controls">
+        <span
+          className={`live-status ${error ? "failed" : paused ? "paused" : ""}`}
+          title={
+            paused && last
+              ? `上次采样 ${new Date(last.time).toLocaleTimeString()}`
+              : idleCadence
+                ? "窗口失焦，每 10 秒采样"
+                : "每 2 秒采样"
+          }
+        >
+          {error ? "更新失败" : paused ? "已暂停" : idleCadence ? "低频采样" : "自动更新"}
+        </span>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={paused ? "继续采样" : "暂停采样"}
+          title={paused ? "继续采样" : "暂停采样"}
+          onClick={() => setPaused((p) => !p)}
+        >
+          {paused ? <Play size={15} /> : <Pause size={15} />}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={recheck}
+          disabled={refreshing || checking}
+          title="刷新系统和环境信息"
+          aria-label="刷新系统和环境信息"
+        >
+          <RefreshCw size={15} className={checking ? "workspace-spinner" : ""} />
+        </Button>
+      </div>
+      <h2 title={stats.hostName ?? undefined}>{stats.hostName || "系统资源"}</h2>
+      <div className="device-summary">
+        <span>
+          <Monitor size={15} />
+          {os || "本机"}
+        </span>
+        <span title={stats.cpuBrand ?? undefined}>
+          <Cpu size={15} />
+          {stats.cpuBrand || stats.cpuCores + " 核心"}
+        </span>
+      </div>
+      <div className="resource-actions">
+        <button
+          className="overview-link trend-toggle"
+          aria-expanded={trendOpen}
+          onClick={() => setTrendOpen((v) => !v)}
+        >
+          {trendOpen ? (
+            <>
+              <ChevronUp size={16} />
+              收起趋势
+            </>
+          ) : (
+            <>
+              <ChevronDown size={16} />
+              查看趋势
+            </>
+          )}
+        </button>
+        <DeviceDetails stats={stats} env={enabled.development ? env : null} />
+      </div>
+    </div>
+  );
+  const metricCards = stats
+    ? metricRows(stats, last).map(({ id, label, icon: Icon, value, unit, meta }) => (
+        <button
+          key={id}
+          aria-pressed={trendOpen && id === metric}
+          aria-label={label}
+          aria-description={`${value} ${unit}，${meta}`}
+          title={meta}
+          onClick={() => showTrend(id)}
+        >
+          <span className="resource-title">
+            <Icon size={16} />
+            {label}
+          </span>
+          <span className="resource-value">
+            {value}
+            {unit && <small>{unit}</small>}
+          </span>
+          <span className="resource-meta">{meta}</span>
+        </button>
+      ))
+    : [];
   return (
     <div className="dashboard-view">
       <div className="dashboard-panels">
@@ -286,111 +430,72 @@ export default function Dashboard({ onNavigate, projects, active = true, initial
         )}
         {enabled.maintenance ? (
           stats ? (
-            <Panel
-              variant="flush"
-              spacing="none"
-              className="resource-monitor"
-              aria-label="资源监测"
-            >
-              <div className="resource-head">
-                <div className="resource-info">
-                  <div className="resource-controls">
-                    <span
-                      className={`live-status ${error ? "failed" : paused ? "paused" : ""}`}
-                      title={
-                        paused && last
-                          ? `上次采样 ${new Date(last.time).toLocaleTimeString()}`
-                          : idleCadence
-                            ? "窗口失焦，每 10 秒采样"
-                            : "每 2 秒采样"
-                      }
+            <>
+              <DashboardLayout
+                active={active}
+                cards={{
+                  device: (
+                    <Panel className="restored-dashboard-card">
+                      <h2>设备</h2>
+                      {device}
+                    </Panel>
+                  ),
+                  cores: (
+                    <Panel className="restored-dashboard-card">
+                      <h2>逻辑 CPU</h2>
+                      <p>{stats.cpuCores} 核心</p>
+                    </Panel>
+                  ),
+                  memoryDial: (
+                    <Panel className="restored-dashboard-card">
+                      <h2>内存仪表</h2>
+                      <OverviewDial
+                        percent={stats.memoryPercent}
+                        onOpen={() => showTrend("memory")}
+                      />
+                    </Panel>
+                  ),
+                  cpu: metricCards[0],
+                  memory: metricCards[1],
+                  disk: metricCards[2],
+                  network: metricCards[3],
+                  workbench,
+                }}
+                grouped={(controls, editing) => (
+                  <div className="restored-grouped-grid">
+                    <Panel className="restored-dashboard-card restored-device" aria-label="设备">
+                      <header className="restored-group-heading">
+                        <h2>设备</h2>
+                        {controls}
+                      </header>
+                      <div className="restored-device-body" inert={editing}>
+                        {device}
+                      </div>
+                    </Panel>
+                    <Panel
+                      className="restored-dashboard-card restored-resources"
+                      aria-label="资源监测"
                     >
-                      {error
-                        ? "更新失败"
-                        : paused
-                          ? "已暂停"
-                          : idleCadence
-                            ? "低频采样"
-                            : "自动更新"}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={paused ? "继续采样" : "暂停采样"}
-                      title={paused ? "继续采样" : "暂停采样"}
-                      onClick={() => setPaused((p) => !p)}
-                    >
-                      {paused ? <Play size={15} /> : <Pause size={15} />}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={recheck}
-                      disabled={refreshing || checking}
-                      title="刷新系统和环境信息"
-                      aria-label="刷新系统和环境信息"
-                    >
-                      <RefreshCw size={15} className={checking ? "workspace-spinner" : ""} />
-                    </Button>
+                      <header className="restored-group-heading">
+                        <h2>资源</h2>
+                      </header>
+                      <div
+                        inert={editing}
+                        className="resource-tabs"
+                        role="group"
+                        aria-label="选择监测指标"
+                      >
+                        {metricCards}
+                      </div>
+                    </Panel>
+                    <div className="restored-workbench" inert={editing}>
+                      {renderWorkbench(true)}
+                    </div>
                   </div>
-                  <h2 title={stats.hostName ?? undefined}>{stats.hostName || "系统资源"}</h2>
-                  <div className="device-summary">
-                    <span>
-                      <Monitor size={15} />
-                      {os || "本机"}
-                    </span>
-                    <span title={stats.cpuBrand ?? undefined}>
-                      <Cpu size={15} />
-                      {stats.cpuBrand || stats.cpuCores + " 核心"}
-                    </span>
-                  </div>
-                  <div className="resource-actions">
-                    <button
-                      className="overview-link trend-toggle"
-                      aria-expanded={trendOpen}
-                      onClick={() => setTrendOpen((v) => !v)}
-                    >
-                      {trendOpen ? (
-                        <>
-                          <ChevronUp size={16} />
-                          收起趋势
-                        </>
-                      ) : (
-                        <>
-                          <ChevronDown size={16} />
-                          查看趋势
-                        </>
-                      )}
-                    </button>
-                    <DeviceDetails stats={stats} env={enabled.development ? env : null} />
-                  </div>
-                </div>
-                <OverviewDial percent={stats.memoryPercent} onOpen={() => showTrend("memory")} />
-              </div>
-              <div className="resource-tabs" role="group" aria-label="选择监测指标">
-                {metricRows(stats, last).map(({ id, label, icon: Icon, value, unit, meta }) => (
-                  <button
-                    key={id}
-                    aria-pressed={trendOpen && id === metric}
-                    aria-label={label}
-                    aria-description={`${value} ${unit}，${meta}`}
-                    title={meta}
-                    onClick={() => showTrend(id)}
-                  >
-                    <span className="resource-title">
-                      <Icon size={16} />
-                      {label}
-                    </span>
-                    <span className="resource-value">
-                      {value}
-                      {unit && <small>{unit}</small>}
-                    </span>
-                    <span className="resource-meta">{meta}</span>
-                  </button>
-                ))}
-              </div>
+                )}
+              />
               {trendOpen && <ResourceChart history={history} metric={metric} />}
-            </Panel>
+            </>
           ) : error ? (
             <Panel spacing="none">
               <StateBlock
@@ -456,59 +561,7 @@ export default function Dashboard({ onNavigate, projects, active = true, initial
             </button>
           </Notice>
         )}
-        <OverviewLinks key={projects?.recent[0] ?? ""} projects={projects} onNavigate={onNavigate}>
-          <dl className="device-list">
-            <Info label="mise" icon={SquareTerminal}>
-              {mise?.installed ? (
-                <>
-                  <span className="install-dot" aria-label="已安装" />
-                  {mise.version ? <Version text={mise.version} /> : "已安装"}
-                </>
-              ) : mise ? (
-                <a
-                  href="https://mise.jdx.dev/getting-started.html"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  查看安装指南
-                  <ArrowUpRight size={14} />
-                </a>
-              ) : checking ? (
-                "检测中…"
-              ) : (
-                "检测失败"
-              )}
-            </Info>
-            <Info label="Git" icon={GitBranch}>
-              {env?.git_version ? <Version text={env.git_version} /> : env ? "未检测到" : "—"}
-            </Info>
-            {packages?.length ? (
-              packages.map((pkg) => (
-                <Info
-                  label={pkg.name === "brew" ? "Homebrew" : pkg.name}
-                  icon={Package}
-                  key={pkg.name}
-                >
-                  {pkg.version ? <Version text={pkg.version} /> : "可用"}
-                </Info>
-              ))
-            ) : (
-              <Info label="包管理器" icon={Package}>
-                {env ? "未检测到" : "—"}
-              </Info>
-            )}
-          </dl>
-          <div className="env-actions">
-            <button className="overview-link" onClick={() => void detect(true)} disabled={checking}>
-              <RefreshCw size={14} />
-              刷新环境
-            </button>
-            <button className="overview-link" onClick={() => onNavigate("runtime")}>
-              运行时版本
-              <ArrowRight size={14} />
-            </button>
-          </div>
-        </OverviewLinks>
+        {(!enabled.maintenance || !stats) && workbench}
       </div>
     </div>
   );

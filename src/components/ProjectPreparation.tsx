@@ -31,7 +31,7 @@ export default function ProjectPreparation({
       <div className="dialog-head">
         <DialogTitle>准备开发 · 只读预览</DialogTitle>
         <DialogDescription>
-          仅展示磁盘声明。选择一项继续核对，安装、写入和启动服务需单独确认。
+          仅展示磁盘声明。安装、写入和启动服务需单独确认；打开工具也需另行选择并确认。
         </DialogDescription>
       </div>
       <div className="dialog-body">
@@ -89,7 +89,7 @@ export default function ProjectPreparation({
         </DialogClose>
         {onLaunch && (
           <Button size="sm" onClick={onLaunch}>
-            打开终端或 IDE
+            预览打开终端或 IDE
           </Button>
         )}
       </div>

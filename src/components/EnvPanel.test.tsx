@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { envCenterRemove, envCenterSet, type EnvCenterSnapshot } from "../api";
 import EnvPanel from "./EnvPanel";
@@ -141,4 +141,54 @@ describe("EnvPanel", () => {
     expect(screen.getByText("/Users/me")).toBeTruthy();
     expect(screen.queryByText("/bin/zsh")).toBeNull();
   });
+});
+
+it("locates the exact visible conflict key without editing or refreshing", () => {
+  const snapshot = {
+    ...snap,
+    conflicts: [{ key: "HTTP_PROXY", miseValue: "sample A", systemValue: "sample B" }],
+  };
+  const reload = vi.fn();
+  const tree = (revision: string, hidden = false) => (
+    <div hidden={hidden}>
+      <EnvPanel snap={{ ...snapshot, revision }} reload={reload} />
+    </div>
+  );
+  const panel = render(tree("one"));
+  fireEvent.click(screen.getByText(/1 个变量与系统同名/));
+  const control = screen.getByRole<HTMLButtonElement>("button", {
+    name: "定位全局变量 HTTP_PROXY",
+  });
+  const target = screen
+    .getAllByText("HTTP_PROXY")
+    .find((node) => node.parentElement?.tagName === "DT")!;
+  const eventProp = Object.keys(control).find((key) => key.startsWith("__reactProps$"))!;
+  const old = (
+    Reflect.get(control, eventProp) as {
+      onClick: (event: { currentTarget: HTMLButtonElement }) => void;
+    }
+  ).onClick;
+  fireEvent.click(control);
+  expect(document.activeElement).toBe(target);
+  const details = control.closest("details")!;
+  expect(details.open).toBe(true);
+  details.open = false;
+  const field = screen.getByRole("textbox", { name: "变量名" });
+  field.focus();
+  act(() => old({ currentTarget: control }));
+  expect(document.activeElement).toBe(field);
+
+  panel.rerender(tree("two"));
+  const input = screen.getByRole("textbox", { name: "变量名" });
+  input.focus();
+  act(() => old({ currentTarget: control }));
+  expect(document.activeElement).toBe(input);
+  const newer = screen.getByRole<HTMLButtonElement>("button", { name: "定位全局变量 HTTP_PROXY" });
+  panel.rerender(tree("two", true));
+  fireEvent.click(newer);
+  expect(document.activeElement).not.toBe(target);
+  expect(reload).not.toHaveBeenCalled();
+  expect(envCenterSet).not.toHaveBeenCalled();
+  expect(envCenterRemove).not.toHaveBeenCalled();
+  expect(confirmWrite).not.toHaveBeenCalled();
 });

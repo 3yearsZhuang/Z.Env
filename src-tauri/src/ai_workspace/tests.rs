@@ -17,7 +17,7 @@ impl Case {
         Self {
             _dir: dir,
             store,
-            project: root.to_str().unwrap().into(),
+            project: root.canonicalize().unwrap().to_str().unwrap().into(),
             service: Service::default(),
         }
     }
@@ -311,6 +311,35 @@ fn later_write_failure_restores_the_earlier_files() {
     assert!(storage::commit(&[first, second], "ai-test").is_err());
     assert_eq!(fs::read_to_string(c.path("AGENTS.md")).unwrap(), "old");
     assert!(!c.path("CLAUDE.md").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn redirected_project_rejects_load_preview_and_apply_before_opening_the_other_library() {
+    let _lock = operations::TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let c = Case::new();
+    let request = c.request(&endpoint(), false);
+    let plan = c.plan(&endpoint(), false).unwrap();
+    let other = c._dir.path().join("other");
+    fs::create_dir(&other).unwrap();
+    let other_context =
+        Context::open(&c.store, other.canonicalize().unwrap().to_str().unwrap()).unwrap();
+    let library = c.store.join(other_context.filename);
+    fs::create_dir_all(library.parent().unwrap()).unwrap();
+    fs::write(&library, "invalid json").unwrap();
+    fs::rename(&c.project, c._dir.path().join("original")).unwrap();
+    std::os::unix::fs::symlink(&other, &c.project).unwrap();
+    for result in [
+        Context::open(&c.store, &c.project).map(|_| ()),
+        c.service.preview(&c.store, request).map(|_| ()),
+        c.execute(&plan),
+    ] {
+        assert!(result.unwrap_err().to_string().contains("目录已变化"));
+    }
+    assert_eq!(fs::read_to_string(library).unwrap(), "invalid json");
+    assert_eq!(fs::read_dir(other).unwrap().count(), 0);
 }
 
 #[cfg(unix)]

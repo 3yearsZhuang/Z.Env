@@ -2,7 +2,7 @@
   "request": {
     "requestId": "project-contract",
     "snapshotRequestId": "inventory-contract",
-    "path": "/fixture/project",
+    "path": "/fixture/project/mise.toml",
     "probe": true
   },
   "report": {

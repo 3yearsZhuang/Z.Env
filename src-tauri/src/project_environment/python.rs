@@ -657,7 +657,14 @@ pub fn inspect_python(
     snapshot: &InventorySnapshot,
     request: &PythonProjectRequest,
 ) -> Result<PythonProjectEnvironment, &'static str> {
-    let directory = resolve_directory(&request.path)?;
+    inspect_at(snapshot, request, resolve_directory(&request.path)?)
+}
+
+pub(super) fn inspect_at(
+    snapshot: &InventorySnapshot,
+    request: &PythonProjectRequest,
+    directory: PathBuf,
+) -> Result<PythonProjectEnvironment, &'static str> {
     let mut reader = Reader::default();
     let loaded = load(&directory, &mut reader);
     let state = loaded.state();
@@ -1088,6 +1095,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let project = root.path().join("project");
         fs::create_dir(&project).unwrap();
+        let project = project.canonicalize().unwrap();
         let python = root.path().canonicalize().unwrap().join("python3");
         let marker = root.path().join("unexpected");
         fs::write(

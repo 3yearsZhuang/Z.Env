@@ -1,4 +1,4 @@
-import { Blocks, Boxes, FolderGit2, LayoutGrid, Palette, Settings2, Terminal } from "lucide-react";
+import { Boxes, FolderGit2, LayoutGrid, Palette, Settings2, Terminal } from "lucide-react";
 import type { Appearance } from "../lib/appearance";
 import { Button } from "./ui/button";
 import { useModules, visible } from "../lib/modules";
@@ -6,6 +6,7 @@ import { isToolPane, type Navigate, type Tab } from "../lib/nav";
 import { themes, type Theme } from "./Navigation";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "./ui/dialog";
 import { Switch } from "./ui/switch";
+import TaskPanel from "./TaskPanel";
 import "./OverviewNav.css";
 import "./AppearanceControls.css";
 
@@ -13,7 +14,6 @@ const links = [
   ["dashboard", "概览", LayoutGrid],
   ["runtime", "环境", Terminal],
   ["projects", "项目", FolderGit2],
-  ["ai", "AI 工作区", Blocks],
   ["docker", "容器", Boxes],
 ] as const;
 
@@ -83,6 +83,7 @@ export default function OverviewNav({
           ))}
       </nav>
       <div className="overview-tools">
+        <TaskPanel />
         <Dialog>
           <DialogTrigger title="外观" aria-label="外观">
             <Palette size={19} />

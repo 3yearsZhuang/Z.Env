@@ -5,12 +5,20 @@ import type { InventorySnapshot } from "../api/inventory";
 import { pythonProject, type PythonProjectRequest } from "../api/pythonProject";
 import { completePythonSource, pythonSourceName } from "./pythonSources";
 import { useInventory } from "./useInventory";
+import { projectDirectory, sameProjectDirectory } from "./recentProjects";
 let sequence = 0;
 type Request = PythonProjectRequest & { probe: boolean };
 type ReportIdentity = { requestId: string; snapshotRequestId: string };
 
-function readNode(request: Request) {
-  return projectEnvironment(request);
+async function readNode(request: Request) {
+  const result = await projectEnvironment(request);
+  if (
+    result.configurationPath !== request.path ||
+    !sameProjectDirectory(projectDirectory(request.path), result.projectDirectory)
+  ) {
+    throw new Error("返回的 Node.js 项目目录或配置文件与当前项目不一致");
+  }
+  return result;
 }
 
 export function useProjectEnvironment(path: string, active: boolean, refreshKey = 0) {
@@ -240,6 +248,7 @@ function useProjectReport<T extends ReportIdentity>(
   return {
     report: report?.path === path ? report.value : null,
     snapshotId,
+    snapshotObservedAt: snapshot?.observedAt ?? 0,
     loading: loading || inventory.loading,
     cancelling: cancelling || inventory.cancelling,
     error: error ?? inventory.error,

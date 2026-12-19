@@ -112,29 +112,11 @@
   }
 }
 
-.project-tool-select {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--gap-micro);
-  gap: var(--gap-micro);
-  background: var(--primary-soft);
-  border-radius: var(--r-pill);
+.project-environment-sections {
+  display: grid;
+  gap: var(--gap-block);
 }
-.project-tool-select button {
-  padding: var(--gap-micro) var(--gap-grid);
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-  border-radius: inherit;
-}
-.project-tool-select button:hover {
-  color: var(--foreground);
-}
-.project-tool-select button[aria-pressed="true"] {
-  color: var(--action-ink);
-  font-weight: 550;
-  background: var(--action-fill);
-  box-shadow: var(--action-shadow);
-}
+
 .project-env-declarations .project-env-mismatch strong {
   color: var(--warning);
 }

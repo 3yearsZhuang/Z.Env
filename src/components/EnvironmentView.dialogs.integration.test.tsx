@@ -140,7 +140,7 @@ it.each([
     await screen.findByText("预览 node 渠道");
     rerender(<EnvironmentView toolRequest={{ pane: "runtime", id: 2 }} />);
     if (firstTool === "python")
-      await user.click(screen.getByRole("button", { name: /Python.*点击查看实例/ }));
+      await user.click(screen.getByRole("button", { name: "Python 点击查看实例" }));
     const manual = firstTool === "node" ? "预览 Node 计划" : "预览 Python 安装计划";
     await user.click(await screen.findByRole("button", { name: manual }));
     const title = firstTool === "node" ? "Node.js 操作计划" : "Python 操作计划";

@@ -25,8 +25,16 @@ interface Props {
   reviewSnapshot?: InventorySnapshot;
   installationId: string | null;
   onClose: () => void;
-  onFinished: () => void;
+  onBackground?: () => void;
+  onSubmitted?: () => void;
+  onFinished: (
+    completion?: "verifiedExactNodeInstall" | "verifiedExactPythonInstall" | "unknown",
+  ) => void;
   initialAction?: "install" | "unbind" | "bind";
+  projectNodeInstall?: { version: string; current: () => boolean };
+  projectReviewCurrent?: () => boolean;
+  projectReviewExpired?: boolean;
+  projectPythonInstall?: { version: string; current: () => boolean };
   initialBinding?: BindingOptions;
   fixedProjectBinding?: { version: string; locator: string };
   initialBindingId?: string;
@@ -134,8 +142,14 @@ export default function OperationPlanDialog({
   reviewSnapshot,
   installationId,
   onClose,
+  onBackground,
+  onSubmitted,
   onFinished,
   initialAction,
+  projectNodeInstall,
+  projectPythonInstall,
+  projectReviewCurrent,
+  projectReviewExpired,
   initialBinding,
   fixedProjectBinding,
   initialBindingId,
@@ -145,6 +159,11 @@ export default function OperationPlanDialog({
 }: Props) {
   const Details = fixedProjectBinding ? "details" : Fragment;
   const python = toolId === "python";
+  const exactInstall = python ? projectPythonInstall : projectNodeInstall;
+  const reviewCurrent = () =>
+    !projectReviewExpired &&
+    exactInstall?.current() !== false &&
+    projectReviewCurrent?.() !== false;
   const displayName = python ? "Python" : "Node.js";
   const packageName = python ? "python" : "node";
   const [action, setAction] = useState<PlanAction>(
@@ -158,7 +177,7 @@ export default function OperationPlanDialog({
   const [bindingsLoading, setBindingsLoading] = useState(false);
   const [provider, setProvider] = useState<ProviderId>(initialProviderId ?? "mise");
   const [packageId, setPackageId] = useState(initialPackageId ?? packageName);
-  const [version, setVersion] = useState("");
+  const [version, setVersion] = useState(exactInstall?.version ?? "");
   const [plan, setPlan] = useState<OperationPlan | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -256,7 +275,15 @@ export default function OperationPlanDialog({
   }, []);
 
   async function preview() {
-    if (inFlight.current || previewing.current) return;
+    if (!alive.current || inFlight.current || previewing.current || !reviewCurrent()) return;
+    if (
+      exactInstall &&
+      (action !== "install" ||
+        provider !== "mise" ||
+        packageId !== toolId ||
+        version !== exactInstall.version)
+    )
+      return;
     // context 切换走独立的签发入口（`runtimeContextPlan`），本弹窗只服务工具动作。
     if (action === "switchContext") return;
     previewing.current = true;
@@ -271,7 +298,7 @@ export default function OperationPlanDialog({
                 binding: {
                   strategy,
                   scope,
-                  projectPath: scope === "project" ? projectPath.trim() : null,
+                  projectPath: scope === "project" ? projectPath : null,
                 },
               }
             : { action, installationId }
@@ -294,7 +321,7 @@ export default function OperationPlanDialog({
         request,
       });
       const next = response.plan;
-      if (alive.current && attempt === sequence.current) {
+      if (alive.current && attempt === sequence.current && reviewCurrent()) {
         const target = next.target?.providerPackage;
         const binding = bindings.find((item) => item.bindingId === bindingId);
         const installPackage =
@@ -321,6 +348,18 @@ export default function OperationPlanDialog({
               next.target.locator !== null)) ||
           next.snapshotRequestId !== snapshotRequestId ||
           next.action !== intent.action ||
+          (exactInstall &&
+            next.capability.canExecute &&
+            (next.configurationDiff?.length ||
+              next.steps.filter((step) => step.kind === "command").length !== 1 ||
+              JSON.stringify(next.steps.find((step) => step.kind === "command")?.argv) !==
+                JSON.stringify([
+                  "--no-config",
+                  "--no-env",
+                  "--no-hooks",
+                  "install",
+                  "core:" + toolId + "@" + exactInstall.version,
+                ]))) ||
           (fixedProjectBinding &&
             (intent.action !== "bind" ||
               !python ||
@@ -358,7 +397,9 @@ export default function OperationPlanDialog({
   }
   async function execute() {
     if (
+      !alive.current ||
       inFlight.current ||
+      !reviewCurrent() ||
       !plan?.capability.canExecute ||
       plan.snapshotRequestId !== snapshotRequestId ||
       Date.now() >= plan.expiresAt
@@ -369,7 +410,9 @@ export default function OperationPlanDialog({
     setExecuting(true);
     setError("");
     setMessage("");
+    let verifiedExactInstall = false;
     try {
+      onSubmitted?.();
       const result = await operationExecute(plan.planId);
       if (
         (result.toolId ?? "node") !== toolId ||
@@ -377,6 +420,19 @@ export default function OperationPlanDialog({
         result.action !== plan.action
       )
         throw new Error("执行结果与当前工具计划不匹配，请查看任务记录并重新核对来源");
+      if (exactInstall) {
+        const required = ["preflight", "command", "refresh", "verify"];
+        verifiedExactInstall =
+          result.schemaVersion === 1 &&
+          result.action === "install" &&
+          result.status === "completed" &&
+          result.outcome === "installed" &&
+          Array.isArray(result.steps) &&
+          result.steps.length === required.length &&
+          required.every(
+            (kind, i) => result.steps[i]?.kind === kind && result.steps[i]?.status === "completed",
+          );
+      }
       if (alive.current)
         setMessage(
           result.status === "completed" && result.outcome === "bound"
@@ -404,7 +460,10 @@ export default function OperationPlanDialog({
         setCancelling(false);
         setPlan(null);
       }
-      onFinished();
+      // 提交后仍须通知原项目。弹窗的关闭和预览过期只阻止新请求。
+      if (!exactInstall) onFinished();
+      else if (!verifiedExactInstall) onFinished("unknown");
+      else onFinished(python ? "verifiedExactPythonInstall" : "verifiedExactNodeInstall");
     }
   }
   async function cancel() {
@@ -422,11 +481,16 @@ export default function OperationPlanDialog({
       }
     }
   }
+  function dismiss() {
+    if (inFlight.current && onBackground) onBackground();
+    else onClose();
+  }
   const validVersion = (python ? /^3\.(?:[89]|[1-9]\d)\.(?:0|[1-9]\d*)$/ : /^\d+\.\d+\.\d+$/).test(
     version.trim(),
   );
   const invalidVersion = Boolean(version.trim()) && !validVersion;
   const canPreview =
+    !projectReviewExpired &&
     !loading &&
     !executing &&
     (action !== "install" || (provider === "brew" ? Boolean(packageId.trim()) : validVersion)) &&
@@ -436,7 +500,7 @@ export default function OperationPlanDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) dismiss();
       }}
     >
       <DialogContent
@@ -459,9 +523,11 @@ export default function OperationPlanDialog({
         <header className="dialog-head">
           <DialogTitle>{displayName} 操作计划</DialogTitle>
           <DialogDescription>
-            {python
-              ? "预览后再执行。验证只针对所选实例，项目与终端使用的版本需另行核对。"
-              : "先核对目标、配置差异与来源影响，再执行计划。失败或取消后的补偿单独记录。"}
+            {exactInstall
+              ? `精确版本来自当前项目声明。此计划只安装本机 ${displayName}，不绑定项目、不创建虚拟环境或验证实际运行。`
+              : python
+                ? "预览后再执行。验证只针对所选实例，项目与终端使用的版本需另行核对。"
+                : "先核对目标、配置差异与来源影响，再执行计划。失败或取消后的补偿单独记录。"}
           </DialogDescription>
         </header>
         <div className="operation-plan-scroll">
@@ -505,7 +571,7 @@ export default function OperationPlanDialog({
                   onChange={(e) => setAction(e.target.value as PlanAction)}
                 >
                   <option value="install">安装 {displayName}</option>
-                  {!python && <option value="unbind">解除已有绑定</option>}
+                  {!python && !exactInstall && <option value="unbind">解除已有绑定</option>}
                 </select>
               </label>
             )}
@@ -611,7 +677,7 @@ export default function OperationPlanDialog({
                   <select
                     aria-label="安装来源"
                     value={provider}
-                    disabled={executing}
+                    disabled={executing || !!exactInstall}
                     onChange={(e) => {
                       setProvider(e.target.value as ProviderId);
                       setPackageId(packageName);
@@ -633,6 +699,7 @@ export default function OperationPlanDialog({
                       aria-invalid={invalidVersion}
                       aria-describedby={invalidVersion ? "plan-version-error" : undefined}
                       disabled={executing}
+                      readOnly={!!exactInstall}
                       onChange={(e) => setVersion(e.target.value)}
                     />
                     {invalidVersion && (
@@ -677,6 +744,9 @@ export default function OperationPlanDialog({
             )}
           {fixedProjectBinding && !plan && !error && !message && (
             <p role="status">正在核对绑定目标…</p>
+          )}
+          {projectReviewExpired && !executing && (
+            <p role="status">本次核对已过期，请关闭后刷新来源与声明。</p>
           )}
           {(!fixedProjectBinding || expired || (error && !plan)) && (
             <div className="operation-plan-preview">
@@ -821,6 +891,7 @@ export default function OperationPlanDialog({
               </Details>
               {plan.capability.canExecute &&
                 !expired &&
+                !projectReviewExpired &&
                 (executing || plan.snapshotRequestId === snapshotRequestId) && (
                   <Button
                     variant={plan.action === "uninstall" ? "danger" : "default"}
@@ -843,7 +914,7 @@ export default function OperationPlanDialog({
               {cancelling ? "等待取消完成…" : "请求取消"}
             </Button>
           )}
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={dismiss}>
             关闭
           </Button>
         </footer>

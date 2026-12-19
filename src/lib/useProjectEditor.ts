@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { readProjectConfig, writeProjectConfig, installAllProject } from "../api";
+import { isProjectConfigAt, projectDirectory } from "./recentProjects";
 
 /** 路径、原始版本与草稿组成同一个会话；慢请求不能覆盖后载入的项目。 */
 export function useProjectEditor() {
@@ -11,7 +12,10 @@ export function useProjectEditor() {
   });
   const generation = useRef(0);
   const revision = useRef(0);
+  // 失败后直接点「读取配置」仍是同一选择。重新读取已打开的文件也要核对原目录。
+  const selection = useRef<{ path: string; directory: string } | null>(null);
   function close() {
+    selection.current = null;
     revision.current++;
     generation.current++;
     setState({ path: "", content: "", original: null, target: null });
@@ -28,15 +32,14 @@ export function useProjectEditor() {
   async function load(path: string, { requireExactDirectory = false } = {}) {
     revision.current++;
     const request = ++generation.current;
-    const doc = await readProjectConfig(path);
+    if (requireExactDirectory) selection.current = { path, directory: path };
+    else if (selection.current?.path !== path) selection.current = null;
+    const expectedDirectory = selection.current?.directory;
+    const doc = await readProjectConfig(path, expectedDirectory);
     if (request !== generation.current) return false;
-    // 先核对原生回执的实际目录再替换草稿；不折叠大小写，POSIX 文件名可含反斜杠。
-    if (requireExactDirectory) {
-      const separator = path.startsWith("/") ? "/" : "\\";
-      const prefix = path.endsWith(separator) ? path : path + separator;
-      if (doc?.path !== prefix + "mise.toml" && doc?.path !== prefix + ".mise.toml")
-        throw new Error("会话目录已变化，未切换项目。请重新选择项目目录。");
-    }
+    if (expectedDirectory && !isProjectConfigAt(expectedDirectory, doc.path))
+      throw new Error("会话目录已变化，未切换项目。请重新选择项目目录。");
+    selection.current = { path: doc.path, directory: projectDirectory(doc.path) };
     revision.current++;
     setState({ path: doc.path, target: doc.path, content: doc.content, original: doc.original });
     return true;
@@ -54,8 +57,14 @@ export function useProjectEditor() {
     } catch (error) {
       // 配置可能已保存而安装失败；确认磁盘内容一致后更新基线，允许直接重试。
       if (install) {
-        const current = await readProjectConfig(state.target).catch(() => null);
-        if (request === generation.current && current?.original === state.content) {
+        const current = await readProjectConfig(state.target, projectDirectory(state.target)).catch(
+          () => null,
+        );
+        if (
+          request === generation.current &&
+          current?.path === state.target &&
+          current.original === state.content
+        ) {
           setState((s) => ({ ...s, original: state.content }));
         }
       }
