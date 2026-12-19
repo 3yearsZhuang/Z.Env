@@ -269,6 +269,14 @@ it("最近项目按路径单独打开配置、进入 AI 或移除记录", async 
 it("内存环使用实际百分比并直达内存趋势，硬件详情保留系统和存储读数", async () => {
   render(<Dashboard onNavigate={navigate} />);
   await tick(2000);
+  const layoutKey = "zenv:overview-layout:v2";
+  fireEvent.click(screen.getByRole("button", { name: "内存" }));
+  expect(screen.getByRole("slider")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "收起趋势" }));
+  fireEvent.click(screen.getByRole("button", { name: "编辑布局" }));
+  fireEvent.click(screen.getByRole("button", { name: "改用独立卡片" }));
+  fireEvent.click(screen.getByRole("button", { name: "保存布局" }));
+  localStorage.removeItem(layoutKey);
   const dial = screen.getByRole("button", { name: "内存占用 38%，查看趋势" });
   expect(dial.querySelector("circle[pathLength='100']")?.getAttribute("stroke-dasharray")).toBe(
     "38 100",
