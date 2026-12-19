@@ -222,6 +222,34 @@ export function RuntimeSection({ data, loading, error, onRetry, onSwitched }: Ru
           </ul>
         )}
 
+        {data && (
+          <section aria-label="本机虚拟机清单核对">
+            <p className="setting-desc">
+              以下只说明提供方本次返回的清单，不代表没有其他虚拟机，也不反映实时资源使用。 Docker
+              context 不参与此核对；WSL 不提供此项判定。
+            </p>
+            {(data.machineReports ?? []).length ? (
+              <ul>
+                {data.machineReports?.map(({ provider, coverage }) => (
+                  <li key={provider}>
+                    {provider}：
+                    {
+                      {
+                        reportedEmpty: "本次返回空清单",
+                        reportedRows: "本次返回机器条目",
+                        unavailable: "本次清单不可用",
+                        invalid: "本次清单不完整或格式不可核对",
+                      }[coverage]
+                    }
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>未获得提供方清单核对结果。</p>
+            )}
+          </section>
+        )}
+
         {data && machines.length > 0 && (
           <>
             <h3 className="ops-subhead" id="ops-runtimes-machines">

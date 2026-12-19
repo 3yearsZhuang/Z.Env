@@ -78,11 +78,27 @@ pub struct StorageInfo {
     pub approx: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum MachineCoverage {
+    ReportedEmpty,
+    ReportedRows,
+    Unavailable,
+    Invalid,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct MachineReport {
+    provider: &'static str,
+    coverage: MachineCoverage,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeOverview {
     pub engines: Vec<EngineInfo>,
     pub machines: Vec<MachineInfo>,
+    machine_reports: Vec<MachineReport>,
     pub contexts: Vec<ContextInfo>,
     pub storage: Vec<StorageInfo>,
     /// 平台边界与未知项说明，前端原样展示，不折叠成"正常"。
@@ -96,12 +112,20 @@ pub fn overview() -> RuntimeOverview {
     #[cfg(target_os = "macos")]
     {
         out.engines.push(orbstack_engine());
-        out.machines.extend(orb_machines());
+        machine_report(
+            &mut out,
+            "OrbStack",
+            "orbctl",
+            &["list", "--format", "json"],
+            parse_orb_machines,
+        );
         out.storage.extend(orbstack_storage());
-        out.machines.extend(
-            probe_stdout("colima", &["list", "--json"])
-                .map(|text| parse_colima_machines(&text))
-                .unwrap_or_default(),
+        machine_report(
+            &mut out,
+            "Colima",
+            "colima",
+            &["list", "--json"],
+            parse_colima_machines,
         );
     }
 
@@ -109,7 +133,13 @@ pub fn overview() -> RuntimeOverview {
     out.contexts = docker_contexts();
 
     out.engines.push(podman_engine());
-    out.machines.extend(podman_machines());
+    machine_report(
+        &mut out,
+        "Podman",
+        "podman",
+        &["machine", "ls", "--format", "json"],
+        parse_podman_machines,
+    );
 
     #[cfg(windows)]
     {
@@ -122,10 +152,6 @@ pub fn overview() -> RuntimeOverview {
             "未检测到容器运行时。可安装 OrbStack（macOS）、Podman Desktop 或 Docker Desktop 后回来刷新。"
                 .into(),
         );
-    }
-    if out.machines.is_empty() && out.engines.iter().any(|e| e.present) {
-        out.notes
-            .push("当前没有可读取的 Linux 机器；机器可能尚未创建，或引擎未运行。".into());
     }
     out.notes.push(
         "这里只读取现状：启动引擎、创建或删除机器、切换 context 均需另行走操作计划确认。".into(),
@@ -261,6 +287,73 @@ fn orbstack_storage() -> Vec<StorageInfo> {
         size_bytes,
         approx,
     }]
+}
+
+fn classify_machine_report(
+    stdout: &[u8],
+    parse: fn(&str) -> Vec<MachineInfo>,
+) -> (MachineCoverage, Vec<MachineInfo>) {
+    if stdout.len() > 256 * 1024 {
+        return (MachineCoverage::Invalid, Vec::new());
+    }
+    let Some((text, count)) = std::str::from_utf8(stdout).ok().and_then(|text| {
+        let value = serde_json::from_str::<serde_json::Value>(text).ok()?;
+        Some((text, value.as_array()?.len()))
+    }) else {
+        return (MachineCoverage::Invalid, Vec::new());
+    };
+    let rows = parse(text);
+    let mut names = std::collections::HashSet::new();
+    let coverage = if rows.len() != count || !rows.iter().all(|row| names.insert(row.name.as_str()))
+    {
+        MachineCoverage::Invalid
+    } else if rows.is_empty() {
+        MachineCoverage::ReportedEmpty
+    } else {
+        MachineCoverage::ReportedRows
+    };
+    (coverage, rows)
+}
+
+#[test]
+fn machine_report_coverage_never_counts_skipped_rows_as_complete() {
+    for (body, expected, count) in [
+        (&b"[]"[..], MachineCoverage::ReportedEmpty, 0),
+        (&br#"[{"Name":"vm"}]"#[..], MachineCoverage::ReportedRows, 1),
+        (&br#"[{"Name":"vm"},{}]"#[..], MachineCoverage::Invalid, 1),
+        (
+            &br#"[{"Name":"vm"},{"Name":"vm"}]"#[..],
+            MachineCoverage::Invalid,
+            2,
+        ),
+        (&b"null"[..], MachineCoverage::Invalid, 0),
+        (&[0xff][..], MachineCoverage::Invalid, 0),
+    ] {
+        let (coverage, rows) = classify_machine_report(body, parse_podman_machines);
+        assert_eq!((coverage, rows.len()), (expected, count));
+    }
+}
+
+fn machine_report(
+    overview: &mut RuntimeOverview,
+    provider: &'static str,
+    program: &str,
+    args: &[&str],
+    parse: fn(&str) -> Vec<MachineInfo>,
+) {
+    let (coverage, rows) = match crate::process::output(
+        std::process::Command::new(program).args(args),
+        PROBE_TIMEOUT,
+    ) {
+        Ok(out) if out.status.success() && out.stderr.iter().all(u8::is_ascii_whitespace) => {
+            classify_machine_report(&out.stdout, parse)
+        }
+        _ => (MachineCoverage::Unavailable, Vec::new()),
+    };
+    overview
+        .machine_reports
+        .push(MachineReport { provider, coverage });
+    overview.machines.extend(rows);
 }
 
 fn podman_machines() -> Vec<MachineInfo> {

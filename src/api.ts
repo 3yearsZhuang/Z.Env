@@ -542,6 +542,10 @@ export interface RuntimeStorage {
 export interface RuntimeOverview {
   engines: RuntimeEngine[];
   machines: RuntimeMachine[];
+  machineReports?: {
+    provider: "OrbStack" | "Colima" | "Podman";
+    coverage: "reportedEmpty" | "reportedRows" | "unavailable" | "invalid";
+  }[];
   contexts: RuntimeContext[];
   storage: RuntimeStorage[];
   /** 平台边界与未知项说明，原样展示 */

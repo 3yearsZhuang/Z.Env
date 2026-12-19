@@ -400,3 +400,28 @@ it("重读运行时期间不允许并发切换 context", () => {
   fireEvent.click(button);
   expect(runtimeContextPlan).not.toHaveBeenCalled();
 });
+
+it("distinguishes each reported machine-list outcome without deriving it from Docker context", () => {
+  render(
+    <RuntimeSection
+      data={{
+        ...overview,
+        machines: [],
+        machineReports: [
+          { provider: "OrbStack", coverage: "reportedEmpty" },
+          { provider: "Colima", coverage: "invalid" },
+          { provider: "Podman", coverage: "unavailable" },
+        ],
+      }}
+      loading={false}
+      error=""
+      onRetry={vi.fn()}
+    />,
+  );
+  const review = within(screen.getByRole("region", { name: "本机虚拟机清单核对" }));
+  expect(review.getByText("OrbStack：本次返回空清单")).toBeTruthy();
+  expect(review.getByText("Colima：本次清单不完整或格式不可核对")).toBeTruthy();
+  expect(review.getByText("Podman：本次清单不可用")).toBeTruthy();
+  expect(review.queryByText("remote-dev")).toBeNull();
+  expect(runtimeContextPlan).not.toHaveBeenCalled();
+});
