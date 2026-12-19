@@ -778,6 +778,7 @@ export default function EnvironmentView({
               onNavigate={onNavigate}
               installApi={machineInstall}
               channelBusy={restoreBusy}
+              sharePreviewActive={active && target === "preset"}
             />
           </TabsContent>
           <TabsContent

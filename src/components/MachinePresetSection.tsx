@@ -1,6 +1,6 @@
 // 「环境」页的环境预设区块：选一套配方，一键装到整机（不依赖任何项目）。
 // 项目级用法（把预设装进某个项目）在「项目配置」页；两页共用同一份预设库。
-import { useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   errorMessage,
   listTools,
@@ -28,14 +28,111 @@ interface Props {
   installApi: MachineInstallApi;
   /** 快照重建进行中（同一安装通道被占用，本区块入口须让位） */
   channelBusy?: boolean;
+  sharePreviewActive?: boolean;
 }
 
-export default function MachinePresetSection({ onNavigate, installApi, channelBusy }: Props) {
+export default function MachinePresetSection({
+  onNavigate,
+  installApi,
+  channelBusy,
+  sharePreviewActive = true,
+}: Props) {
   const presets = useUserPresets();
   const { installLog, setInstallLog, installBusy, logRef, install } = installApi;
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const [share, setShare] = useState<{
+    id: object;
+    text?: string;
+    omitted?: number;
+    failed?: boolean;
+  }>();
+  const currentShare = useRef<object | undefined>(undefined);
+  const shareVisit = useRef<object | undefined>(undefined);
+  const renderedShareVisit = useMemo(
+    () => (sharePreviewActive ? {} : undefined),
+    [sharePreviewActive],
+  );
+  const stillSelected = useRef<(() => boolean) | undefined>(undefined);
+  const currentPresets = useRef(presets.userPresets);
+  useLayoutEffect(() => {
+    currentPresets.current = presets.userPresets;
+    if (currentShare.current && stillSelected.current && !stillSelected.current()) {
+      currentShare.current = undefined;
+      setShare(undefined);
+    }
+  }, [presets.userPresets]);
+  useLayoutEffect(() => {
+    shareVisit.current = renderedShareVisit;
+    return () => {
+      shareVisit.current = undefined;
+      currentShare.current = undefined;
+    };
+  }, [renderedShareVisit]);
+  useLayoutEffect(() => {
+    if (!sharePreviewActive) setShare(undefined);
+    const onHidden = () => {
+      if (!document.hidden) return;
+      currentShare.current = undefined;
+      setShare(undefined);
+    };
+    document.addEventListener("visibilitychange", onHidden);
+    return () => document.removeEventListener("visibilitychange", onHidden);
+  }, [sharePreviewActive]);
+
+  async function previewShare(choice: PresetChoice, builtIn: boolean) {
+    const visit = shareVisit.current;
+    const samePreset = () =>
+      builtIn ||
+      currentPresets.current.some(
+        (preset) =>
+          preset.name === choice.name &&
+          preset.content === choice.toml &&
+          (preset.description ?? "") === choice.description,
+      );
+    if (
+      !visit ||
+      visit !== renderedShareVisit ||
+      currentShare.current ||
+      document.hidden ||
+      !samePreset()
+    )
+      return;
+    const id = {};
+    currentShare.current = id;
+    stillSelected.current = samePreset;
+    setShare({ id });
+    const owns = () =>
+      currentShare.current === id && shareVisit.current === visit && !document.hidden;
+    try {
+      if (choice.toml.length > 16 * 1024) throw new Error();
+      const tools = await presetParseTools(choice.toml);
+      if (!owns()) return;
+      if (!samePreset() || !Array.isArray(tools) || tools.length > 64) throw new Error();
+      const pins: Record<string, string> = {};
+      for (const name of ["node", "python"] as const) {
+        const matches = tools.filter((tool) => tool?.name === name);
+        const version = matches[0]?.version;
+        if (
+          matches.length === 1 &&
+          typeof version === "string" &&
+          /^(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})$(?![\s\S])/u.test(
+            version,
+          )
+        )
+          pins[name] = version;
+      }
+      setShare({
+        id,
+        text: Object.keys(pins).length ? presetToToml(pins) : "",
+        omitted: tools.length - Object.keys(pins).length,
+      });
+    } catch {
+      if (owns()) setShare({ id, failed: true });
+    }
+  }
 
   // 预设装到整机：先预览工具清单与已装状态，再确认安装
   const [pending, setPending] = useState<PresetChoice | null>(null);
@@ -134,6 +231,9 @@ export default function MachinePresetSection({ onNavigate, installApi, channelBu
         useDisabledHint={channelBusy ? "快照重建进行中，暂不能安装预设" : "正在处理预设，请稍候"}
         onUse={(choice) => void openInstall(choice)}
         onExport={(choice) => void handleExportPreset(choice)}
+        onSharePreview={
+          sharePreviewActive ? (choice, builtIn) => void previewShare(choice, builtIn) : undefined
+        }
         onImported={(file: PresetFile) =>
           void openInstall({
             name: file.name,
@@ -143,6 +243,38 @@ export default function MachinePresetSection({ onNavigate, installApi, channelBu
         }
         onError={setError}
       />
+
+      <Dialog
+        open={sharePreviewActive && !!share}
+        onOpenChange={(open) => {
+          if (!open && share && currentShare.current === share.id) {
+            currentShare.current = undefined;
+            setShare(undefined);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>可分享的精确版本片段</DialogTitle>
+          <DialogDescription>
+            仅显示明确的 Node.js / Python
+            精确版本声明；不包含预设名称、描述或其他配置，不验证运行时。
+          </DialogDescription>
+          {share?.failed ? (
+            <p role="status">无法生成此预设的精确版本片段。</p>
+          ) : share?.text === undefined ? (
+            <p role="status">正在核对预设声明…</p>
+          ) : (
+            <>
+              {share.text ? (
+                <pre className="whitespace-pre-wrap">{share.text}</pre>
+              ) : (
+                <p>此预设没有符合条件的精确版本。</p>
+              )}
+              <p>未纳入 {share.omitted} 项工具声明。</p>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={pending !== null}

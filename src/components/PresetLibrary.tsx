@@ -1,4 +1,4 @@
-import { CopyPlus, Download, Import, Pencil, Plus, Trash2 } from "lucide-react";
+import { CopyPlus, Download, FileText, Import, Pencil, Plus, Trash2 } from "lucide-react";
 import { replaceTools } from "../api";
 import { confirmWrite } from "../lib/confirm";
 // 环境预设库区块：内置技术栈卡片 + 我的预设卡片 + 新建 / 导入 / 编辑 / 导出。
@@ -34,6 +34,7 @@ interface Props {
   onUse: (choice: PresetChoice) => void;
   /** 点击卡片上的导出按钮 */
   onExport: (choice: PresetChoice) => void;
+  onSharePreview?: (choice: PresetChoice, builtIn: boolean) => void;
   /** 预设文件已导入并收录进预设库 */
   onImported: (file: PresetFile) => void;
   onError: (message: string) => void;
@@ -46,6 +47,7 @@ export default function PresetLibrary({
   useDisabledHint,
   onUse,
   onExport,
+  onSharePreview,
   onImported,
   onError,
 }: Props) {
@@ -213,6 +215,17 @@ export default function PresetLibrary({
           >
             <Download size={15} />
           </Button>
+          {onSharePreview && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="预览可分享的精确版本"
+              title="预览可分享的精确版本"
+              onClick={() => onSharePreview(choice, !!tools)}
+            >
+              <FileText size={15} />
+            </Button>
+          )}
           {!tools && (
             <Button
               variant="danger"

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import MachinePresetSection from "./MachinePresetSection";
 import { presetParseTools, recipePreview } from "../api";
@@ -92,4 +92,39 @@ it("配方检查失败时仍允许原有整机安装流程", async () => {
   fireEvent.click(screen.getByRole("button", { name: /项目配方/ }));
   await waitFor(() => expect(screen.getByText(/共 1 个工具/)).toBeTruthy());
   expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("previews only exact generic pins and discards a parse from a retired preset visit", async () => {
+  const { install } = api() as { install: ReturnType<typeof vi.fn> };
+  const installApi = { ...(api() as object), install } as never;
+  let resolve: ((rows: { name: string; version: string }[]) => void) | undefined;
+  vi.mocked(presetParseTools).mockImplementation(
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  );
+  const page = render(<MachinePresetSection installApi={installApi} />);
+  const start = () =>
+    fireEvent.click(screen.getAllByRole("button", { name: "预览可分享的精确版本" }).slice(-1)[0]!);
+  const rows = [
+    { name: "python", version: "3.13.15" },
+    { name: "node", version: "22" },
+    { name: "fixture-secret-service", version: "/private/fixture" },
+  ];
+  start();
+  page.rerender(<MachinePresetSection installApi={installApi} sharePreviewActive={false} />);
+  page.rerender(<MachinePresetSection installApi={installApi} />);
+  await act(async () => resolve?.(rows));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  start();
+  await act(async () => resolve?.(rows));
+  const dialog = screen.getByRole("dialog");
+  expect(dialog.querySelector("pre")?.textContent).toBe(
+    '# 由 Z.Env 环境预设生成\n[tools]\npython = "3.13.15"\n',
+  );
+  expect(dialog.textContent).not.toMatch(/fixture-secret|private\/fixture|项目配方/);
+  expect(dialog.textContent).toContain("未纳入 2 项");
+  expect(recipePreview).not.toHaveBeenCalled();
+  expect(install).not.toHaveBeenCalled();
 });
