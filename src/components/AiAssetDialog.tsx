@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronRight, Server, Terminal } from "lucide-react";
 import { errorMessage } from "../api";
 import {
@@ -6,6 +6,7 @@ import {
   category,
   clientLabels,
   clients,
+  loadWorkspace,
   previewChange,
   selectClient,
   type Asset,
@@ -146,6 +147,45 @@ export default function AiAssetDialog({ workspace, intent, onClose, onSaved, pre
   const [error, setError] = useState("");
   const [plan, setPlan] = useState<Preview | null>(null);
   const [busy, setBusy] = useState<"preview" | "write" | null>(null);
+  const frame = useMemo(() => ({}), [workspace, intent]);
+  const live = useRef<object | undefined>(undefined);
+  const recoverFrom = useRef<Workspace | undefined>(undefined);
+  const recoveryVisibility = useRef<object>({});
+  const recoveryPlan = useRef<{ plan: Preview } | undefined>(undefined);
+  const originalRevision = useRef<Workspace | undefined>(undefined);
+  const [reviewEpoch, setReviewEpoch] = useState(() => ({}));
+  const currentReviewEpoch = useRef(reviewEpoch);
+  const targets = useRef<"normal" | "blocked" | "unconfirmed" | "confirmed">("normal");
+  const [recovery, setRecovery] = useState<
+    "none" | "offered" | "blocked" | "unconfirmed" | "confirmed"
+  >("none");
+  useLayoutEffect(() => {
+    live.current = frame;
+    return () => {
+      live.current = undefined;
+      recoverFrom.current = undefined;
+      recoveryPlan.current = undefined;
+    };
+  }, [frame]);
+  useLayoutEffect(() => {
+    const hidden = () => {
+      if (!document.hidden) return;
+      recoveryVisibility.current = {};
+      if (targets.current === "normal") return;
+      recoverFrom.current = undefined;
+      recoveryPlan.current = undefined;
+      targets.current = "blocked";
+      setPlan(null);
+      setRecovery("blocked");
+      setError("离开页面后已结束这次恢复。请重新打开当前条目核对。");
+    };
+    document.addEventListener("visibilitychange", hidden);
+    return () => document.removeEventListener("visibilitychange", hidden);
+  }, []);
+  const recoveryEligible =
+    !preview &&
+    intent.mode === "edit" &&
+    (intent.asset.data.type === "skill" || intent.asset.data.type === "prompt");
   const [discard, setDiscard] = useState(false);
   const guard = useRef(false);
   const opener = useRef(document.activeElement);
@@ -163,6 +203,10 @@ export default function AiAssetDialog({ workspace, intent, onClose, onSaved, pre
   const change: Change = { asset: draft, remove };
   const close = () => {
     if (guard.current) return;
+    if (targets.current !== "normal") {
+      recoveryPlan.current = undefined;
+      setPlan(null);
+    }
     if (discard) {
       setDiscard(false);
       return;
@@ -171,6 +215,7 @@ export default function AiAssetDialog({ workspace, intent, onClose, onSaved, pre
       setDiscard(true);
       return;
     }
+    recoveryPlan.current = undefined;
     onClose();
   };
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -178,8 +223,73 @@ export default function AiAssetDialog({ workspace, intent, onClose, onSaved, pre
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
   }, [plan, discard, error]);
 
+  async function recoverPreview(from: Workspace) {
+    if (
+      !recoveryEligible ||
+      live.current !== frame ||
+      document.hidden ||
+      guard.current ||
+      recoverFrom.current !== from
+    )
+      return;
+    const visibility = recoveryVisibility.current;
+    recoverFrom.current = undefined;
+    recoveryPlan.current = undefined;
+    const next = {};
+    currentReviewEpoch.current = next;
+    setReviewEpoch(next);
+    targets.current = "blocked";
+    setRecovery("blocked");
+    setPlan(null);
+    setDraft((old) => ({ ...old, clients: [] }));
+    setError("");
+    guard.current = true;
+    setBusy("preview");
+    try {
+      const fresh = await loadWorkspace(from.project);
+      if (live.current !== frame || visibility !== recoveryVisibility.current || document.hidden)
+        return;
+      const matching =
+        fresh.project === from.project && Array.isArray(fresh.assets)
+          ? fresh.assets.filter(
+              (asset) =>
+                asset.name === intent.asset.name && asset.data.type === intent.asset.data.type,
+            )
+          : [];
+      if (
+        matching.length !== 1 ||
+        !fresh.revision ||
+        JSON.stringify(matching[0]) !== JSON.stringify(intent.asset)
+      ) {
+        setError(
+          "无法确认原条目未变更。草稿仍在此页，需重新打开当前条目处理冲突，不能应用这份草稿。",
+        );
+        return;
+      }
+      originalRevision.current = fresh;
+      targets.current = "unconfirmed";
+      setRecovery("unconfirmed");
+    } catch {
+      if (live.current === frame && visibility === recoveryVisibility.current && !document.hidden)
+        setError("无法重新读取同一项目。草稿仍在此页，未生成新的预览。");
+    } finally {
+      if (live.current === frame) {
+        guard.current = false;
+        setBusy(null);
+      }
+    }
+  }
+
   async function review() {
-    if (guard.current) return;
+    if (
+      guard.current ||
+      live.current !== frame ||
+      currentReviewEpoch.current !== reviewEpoch ||
+      document.hidden ||
+      targets.current === "blocked" ||
+      targets.current === "unconfirmed"
+    )
+      return;
     if (
       intent.mode === "create" &&
       workspace.assets.some((a) => category(a) === kind && a.name === draft.name)
@@ -187,27 +297,71 @@ export default function AiAssetDialog({ workspace, intent, onClose, onSaved, pre
       setError("该标识已存在，请使用其他标识或编辑已有条目。");
       return;
     }
+    const visibility = recoveryVisibility.current;
+    const basis = originalRevision.current ?? workspace;
+    if (targets.current !== "normal") recoveryPlan.current = undefined;
+    recoverFrom.current = undefined;
     guard.current = true;
     setBusy("preview");
     setError("");
     try {
-      const next = await previewChange(workspace, change);
+      const next = await previewChange(basis, change);
+      if (
+        live.current !== frame ||
+        document.hidden ||
+        (targets.current !== "normal" && visibility !== recoveryVisibility.current)
+      )
+        return;
       if (next.project !== workspace.project) {
         setPlan(null);
         setError("预览的项目目录与当前目录不一致，未应用变更。");
         return;
       }
+      if (targets.current !== "normal") recoveryPlan.current = { plan: next };
       setPlan(next);
     } catch (e) {
-      setError(errorMessage(e));
+      if (
+        live.current !== frame ||
+        document.hidden ||
+        (targets.current !== "normal" && visibility !== recoveryVisibility.current)
+      )
+        return;
+      if (
+        recoveryEligible &&
+        (e === "项目配置库已更新，请刷新后重试" ||
+          (e instanceof Error && e.message === "项目配置库已更新，请刷新后重试"))
+      ) {
+        setPlan(null);
+        recoverFrom.current = basis;
+        targets.current = "blocked";
+        setRecovery("offered");
+        setError("配置库已更新。可手动重新读取，并检查原条目是否仍未变化。");
+      } else setError(errorMessage(e));
     } finally {
-      guard.current = false;
-      setBusy(null);
+      if (live.current === frame) {
+        guard.current = false;
+        setBusy(null);
+      }
     }
   }
 
   async function commit() {
-    if (!plan || plan.project !== workspace.project || guard.current || preview) return;
+    if (
+      !plan ||
+      plan.project !== workspace.project ||
+      guard.current ||
+      preview ||
+      live.current !== frame ||
+      currentReviewEpoch.current !== reviewEpoch ||
+      document.hidden ||
+      targets.current === "blocked" ||
+      targets.current === "unconfirmed"
+    )
+      return;
+    if (targets.current !== "normal") {
+      if (recoveryPlan.current?.plan !== plan) return;
+      recoveryPlan.current = undefined;
+    }
     guard.current = true;
     setBusy("write");
     setError("");
@@ -263,6 +417,26 @@ export default function AiAssetDialog({ workspace, intent, onClose, onSaved, pre
         {!discard && (
           <div className="dialog-body" ref={bodyRef}>
             {error && <Notice tone="error">{error}</Notice>}
+            {recovery === "offered" &&
+              recoverFrom.current &&
+              (() => {
+                const from = recoverFrom.current;
+                return (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!!busy}
+                    onClick={() => void recoverPreview(from)}
+                  >
+                    保留草稿并重新读取
+                  </Button>
+                );
+              })()}
+            {recovery === "unconfirmed" && (
+              <Notice>
+                原条目未变化。旧同步选择已清除；请重新选择后确认。留空只保留本地条目，会移除之前同步的受管内容。
+              </Notice>
+            )}
             {plan ? (
               <>
                 <p>
@@ -387,6 +561,24 @@ export default function AiAssetDialog({ workspace, intent, onClose, onSaved, pre
                       </p>
                     </div>
                   )}
+                  {recovery === "unconfirmed" && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        if (
+                          live.current !== frame ||
+                          targets.current !== "unconfirmed" ||
+                          document.hidden
+                        )
+                          return;
+                        targets.current = "confirmed";
+                        setRecovery("confirmed");
+                      }}
+                    >
+                      确认当前同步范围
+                    </Button>
+                  )}
                 </fieldset>
               </form>
             )}
@@ -398,13 +590,29 @@ export default function AiAssetDialog({ workspace, intent, onClose, onSaved, pre
               <Button variant="secondary" onClick={() => setDiscard(false)}>
                 继续编辑
               </Button>
-              <Button variant="danger" onClick={onClose}>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  if (guard.current || live.current !== frame) return;
+                  recoveryPlan.current = undefined;
+                  setPlan(null);
+                  onClose();
+                }}
+              >
                 放弃修改
               </Button>
             </>
           ) : plan ? (
             <>
-              <Button variant="secondary" disabled={!!busy} onClick={() => setPlan(null)}>
+              <Button
+                variant="secondary"
+                disabled={!!busy}
+                onClick={() => {
+                  if (targets.current !== "normal" && recoveryPlan.current?.plan !== plan) return;
+                  recoveryPlan.current = undefined;
+                  setPlan(null);
+                }}
+              >
                 返回
               </Button>
               <Button disabled={!!busy || preview} onClick={() => void commit()}>
@@ -416,7 +624,16 @@ export default function AiAssetDialog({ workspace, intent, onClose, onSaved, pre
               <Button variant="secondary" disabled={!!busy} onClick={close}>
                 取消
               </Button>
-              <Button type="submit" form="ai-asset-form" disabled={!!busy}>
+              <Button
+                type="submit"
+                form="ai-asset-form"
+                disabled={
+                  !!busy ||
+                  recovery === "offered" ||
+                  recovery === "blocked" ||
+                  recovery === "unconfirmed"
+                }
+              >
                 {busy ? "正在检查…" : "预览变更"}
                 <ChevronRight size={15} />
               </Button>

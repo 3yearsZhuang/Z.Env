@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import AiWorkspace from "./AiWorkspace";
@@ -196,4 +196,97 @@ it("选择 Agent 只筛选可见配置，不生成预览或写入文件", async 
   expect(screen.getByText("发布说明")).toBeTruthy();
   expect(vi.mocked(invoke).mock.calls.map(([cmd]) => cmd)).toEqual(["ai_workspace_load"]);
   expect(submitted).not.toHaveBeenCalled();
+});
+
+it("keeps an unchanged Skill draft after explicitly refreshing a stale preview, but blocks a changed original", async () => {
+  launch();
+  await screen.findByText("文档检索");
+  click(/^Skills/);
+  click("编辑 变更审查");
+  fill("名称", "待保留的草稿");
+  data.revision = "new-revision";
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "ai_workspace_load") return structuredClone(data);
+    if (command === "ai_workspace_preview") {
+      const { request } = args as {
+        request: { project: string; revision: string; change: Change };
+      };
+      if (request.revision !== data.revision) throw "项目配置库已更新，请刷新后重试";
+      lastChange = request.change;
+      return demoPreview(request);
+    }
+    throw new Error("unexpected apply");
+  });
+  click("预览变更");
+  await screen.findByRole("button", { name: "保留草稿并重新读取" });
+  click("保留草稿并重新读取");
+  await screen.findByRole("button", { name: "确认当前同步范围" });
+  expect(screen.getByLabelText("名称")).toHaveProperty("value", "待保留的草稿");
+  expect(screen.getByRole("button", { name: "预览变更" })).toHaveProperty("disabled", true);
+  click("确认当前同步范围");
+  click("预览变更");
+  await screen.findByRole("button", { name: "确认保存" });
+  expect(lastChange.asset.clients).toEqual([]);
+  const apply = screen.getByRole("button", { name: "确认保存" });
+  const key = Object.keys(apply).find((prop) => prop.startsWith("__reactProps$"))!;
+  const oldApply = (Reflect.get(apply, key) as { onClick: () => void }).onClick;
+  act(() => {
+    click("返回");
+    oldApply();
+  });
+  click("预览变更");
+  const applyBeforeClose = await screen.findByRole("button", { name: "确认保存" });
+  const closeKey = Object.keys(applyBeforeClose).find((prop) => prop.startsWith("__reactProps$"))!;
+  const staleCloseApply = (Reflect.get(applyBeforeClose, closeKey) as { onClick: () => void })
+    .onClick;
+  act(() => {
+    click("关闭");
+    staleCloseApply();
+  });
+  await screen.findByRole("heading", { name: "放弃未保存的修改？" });
+  click("继续编辑");
+  expect(screen.queryByRole("button", { name: "确认保存" })).toBeNull();
+  data.revision = "third-revision";
+  data.assets = data.assets.map((asset) =>
+    asset.data.type === "skill" ? { ...asset, title: "外部更新" } : asset,
+  );
+  click("预览变更");
+  await screen.findByRole("button", { name: "保留草稿并重新读取" });
+  click("保留草稿并重新读取");
+  await screen.findByText(/无法确认原条目未变更/);
+  expect(screen.getByLabelText("名称")).toHaveProperty("value", "待保留的草稿");
+  expect(screen.getByRole("button", { name: "预览变更" })).toHaveProperty("disabled", true);
+  expect(invoke).not.toHaveBeenCalledWith("ai_workspace_apply", expect.anything());
+
+  cleanup();
+  data = demoWorkspace(path);
+  let resolve: ((value: Workspace) => void) | undefined;
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "ai_workspace_load") {
+      if (!data.revision.endsWith("later")) return structuredClone(data);
+      return new Promise((done) => {
+        resolve = done;
+      });
+    }
+    throw "项目配置库已更新，请刷新后重试";
+  });
+  launch();
+  await screen.findByText("文档检索");
+  click(/^Skills/);
+  click("编辑 变更审查");
+  click("预览变更");
+  await screen.findByRole("button", { name: "保留草稿并重新读取" });
+  data.revision += "-later";
+  click("保留草稿并重新读取");
+  const hidden = vi.spyOn(document, "hidden", "get");
+  act(() => {
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await act(async () => resolve?.(structuredClone(data)));
+  hidden.mockRestore();
+  expect(screen.queryByRole("button", { name: "确认当前同步范围" })).toBeNull();
+  expect(screen.getByText(/离开页面后已结束这次恢复/)).toBeTruthy();
 });
