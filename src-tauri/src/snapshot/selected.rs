@@ -22,7 +22,7 @@ fn invalid() -> io::Error {
     io::Error::from(io::ErrorKind::InvalidData)
 }
 
-fn open_at(parent: &File, name: &CString, directory: bool) -> io::Result<File> {
+pub(crate) fn open_at(parent: &File, name: &CString, directory: bool) -> io::Result<File> {
     let flags = libc::O_RDONLY
         | libc::O_CLOEXEC
         | libc::O_NOFOLLOW
@@ -35,7 +35,7 @@ fn open_at(parent: &File, name: &CString, directory: bool) -> io::Result<File> {
     Ok(unsafe { File::from_raw_fd(fd) })
 }
 
-fn local(file: &File) -> io::Result<()> {
+pub(crate) fn local(file: &File) -> io::Result<()> {
     let mut info = std::mem::MaybeUninit::<libc::statfs>::uninit();
     if unsafe { libc::fstatfs(file.as_raw_fd(), info.as_mut_ptr()) } != 0 {
         return Err(io::Error::last_os_error());

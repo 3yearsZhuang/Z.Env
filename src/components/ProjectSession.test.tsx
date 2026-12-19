@@ -623,3 +623,45 @@ it("浏览器示例和非 macOS 手动入口没有登记权限", async () => {
   expect(modal().queryByRole("button", { name: register })).toBeNull();
   expect(invoked()).not.toContain("project_launch_execute");
 });
+
+it("explicitly picks both folders without launching and drops a linked result when leaving Develop", async () => {
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  let later: ((value: unknown) => void) | undefined;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command !== "project_worktree_link") return original(command, args);
+    const { intent } = args as { intent: { kind: string; id: string } };
+    expect(Object.keys(intent).sort()).toEqual(["id", "kind"]);
+    if (intent.kind === "main") return "mainSelected";
+    if (intent.kind === "cancel") return null;
+    return new Promise((resolve) => {
+      later = resolve;
+    });
+  });
+  const catalog = {
+    schemaVersion: 1 as const,
+    platform: "macos" as const,
+    revision: 1,
+    firstRun: false,
+    enabled: allModules,
+    modules: [],
+  };
+  render(
+    <Modules.Provider value={{ enabled: allModules, catalog }}>
+      <ProjectsView active openRequest={initial} />
+    </Modules.Provider>,
+  );
+  await loaded();
+  click("继续开发");
+  click("选择主仓库目录");
+  fireEvent.click(await screen.findByRole("button", { name: "选择链接目录" }));
+  await act(async () => later?.("linkedMetadata"));
+  expect(screen.getByText("已核对这两个目录的 Git worktree 链接元数据。")).toBeTruthy();
+  click("选择主仓库目录");
+  fireEvent.click(await screen.findByRole("button", { name: "选择链接目录" }));
+  click("准备环境");
+  await act(async () => later?.("linkedMetadata"));
+  expect(screen.queryByText("已核对这两个目录的 Git worktree 链接元数据。")).toBeNull();
+  expect(invoked()).not.toContain("project_launch_plan");
+  expect(invoked()).not.toContain("project_launch_execute");
+  expect(invoked()).not.toContain("project_git_baseline");
+});

@@ -1,3 +1,4 @@
+import ProjectWorktreeLink from "./ProjectWorktreeLink";
 import ProjectDraftReview from "./ProjectDraftReview";
 import { SearchBinding } from "./WorkspaceSearch";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -1013,6 +1014,14 @@ export default function ProjectsView({
               </Button>
             )}
           </div>
+          {active &&
+            visibleStage === "develop" &&
+            catalog?.platform === "macos" &&
+            canRegister &&
+            !busy &&
+            !hasEdits &&
+            target &&
+            !environmentChanged && <ProjectWorktreeLink key={session} />}
           {visibleStage === "develop" && agent && enabled.ai && (
             <p>{clientLabels[agent]}：请在目标窗口中手动启动并核对项目配置。</p>
           )}

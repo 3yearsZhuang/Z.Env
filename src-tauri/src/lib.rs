@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod worktree_link;
 mod ai_workspace;
 mod cache;
 mod caches;
@@ -1255,6 +1257,8 @@ pub fn run() {
             project_readiness,
             project_compare_runtime,
             project_git_baseline,
+            #[cfg(target_os = "macos")]
+            worktree_link::project_worktree_link,
             project_launch_plan,
             project_launch_execute,
             project_npm_plan,
