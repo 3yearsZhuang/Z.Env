@@ -209,12 +209,14 @@ describe("SnapshotPanel", () => {
 
 it("previews selected snapshot pins without invoking restore or retaining a retired visit", async () => {
   let resolve: ((value: unknown) => void) | undefined;
+  let reject: (() => void) | undefined;
   vi.mocked(invoke).mockImplementation(async (_command, args) => {
     const { intent } = args as { intent: { kind: string; id: string } };
     expect(Object.keys(intent).sort()).toEqual(["id", "kind"]);
     if (intent.kind === "cancel") return null;
-    return new Promise((done) => {
+    return new Promise((done, fail) => {
       resolve = done;
+      reject = () => fail(new Error("fixture transport failure"));
     });
   });
   const page = (active: boolean, development = true) => (
@@ -254,8 +256,32 @@ it("previews selected snapshot pins without invoking restore or retaining a reti
   click();
   await act(async () => resolve?.(result));
   expect(screen.getByText("Node.js：22.1.0；Python：未声明")).toBeTruthy();
+  const selectTarget = () =>
+    fireEvent.click(screen.getByRole("button", { name: "选择目标设备导出的备份" }));
+  selectTarget();
+  await act(async () => resolve?.({ ...result, python: { kind: "exact", version: "3.13.1" } }));
+  expect(screen.getByText(/Node.js：声明相同/)).toBeTruthy();
+  expect(screen.getByText(/Python：仅目标备份声明/)).toBeTruthy();
+  selectTarget();
+  await act(async () => resolve?.(null));
+  expect(screen.getByText(/Python：仅目标备份声明/)).toBeTruthy();
+  click();
+  await act(async () => resolve?.(result));
+  expect(screen.queryByLabelText("备份版本声明对照")).toBeNull();
+  selectTarget();
+  await act(async () => resolve?.(result));
+  selectTarget();
+  await act(async () => reject?.());
+  expect(screen.queryByLabelText("备份版本声明对照")).toBeNull();
+  expect(screen.getByText("Node.js：22.1.0；Python：未声明")).toBeTruthy();
+  selectTarget();
+  await act(async () => resolve?.(result));
+  click();
+  await act(async () => reject?.());
+  expect(screen.queryByLabelText("备份版本声明对照")).toBeNull();
+  expect(screen.queryByText("Node.js：22.1.0；Python：未声明")).toBeNull();
   expect(vi.mocked(invoke).mock.calls.map(([command]) => command)).toEqual(
-    Array(3).fill("snapshot_selected_versions"),
+    Array(10).fill("snapshot_selected_versions"),
   );
   expect(snapshotPreview).not.toHaveBeenCalled();
   expect(snapshotRestore).not.toHaveBeenCalled();
