@@ -1,3 +1,4 @@
+import ProjectDraftReview from "./ProjectDraftReview";
 import { SearchBinding } from "./WorkspaceSearch";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -771,6 +772,14 @@ export default function ProjectsView({
                 />
               </Suspense>
             </div>
+            {active && visibleStage === "environment" && target && hasEdits && !busy && (
+              <ProjectDraftReview
+                key={session}
+                target={target}
+                original={original}
+                draft={content}
+              />
+            )}
             <div className="project-editor-actions">
               {target && (
                 <p className="project-target-hint">

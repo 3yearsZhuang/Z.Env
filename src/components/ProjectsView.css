@@ -417,3 +417,23 @@
   background: var(--workspace-sheet);
   box-shadow: var(--workspace-shadow);
 }
+
+.project-draft-review {
+  padding: var(--gap-grid);
+}
+.project-draft-review-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap-grid);
+}
+.project-draft-review-columns pre {
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .project-draft-review-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

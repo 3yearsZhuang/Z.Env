@@ -457,3 +457,46 @@ describe("项目 AI 目录验收", () => {
     }
   });
 });
+
+it("explicitly reviews the loaded configuration against the draft without exporting, reading again, or saving", async () => {
+  vi.mocked(readProjectConfig).mockResolvedValue({
+    path: "/work/project-1/mise.toml",
+    content: '[env]\nSECRET = "fixture-original-value"',
+    original: '[env]\nSECRET = "fixture-original-value"',
+  });
+  render(<ProjectsView />);
+  const name = (value: string) => screen.getByRole("button", { name: value });
+  fireEvent.click(await screen.findByRole("button", { name: "载入 project-1" }));
+  const editor = await screen.findByRole("textbox", { name: "配置内容" });
+  fireEvent.change(editor, { target: { value: '[env]\nSECRET = "fixture-draft-value"' } });
+  const reads = vi.mocked(readProjectConfig).mock.calls.length;
+  fireEvent.click(name("复核草稿变更"));
+  const review = screen.getByRole("region", { name: "草稿变更复核" });
+  expect(review.textContent).toContain("第 2 行");
+  expect(review.textContent).not.toContain("fixture-original-value");
+  expect(review.textContent).not.toContain("fixture-draft-value");
+  const reveal = name("显示配置文本（可能含敏感值）");
+  const key = Object.keys(reveal).find((prop) => prop.startsWith("__reactProps$"))!;
+  const retained = (Reflect.get(reveal, key) as { onClick: () => void }).onClick;
+  fireEvent.click(reveal);
+  expect(review.textContent).toContain("fixture-original-value");
+  expect(review.textContent).toContain("fixture-draft-value");
+  const hide = name("隐藏配置文本");
+  const hideKey = Object.keys(hide).find((prop) => prop.startsWith("__reactProps$"))!;
+  const oldHide = (Reflect.get(hide, hideKey) as { onClick: () => void }).onClick;
+  fireEvent.click(hide);
+  act(() => {
+    oldHide();
+    retained();
+  });
+  expect(review.textContent).not.toContain("fixture-original-value");
+  expect(review.textContent).not.toContain("fixture-draft-value");
+
+  fireEvent.change(editor, { target: { value: '[env]\nSECRET = "fixture-later-value"' } });
+  fireEvent.click(name("复核草稿变更"));
+  act(() => retained());
+  expect(review.textContent).not.toContain("fixture-original-value");
+  expect(review.textContent).not.toContain("fixture-later-value");
+  expect(vi.mocked(readProjectConfig)).toHaveBeenCalledTimes(reads);
+  expect(writeProjectConfig).not.toHaveBeenCalled();
+});
