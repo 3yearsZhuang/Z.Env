@@ -305,6 +305,8 @@ fn evaluate(
             InventoryTool::Python => projects
                 .python
                 .map(|project| match_python_request(project, &tool.version)),
+            // Java 未接入项目声明核对；不产生项目匹配结论。
+            InventoryTool::Java => None,
         };
         if let Some(project_match) = project_match {
             match project_match {

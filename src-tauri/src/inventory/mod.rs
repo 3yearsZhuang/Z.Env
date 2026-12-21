@@ -5,10 +5,11 @@ pub mod query;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::domain::{
-    canonical_tool_id, node_tool_definition, python_tool_definition, tool_id_for_package,
-    AliasEvidence, AliasEvidenceKind, CanonicalExecutableEvidence, Health, Installation,
-    InstallationId, InstallationObservation, InventorySnapshot, Ownership, PackageKind, Platform,
-    ProviderId, ProviderScan, ProviderStatus, ToolDefinition, ToolId, INVENTORY_SCHEMA_VERSION,
+    canonical_tool_id, java_tool_definition, node_tool_definition, python_tool_definition,
+    tool_id_for_package, AliasEvidence, AliasEvidenceKind, CanonicalExecutableEvidence, Health,
+    Installation, InstallationId, InstallationObservation, InventorySnapshot, Ownership,
+    PackageKind, Platform, ProviderId, ProviderScan, ProviderStatus, ToolDefinition, ToolId,
+    INVENTORY_SCHEMA_VERSION,
 };
 
 /// 时间以毫秒数经 JSON 传输，必须能被 JavaScript number 精确表示。
@@ -322,6 +323,8 @@ pub fn merge_inventory(
                 node_tool_definition()
             } else if tool_id == ToolId::from("python") {
                 python_tool_definition()
+            } else if tool_id == ToolId::from("java") {
+                java_tool_definition()
             } else {
                 ToolDefinition {
                     display_name: tool_id.0.clone(),

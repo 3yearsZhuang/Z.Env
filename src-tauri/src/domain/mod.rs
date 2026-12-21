@@ -301,6 +301,36 @@ pub fn python_tool_definition() -> ToolDefinition {
             .collect(),
     }
 }
+pub fn java_tool_definition() -> ToolDefinition {
+    ToolDefinition {
+        tool_id: ToolId::from("java"),
+        display_name: "Java".into(),
+        aliases: vec![],
+        executable_names: ["java", "javac", "java.exe", "javac.exe"]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+    }
+}
+
+/// 只接受官方 core 的 openjdk 公式名及明确的主版本公式，不把第三方 tap 当成官方包。
+pub fn native_brew_java_formula(package_id: &str) -> Option<String> {
+    let formula = package_id
+        .strip_prefix("homebrew/core/")
+        .unwrap_or(package_id);
+    if formula == "openjdk" {
+        return Some(formula.to_owned());
+    }
+    let major = formula.strip_prefix("openjdk@")?;
+    if major.is_empty()
+        || major.starts_with('0')
+        || !major.bytes().all(|character| character.is_ascii_digit())
+    {
+        return None;
+    }
+    Some(formula.to_owned())
+}
+
 pub fn native_brew_python_formula(package_id: &str) -> Option<String> {
     let formula = package_id
         .strip_prefix("homebrew/core/")
@@ -376,7 +406,25 @@ pub fn tool_id_for_package(package: &ProviderPackage) -> Option<ToolId> {
         }
         _ => false,
     };
-    is_python.then(|| ToolId::from("python"))
+    if is_python {
+        return Some(ToolId::from("python"));
+    }
+    java_tool_id_for_package(package)
+}
+
+/// Java 只登记本轮实际扫描的三类来源包；其它来源或包种类不推断 Java 身份。
+pub fn java_tool_id_for_package(package: &ProviderPackage) -> Option<ToolId> {
+    let is_java = match (package.provider_id, package.kind) {
+        (ProviderId::Brew, PackageKind::Formula) => {
+            native_brew_java_formula(&package.package_id).is_some()
+        }
+        (ProviderId::Mise, PackageKind::Runtime) => package.package_id == "java",
+        (ProviderId::Path, PackageKind::Executable) => {
+            package.package_id == "java" || package.package_id == "javac"
+        }
+        _ => false,
+    };
+    is_java.then(|| ToolId::from("java"))
 }
 
 #[cfg(test)]

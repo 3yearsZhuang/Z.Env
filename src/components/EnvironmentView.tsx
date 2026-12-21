@@ -30,6 +30,7 @@ import type {
   InventoryTool,
 } from "../lib/inventoryNavigation";
 const PythonInventoryPanel = lazy(() => import("./PythonInventoryPanel"));
+const JavaInventoryPanel = lazy(() => import("./JavaInventoryPanel"));
 const SoftwareView = lazy(() => import("./SoftwareView"));
 import { pageOf, type Navigate, type ToolRequest } from "../lib/nav";
 import { useMachineInstall } from "../lib/useMachineInstall";
@@ -112,15 +113,22 @@ export default function EnvironmentView({
     loading: false,
     error: null,
   });
+  const [javaRead, setJavaRead] = useState<CatalogReadState>({
+    snapshot: null,
+    loading: false,
+    error: null,
+  });
   const target = toolRequest?.pane ?? "runtime";
   const pane = pageOf(target);
-  const [detailTool, setDetailTool] = useState<"node" | "python" | "managed">(
-    target === "python" || target === "managed" ? target : "node",
+  const [detailTool, setDetailTool] = useState<"node" | "python" | "java" | "managed">(
+    target === "python" || target === "java" || target === "managed" ? target : "node",
   );
   const [softwareVisited, setSoftwareVisited] = useState(pane === "software");
   const [doctorVisited, setDoctorVisited] = useState(pane === "doctor");
   const [pythonVisited, setPythonVisited] = useState(false);
+  const [javaVisited, setJavaVisited] = useState(false);
   const [pythonFocus, setPythonFocus] = useState(0);
+  const [javaFocus, setJavaFocus] = useState(0);
   const [catalogNodeFocus, setCatalogNodeFocus] = useState(0);
   const installSequence = useRef(0);
   const dialogSequence = useRef(0);
@@ -164,6 +172,12 @@ export default function EnvironmentView({
     if (!active || !toolRequest || consumedToolIntent.current === toolRequest.id) return;
     consumedToolIntent.current = toolRequest.id;
     if (target === "node" || target === "python") showInventory(target, false);
+    if (target === "java") {
+      // Java 只有只读清单，不经过安装导航。
+      setJavaVisited(true);
+      setDetailTool("java");
+      setJavaFocus((value) => value + 1);
+    }
     if (target === "managed") setDetailTool("managed");
     if (target === "software") setSoftwareVisited(true);
     if (target === "doctor") setDoctorVisited(true);
@@ -457,6 +471,20 @@ export default function EnvironmentView({
             />
           ))}
           <WorkspaceChoice
+            data-runtime-switch="java"
+            label="Java"
+            selected={detailTool === "java"}
+            aria-controls={javaVisited ? "runtime-java" : undefined}
+            onClick={() => {
+              setPendingInstall(null);
+              setJavaVisited(true);
+              setDetailTool("java");
+              setJavaFocus((value) => value + 1);
+            }}
+            icon={<img width={24} height={24} alt="" src="/tools/java.svg" />}
+            summary={runtimeSummary(javaRead)}
+          />
+          <WorkspaceChoice
             label="切换与接管"
             icon={<Layers />}
             selected={managedExpanded}
@@ -500,6 +528,18 @@ export default function EnvironmentView({
                 planDialogOwner={planDialogOwner}
                 claimPlanDialog={claimPlanDialog}
                 releasePlanDialog={releasePlanDialog}
+              />
+            </Suspense>
+          </div>
+        )}
+        {javaVisited && (
+          <div id="runtime-java" hidden={detailTool !== "java"}>
+            <Suspense fallback={<p role="status">正在加载 Java 清单…</p>}>
+              <JavaInventoryPanel
+                active={active && pane === "runtime" && detailTool === "java"}
+                focusRequest={javaFocus}
+                refreshRequest={inventoryRevision + inventoryChange}
+                onReadState={setJavaRead}
               />
             </Suspense>
           </div>

@@ -23,6 +23,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let snapshot = match tool {
             InventoryTool::Node => lease.execute(NodeScanOptions::from_environment()?)?,
             InventoryTool::Python => lease.execute_python(PythonScanOptions::from_environment()?)?,
+            // Java 本轮只提供只读来源扫描，不签发计划。
+            InventoryTool::Java => return Err("Java 本轮只读，不签发计划".into()),
         };
         let target = snapshot
             .installations

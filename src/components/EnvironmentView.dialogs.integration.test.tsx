@@ -94,7 +94,7 @@ vi.mock("./EnvPanel", () => ({ default: () => null }));
 vi.mock("./MachinePresetSection", () => ({ default: () => null }));
 vi.mock("./SnapshotPanel", () => ({ default: () => null }));
 
-let states: Record<InventoryTool, InventoryState>;
+let states: Record<"node" | "python" | "java", InventoryState>;
 beforeEach(() => {
   states = {
     node: {
@@ -109,6 +109,17 @@ beforeEach(() => {
     },
     python: {
       snapshot: structuredClone(pythonFixture) as InventorySnapshot,
+      ready: true,
+      loading: false,
+      waiting: false,
+      cancelling: false,
+      error: null,
+      refresh: vi.fn(async () => undefined),
+      cancel: vi.fn(async () => undefined),
+    },
+    // Java 面板在本组用例中不打开；保留空读取，避免类型与运行期缺项。
+    java: {
+      snapshot: null,
       ready: true,
       loading: false,
       waiting: false,

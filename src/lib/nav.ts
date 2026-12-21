@@ -1,7 +1,7 @@
 // 侧栏、快速跳转和页内操作共用目的地。子页面只高亮对应的主入口。
 export const toolPages = ["runtime", "software", "env", "preset", "doctor"] as const;
 export type ToolPage = (typeof toolPages)[number];
-export type ToolPane = ToolPage | "node" | "python" | "managed" | "snapshot";
+export type ToolPane = ToolPage | "node" | "python" | "java" | "managed" | "snapshot";
 export type ToolRequest = { pane: ToolPane; id: number; search?: string };
 export type Page = ToolPage | "dashboard" | "projects" | "ops" | "caches" | "history" | "settings";
 export type OpsPane = "services" | "docker" | "containers" | "caches";
@@ -21,6 +21,7 @@ export function pageOf(target: Tab): Page {
   switch (target) {
     case "node":
     case "python":
+    case "java":
     case "managed":
       return "runtime";
     case "snapshot":

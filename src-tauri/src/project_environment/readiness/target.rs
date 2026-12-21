@@ -51,6 +51,8 @@ pub(crate) fn compare_target(
             (loaded.state(), loaded.declarations, verdict)
         }
         InventoryTool::Python => python::compare_local(root, &mut reader, version),
+        // Java 未接入项目声明核对；明确拒绝，不借用 Node 或 Python 的声明语义。
+        InventoryTool::Java => return Err("Java 尚未接入项目目标版本核对。"),
     };
     if !reader.unchanged() || directory_stamp(root).ok() != Some(before) {
         return Err("读取期间项目发生变化，请重新核对。");

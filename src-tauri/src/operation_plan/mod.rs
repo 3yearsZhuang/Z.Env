@@ -787,6 +787,8 @@ impl OperationPlanService {
             InventoryTool::Python => {
                 Self::prepare_python(query, request, options.clone(), config_path.to_owned())?
             }
+            // Java 本轮只提供只读来源扫描，不准备任何变更。
+            InventoryTool::Java => return Err(PlanError::Unsupported),
         };
         prepared.revalidate(
             query,

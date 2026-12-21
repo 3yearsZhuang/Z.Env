@@ -869,6 +869,8 @@ fn operation_plan(
         inventory::query::InventoryTool::Python => {
             state.preview_python_current(&inventory, request)
         }
+        // Java 本轮只有只读来源扫描，不签发任何计划。
+        inventory::query::InventoryTool::Java => Err(operation_plan::PlanError::Unsupported),
     };
     result.map_err(|e| e.to_string())
 }
@@ -1045,6 +1047,11 @@ async fn inventory_snapshot(
             lease
                 .execute_python(options)
                 .map_err(|error| error.to_string())
+        }
+        inventory::query::InventoryTool::Java => {
+            let options =
+                providers::java::JavaScanOptions::from_environment().map_err(|e| e.to_string())?;
+            lease.execute_java(options).map_err(|error| error.to_string())
         }
     })
     .await

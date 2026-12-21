@@ -8,6 +8,7 @@ use crate::domain::{
     InventorySnapshot, ProviderError, ProviderId, ProviderReport, ProviderScan, ProviderStatus,
     ScanCoverage, ToolId,
 };
+use crate::providers::java::{scan_java_provider, scan_java_sources, JavaScanOptions};
 use crate::providers::python::{scan_python_provider, scan_python_sources, PythonScanOptions};
 use crate::providers::{scan_node_provider, scan_node_sources, CancellationToken, NodeScanOptions};
 
@@ -36,6 +37,8 @@ pub enum InventoryTool {
     #[default]
     Node,
     Python,
+    /// 只读来源扫描；不开放安装、卸载、绑定或配方。
+    Java,
 }
 impl InventoryTool {
     pub fn is_node(&self) -> bool {
@@ -45,12 +48,14 @@ impl InventoryTool {
         ToolId::from(match self {
             Self::Node => "node",
             Self::Python => "python",
+            Self::Java => "java",
         })
     }
     pub(crate) fn providers(self) -> &'static [ProviderId] {
         match self {
             Self::Node => &PROVIDERS,
             Self::Python => &crate::providers::python::PROVIDERS,
+            Self::Java => &crate::providers::java::PROVIDERS,
         }
     }
 }
@@ -371,6 +376,9 @@ impl QueryLease {
         let provider = self
             .provider_id
             .ok_or(QueryError::InvalidScan("变更必须限定单来源"))?;
+        if self.tool == InventoryTool::Java {
+            return Err(QueryError::InvalidScan("Java 本轮只提供只读来源扫描"));
+        }
         if self.tool == InventoryTool::Python
             && !matches!(
                 provider,
@@ -431,6 +439,15 @@ impl QueryLease {
         self.execute_with(|provider, cancellation| match provider {
             Some(provider) => vec![scan_python_provider(provider, &options, cancellation)],
             None => scan_python_sources(&options, cancellation),
+        })
+    }
+    pub fn execute_java(self, options: JavaScanOptions) -> Result<InventorySnapshot, QueryError> {
+        if self.tool != InventoryTool::Java {
+            return Err(QueryError::InvalidScan("扫描器与工具不一致"));
+        }
+        self.execute_with(|provider, cancellation| match provider {
+            Some(provider) => vec![scan_java_provider(provider, &options, cancellation)],
+            None => scan_java_sources(&options, cancellation),
         })
     }
     fn owns_active(&self, state: &QueryState) -> bool {

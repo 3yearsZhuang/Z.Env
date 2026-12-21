@@ -6,7 +6,7 @@ import { inventoryRead } from "./inventoryRead";
 export function inventorySnapshot(
   requestId: string,
   providerId?: ProviderId,
-  toolId?: "node" | "python",
+  toolId?: "node" | "python" | "java",
 ): Promise<InventorySnapshot> {
   return inventoryRead(() =>
     invoke("inventory_snapshot", {

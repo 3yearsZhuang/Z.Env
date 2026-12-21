@@ -50,7 +50,10 @@ function staleSnapshot(snapshot: InventorySnapshot | null): InventorySnapshot | 
 }
 
 /** 仅在页签激活时扫描一次；异步回复只属于创建它的激活周期。 */
-export function useInventory(active: boolean, toolId: "node" | "python" = "node"): InventoryState {
+export function useInventory(
+  active: boolean,
+  toolId: "node" | "python" | "java" = "node",
+): InventoryState {
   const [snapshot, setSnapshot] = useState<InventorySnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [waiting, setWaiting] = useState(false);
@@ -112,12 +115,12 @@ export function useInventory(active: boolean, toolId: "node" | "python" = "node"
         if (request.cancelAccepted) throw new Error("工具清单刷新已取消，迟到结果不再适用");
         if (next.requestId !== request.id) throw new Error("清单响应与当前扫描不匹配，请重试。");
         if (
-          toolId === "python" &&
-          (next.installations.some((i) => i.toolId !== "python") ||
+          toolId !== "node" &&
+          (next.installations.some((i) => i.toolId !== toolId) ||
             !next.providers.length ||
-            next.providers.some((p) => !p.coverage.toolIds.includes("python")))
+            next.providers.some((p) => !p.coverage.toolIds.includes(toolId)))
         )
-          throw new Error("清单工具范围与 Python 请求不匹配");
+          throw new Error(`清单工具范围与 ${toolId} 请求不匹配`);
         setSnapshot(next);
         successfulGeneration.current = request.generation;
         setError(null);

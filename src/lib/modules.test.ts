@@ -82,6 +82,7 @@ describe("模块导航", () => {
         doctor: development,
         node: development,
         python: development,
+        java: development,
         managed: development,
         snapshot: development,
         ai,

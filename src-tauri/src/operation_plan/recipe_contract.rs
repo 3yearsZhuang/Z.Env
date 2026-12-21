@@ -455,6 +455,7 @@ fn tool_name(tool: InventoryTool) -> &'static str {
     match tool {
         InventoryTool::Node => "node",
         InventoryTool::Python => "python",
+        InventoryTool::Java => "java",
     }
 }
 
@@ -518,6 +519,8 @@ fn validate_version(tool: InventoryTool, version: &str) -> Result<(), &'static s
     let accepted = match tool {
         InventoryTool::Node => super::exact_version(version),
         InventoryTool::Python => crate::providers::python::stable(version),
+        // Java 未开放配方；不因版本形态接受任何声明。
+        InventoryTool::Java => false,
     };
     if accepted {
         Ok(())

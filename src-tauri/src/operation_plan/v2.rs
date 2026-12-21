@@ -74,6 +74,7 @@ impl OperationPlanV2 {
         let tool_id = ToolId::from(match plan.tool_id {
             InventoryTool::Node => "node",
             InventoryTool::Python => "python",
+            InventoryTool::Java => "java",
         });
         let step_graph = (0..plan.steps.len())
             .map(|index| StepGraphEntryV2 {
@@ -104,6 +105,8 @@ impl OperationPlanService {
         self.preview_v2_using(request, |tool, request| match tool {
             InventoryTool::Node => self.preview_current(query, request),
             InventoryTool::Python => self.preview_python_current(query, request),
+            // Java 本轮只读；v2 主体校验已在 validate 中拒绝，这里保持显式不支持。
+            InventoryTool::Java => Err(PlanError::Unsupported),
         })
     }
 

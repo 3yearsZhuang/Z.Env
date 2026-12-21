@@ -2,6 +2,7 @@
 
 mod directories;
 mod managed;
+pub mod java;
 pub mod python;
 
 use std::fs;
@@ -481,6 +482,10 @@ impl<'a> ScanRun<'a> {
     fn probe(&mut self, observation: &mut InstallationObservation) {
         if self.tool.0 == "python" {
             python::probe(self, observation);
+            return;
+        }
+        if self.tool.0 == "java" {
+            java::probe(self, observation);
             return;
         }
         let executable = observation.canonical_executable_path.as_ref().unwrap();

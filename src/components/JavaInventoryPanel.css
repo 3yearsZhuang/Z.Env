@@ -1,0 +1,31 @@
+.java-source-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.java-health {
+  background: var(--surface-2);
+  color: var(--muted-foreground);
+  padding: 1px var(--gap-tight);
+  border-radius: var(--r-xs);
+  font-size: var(--fs-xs);
+}
+.java-health[data-health="healthy"] {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.java-health[data-health="stale"] {
+  color: var(--warning);
+}
+.java-health[data-health="broken"] {
+  background: var(--destructive-soft);
+  color: var(--destructive);
+}
+@container (max-width: 660px) {
+  .java-source-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width: 410px) {
+  .java-source-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
