@@ -1,38 +1,37 @@
 .dashboard-view {
-  --dial-face: #f3efff;
-  --dial-track: rgb(255 255 255 / 91%);
+  --dial-face: color-mix(in srgb, var(--primary) 10%, rgb(255 255 255 / 62%));
+  --dial-track: color-mix(in srgb, var(--primary) 22%, var(--card));
   width: 100%;
   min-height: 100%;
   padding: 1.4vh 0 6vh;
   color: var(--glass-ink);
 }
 .dark .dashboard-view {
-  --dial-face: #322d53;
-  --dial-track: #474061;
+  --dial-face: rgb(36 34 66 / 72%);
 }
 .dashboard-panels {
   display: flex;
   flex-direction: column;
-  gap: clamp(16px, 2.5vh, 28px);
+  gap: var(--gap-block);
   min-width: 0;
   /* 以面板实际宽度适配读数和操作，兼顾分栏桌面和单栏窄屏。 */
   container-type: inline-size;
 }
 .dashboard-panels > [data-slot="panel"],
 .resource-skeleton {
-  border: 1px solid var(--glass-edge);
-  border-radius: clamp(20px, 2vw, 30px);
-  background: var(--links-bg);
-  box-shadow: var(--glass-shadow);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--r-2xl);
+  background: var(--panel-bg), var(--card);
+  box-shadow: var(--surface-shadow);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
 }
 .dashboard-panels > .banner.notice {
   margin: 0;
-  background-color: var(--card);
+  background: var(--panel-bg), var(--card);
 }
 .dashboard-panels > :is(.resource-monitor, .module-summary)[data-slot="panel"] {
-  background: var(--resource-bg);
+  background: var(--panel-bg), var(--surface-2);
 }
 .resource-head,
 .module-summary,
@@ -47,7 +46,7 @@
 .resource-head {
   margin-inline: var(--home-pad);
   min-height: clamp(148px, 24vh, 260px);
-  padding-block: clamp(12px, 2vh, 27px) 8px;
+  padding-block: clamp(8px, 2vh, 24px) 8px;
 }
 .resource-info {
   min-width: 0;
@@ -176,13 +175,10 @@
   position: relative;
   width: min(41%, 34vh);
   flex-shrink: 0;
-  color: #8964f4;
+  color: var(--primary);
   border-radius: 50%;
   aspect-ratio: 3/2;
   margin-right: 1%;
-}
-.dark .overview-dial {
-  color: #ae95ff;
 }
 .overview-dial svg {
   display: block;
@@ -352,7 +348,7 @@
 .home-launchers {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px clamp(8px, 1.2vw, 24px);
+  gap: var(--gap-micro) clamp(8px, 1.2vw, 24px);
 }
 .home-launch,
 .home-project,
@@ -632,7 +628,7 @@
     padding-block: 1vh 3.2vh;
   }
   .dashboard-panels {
-    gap: clamp(10px, 2vh, 14px);
+    gap: var(--gap-tight);
   }
   .resource-head {
     min-height: 25vh;
@@ -914,11 +910,57 @@
 }
 
 /* The default groups the existing live readings without changing their source. */
-.restored-grouped-grid {
+/* 概览与工具页共用「一张玻璃面板 + 内部卡片网格」的结构。 */
+.dashboard-shell {
+  padding: 18px 20px;
+}
+.dashboard-shell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 2px 4px;
+}
+.dashboard-shell-title {
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.dashboard-shell-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dashboard-shell .restored-grouped-grid {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: 24px;
+  gap: 12px;
   align-items: stretch;
+}
+.dashboard-shell .restored-grouped-grid > .restored-dashboard-card {
+  padding: 16px;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-md);
+  background: var(--glass);
+  box-shadow: var(--surface-shadow-sm);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.dashboard-shell .restored-grouped-grid > .restored-dashboard-card:hover {
+  transform: none;
+  border-color: var(--glass-edge);
+  box-shadow: var(--surface-shadow-sm);
+}
+.dashboard-shell .restored-workbench > .overview-links {
+  padding: 16px;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-md);
+  background: var(--glass);
+  box-shadow: var(--surface-shadow-sm);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 .restored-dashboard-card,
 .restored-workbench {
@@ -931,10 +973,23 @@
   gap: 16px;
   margin: 0;
   padding: 24px;
-  border: 1px solid var(--glass-edge);
+  border: 1px solid var(--panel-border);
   border-radius: 24px;
-  background: var(--resource-bg);
-  box-shadow: var(--glass-shadow);
+  background: var(--panel-bg), var(--card);
+  box-shadow: var(--surface-shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  transition:
+    border-color 240ms ease,
+    box-shadow 240ms ease,
+    transform 240ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.restored-grouped-grid > .restored-dashboard-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--glass-edge);
+  box-shadow:
+    var(--surface-shadow),
+    0 0 26px -8px var(--glow-primary);
 }
 .restored-dashboard-card > h2 {
   margin: 0;
@@ -946,6 +1001,24 @@
   flex-direction: column;
   flex: 1;
   min-width: 0;
+}
+/* 设备卡片在窄窗口下换行显示，不截断成「macOS …」。 */
+.restored-device .resource-info h2 {
+  font-size: clamp(20px, 2vw, 30px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.restored-device .device-summary {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  white-space: normal;
+}
+.restored-device .device-summary span,
+.restored-device .device-summary span:first-child {
+  flex: 0 1 auto;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
 }
 .restored-device .resource-actions {
   margin-top: auto;
@@ -988,9 +1061,13 @@
   grid-column: 1 / -1;
 }
 .restored-custom-grid > .restored-dashboard-card {
-  border: 1px solid var(--border);
+  border: 1px solid var(--panel-border);
   border-radius: 20px;
   padding: 12px;
+  background: var(--panel-bg), var(--card);
+  box-shadow: var(--surface-shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
 }
 .restored-custom-grid button {
   max-width: 100%;
@@ -1049,14 +1126,25 @@
 .restored-workbench > .overview-links {
   margin: 0;
   padding: 16px 24px;
-  border: 1px solid var(--glass-edge);
+  border: 1px solid var(--panel-border);
   border-radius: 24px;
-  background: var(--links-bg);
-  box-shadow: var(--glass-shadow);
+  background: var(--panel-bg), var(--card);
+  box-shadow: var(--surface-shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
 }
 .restored-workbench .home-launchers:not([data-count="1"]):not([data-count="3"]) {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
+}
+/* 窄面板（默认 1000×700 窗口）改为 2×2，避免快捷入口文字被挤成竖排。 */
+@container (max-width: 760px) {
+  .restored-workbench .home-launchers:not([data-count="1"]):not([data-count="3"]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .restored-workbench .home-launch {
+    min-height: 56px;
+  }
 }
 .restored-workbench .home-launchers[data-count="2"] {
   grid-template-columns: repeat(2, minmax(0, 1fr));

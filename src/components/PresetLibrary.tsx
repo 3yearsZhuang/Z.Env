@@ -12,6 +12,7 @@ import { applyPresetEdit, hasOtherSections, presetNameClash, presetToToml } from
 import type { UserPresetsApi } from "../lib/useUserPresets";
 import PresetEditorDialog, { type PresetDraft } from "./PresetEditorDialog";
 import { Button } from "./ui/button";
+import FlipDeck from "./FlipDeck";
 import "./PresetLibrary.css";
 
 /** 卡片被点击后交给页面的载荷：toml 为 mise.toml 文本，工具清单由页面按需解析 */
@@ -170,7 +171,7 @@ export default function PresetLibrary({
   function presetRow(choice: PresetChoice, tools?: Record<string, string>) {
     const editTitle = tools ? "以这份预设为模板新建一份" : "修改这份预设";
     return (
-      <li key={choice.name} className="preset-entry" aria-label={choice.name}>
+      <div key={choice.name} className="preset-entry" aria-label={choice.name}>
         <button
           type="button"
           className="preset-card"
@@ -238,7 +239,7 @@ export default function PresetLibrary({
             </Button>
           )}
         </div>
-      </li>
+      </div>
     );
   }
   return (
@@ -259,19 +260,19 @@ export default function PresetLibrary({
           </Button>
         </div>
       </div>
-      <ul className="preset-entries">
+      <FlipDeck className="preset-entries" label="内置预设">
         {PRESETS.map(({ name, desc, tools }) =>
           presetRow({ name, description: desc, toml: presetToToml(tools) }, tools),
         )}
-      </ul>
+      </FlipDeck>
       {userPresets.length > 0 && (
         <>
           <h2>我的预设</h2>
-          <ul className="preset-entries">
+          <FlipDeck className="preset-entries" label="我的预设">
             {userPresets.map(({ name, description, content }) =>
               presetRow({ name, description: description ?? "", toml: content }),
             )}
-          </ul>
+          </FlipDeck>
         </>
       )}
 

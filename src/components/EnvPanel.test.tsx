@@ -130,16 +130,20 @@ describe("EnvPanel", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it("系统变量默认折叠，展开后可搜索过滤", () => {
+  it("默认停在全局变量，切到应用进程变量后可搜索过滤", () => {
     render(<EnvPanel snap={snap} reload={vi.fn()} />);
     expect(screen.queryByText("/bin/zsh")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "展开" }));
+    fireEvent.click(screen.getByRole("button", { name: /应用进程变量/ }));
     expect(screen.getByText("/bin/zsh")).toBeTruthy();
 
     fireEvent.change(screen.getByPlaceholderText("搜索变量名或值…"), { target: { value: "home" } });
     expect(screen.getByText("/Users/me")).toBeTruthy();
     expect(screen.queryByText("/bin/zsh")).toBeNull();
+
+    // 切回全局变量后进程变量区整体卸载
+    fireEvent.click(screen.getByRole("button", { name: /全局环境变量/ }));
+    expect(screen.queryByText("/Users/me")).toBeNull();
   });
 });
 

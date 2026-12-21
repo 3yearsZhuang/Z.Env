@@ -10,12 +10,10 @@
   width: var(--task-size);
   height: var(--task-size);
   border-radius: var(--r-pill);
-  color: var(--glass-ink);
-  border-color: var(--glass-edge);
-  background: var(--glass);
+  color: var(--foreground);
+  border-color: var(--border);
+  background: var(--surface-2);
   box-shadow: var(--popover-shadow);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
 }
 .task-center-toggle:hover,
 .task-center-toggle:focus-visible {
@@ -43,13 +41,14 @@
   line-height: 1;
 }
 
-/* 桌面把入口放在正文侧边的留白中，概览借用左侧留白保留原来的仪表宽度。 */
+/* 桌面把入口放在正文侧边的留白中，概览借用左侧留白保留原来的仪表宽度。
+ * 左移量必须等于外框的起始留白：用 max() 会在窄窗口下越过左侧工作台列，盖住时钟开关与主操作。 */
 @media (min-width: 721px) {
   .workspace .workspace-frame .content {
     padding-inline-end: max(var(--frame-x), var(--task-clearance));
   }
   .overview .workspace-frame .content {
-    margin-inline-start: calc(-1 * max(var(--frame-x), var(--task-clearance)));
+    margin-inline-start: calc(-1 * var(--frame-x));
   }
 }
 /* 窄窗和外观、设置一起排进顶栏，正文滚动时不遮挡操作。 */

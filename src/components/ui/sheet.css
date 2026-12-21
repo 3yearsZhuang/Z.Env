@@ -1,0 +1,261 @@
+/* 二级页面共用骨架：顶部玻璃切换条 + 一整张全宽玻璃面板（标题左、操作右、内容为卡片网格或细线行）。
+ * 视觉与运行时版本页的 .inventory-* 完全一致，各页面只负责自己的内容。 */
+.sheet {
+  min-width: 0;
+  padding: 20px 22px;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--r-lg);
+  background: var(--workspace-sheet);
+  box-shadow: var(--workspace-shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+.sheet code {
+  font-family: var(--font-mono);
+  white-space: normal;
+}
+.sheet-head,
+.sheet-actions,
+.sheet-list-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-tight);
+  min-width: 0;
+}
+.sheet-head,
+.sheet-list-head {
+  justify-content: space-between;
+}
+.sheet-head {
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+.sheet-head h2 {
+  scroll-margin-top: var(--pad-page);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  letter-spacing: -0.15px;
+}
+.sheet-head h2:focus {
+  outline: none;
+}
+.sheet-head h2:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.sheet-actions {
+  margin-left: auto;
+  justify-content: flex-end;
+}
+/* 面板内二级标题：与「安装记录」同一层级。 */
+.sheet-list-head {
+  margin: 20px 0 8px;
+  font-size: var(--fs-sm);
+}
+.sheet-list-head h3 {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  letter-spacing: -0.15px;
+}
+.sheet-list-head h3 span {
+  margin-left: var(--gap-tight);
+  padding: 2px var(--gap-tight);
+  border-radius: var(--r-pill);
+  color: var(--primary);
+  background: var(--primary-soft);
+  font-size: var(--fs-sm);
+}
+.sheet-list-head p {
+  color: var(--muted-foreground);
+}
+.sheet-body > [role="status"],
+.sheet-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-tight);
+  margin-bottom: var(--gap-block);
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+}
+.sheet-feedback {
+  align-items: flex-start;
+  padding: 12px 14px;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warning) 26%, transparent);
+  border-radius: var(--r-lg);
+}
+.sheet-feedback > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.sheet-feedback > div {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-feedback strong {
+  font-weight: 600;
+}
+/* 卡片网格：与「安装来源」四列卡片同款，窄容器自动降列。 */
+.sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 10px;
+  list-style: none;
+}
+.sheet-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 14px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--r-md);
+  background: var(--panel-bg), var(--glass);
+  box-shadow: var(--surface-shadow-sm);
+  font-size: var(--fs-sm);
+  transition:
+    border-color 200ms ease,
+    box-shadow 200ms ease;
+}
+.sheet-card:hover {
+  border-color: var(--glass-edge);
+  box-shadow: var(--surface-shadow);
+}
+.sheet-card h3 {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.sheet-card p {
+  color: var(--muted-foreground);
+}
+.sheet-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-micro);
+  min-width: 0;
+}
+.sheet-card-status {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-tight);
+  color: var(--muted-foreground);
+}
+.sheet-card-status::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.sheet-card-status.is-complete::before {
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-soft);
+}
+.sheet-card-strong {
+  font-weight: 500;
+  color: var(--foreground);
+}
+.sheet-card-flags {
+  display: grid;
+  color: var(--warning);
+}
+.sheet-card-time {
+  margin-top: auto;
+  font-size: var(--fs-xs);
+  color: var(--muted-foreground);
+}
+/* 细线行：每行一条上边框，悬停整行泛玻璃底。 */
+.sheet-rows {
+  list-style: none;
+}
+.sheet-rows > * {
+  border-top: 1px solid var(--border);
+}
+.sheet-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-tight) var(--gap-block);
+  min-width: 0;
+  margin-inline: -8px;
+  padding: 14px 8px;
+  border-radius: var(--r-sm);
+  transition: background-color 160ms ease;
+}
+.sheet-row:hover {
+  background: color-mix(in srgb, var(--glass) 62%, transparent);
+}
+.sheet-row-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  align-items: center;
+  gap: var(--gap-micro) var(--gap-block);
+  grid-template-columns: minmax(180px, 0.75fr) minmax(0, 1fr);
+}
+.sheet-row-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-tight);
+  min-width: 0;
+}
+.sheet-row-title strong {
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.sheet-row-meta,
+.sheet-row-location {
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+}
+.sheet-row-meta > * + *::before {
+  content: "·";
+  margin-right: var(--gap-tight);
+}
+.sheet-row-location {
+  grid-column: 1 / -1;
+}
+.sheet-row-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--gap-tight);
+  margin-left: auto;
+}
+.sheet-tag {
+  padding: 1px var(--gap-tight);
+  border-radius: var(--r-xs);
+  font-size: var(--fs-xs);
+  color: var(--muted-foreground);
+  background: var(--surface-2);
+}
+.sheet-empty {
+  padding: var(--gap-block);
+  text-align: center;
+  color: var(--muted-foreground);
+  border-block: 1px solid var(--border);
+}
+.sheet-footnote {
+  margin-top: var(--gap-block);
+  font-size: var(--fs-sm);
+  color: var(--muted-foreground);
+}
+@container (max-width: 550px) {
+  .sheet-row-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sheet-row-actions {
+    flex-wrap: wrap;
+  }
+}

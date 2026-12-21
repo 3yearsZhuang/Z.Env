@@ -1,40 +1,12 @@
-import { useEffect, useState, type MouseEvent } from "react";
-import { FolderOpen, LayoutGrid, Search, type LucideIcon } from "lucide-react";
+import { useState, type MouseEvent } from "react";
+import { ChevronUp, FolderOpen, LayoutGrid, Search, type LucideIcon } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { quickJumpKey, type Navigate } from "../lib/nav";
+import { clockLabel, setClockCollapsed, useClock } from "../lib/clock";
 import { errorMessage } from "../api";
 import { Button } from "./ui/button";
 import { WorkspaceSearchLauncher } from "./WorkspaceSearch";
 import { Notice } from "./ui/notice";
-
-function Clock() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    let timer: number;
-    function sync() {
-      window.clearTimeout(timer);
-      if (document.hidden) return;
-      const current = new Date();
-      setNow(current);
-      timer = window.setTimeout(sync, 60000 - (current.getTime() % 60000));
-    }
-    sync();
-    document.addEventListener("visibilitychange", sync);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", sync);
-    };
-  }, []);
-  return (
-    <time className="overview-clock" dateTime={now.toISOString()}>
-      <strong>{now.toTimeString().slice(0, 5)}</strong>
-      <span>
-        {now.getMonth() + 1} 月 {now.getDate()} 日 <i aria-hidden="true" /> 星期
-        {"日一二三四五六"[now.getDay()]}
-      </span>
-    </time>
-  );
-}
 
 interface Props {
   preview: boolean;
@@ -54,6 +26,7 @@ export default function OverviewStart({
   openSearch,
 }: Props) {
   const keyHint = quickJumpKey();
+  const now = useClock();
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState("");
   async function chooseProject() {
@@ -71,11 +44,27 @@ export default function OverviewStart({
   }
   return (
     <div className="overview-start">
-      <Clock />
+      <time className="overview-clock" dateTime={now.toISOString()}>
+        <strong>{clockLabel(now)}</strong>
+        <span>
+          {now.getMonth() + 1} 月 {now.getDate()} 日 <i aria-hidden="true" /> 星期
+          {"日一二三四五六"[now.getDay()]}
+        </span>
+      </time>
       <h1 className="workspace-page-title">
         <Icon aria-hidden="true" size={22} />
         {title}
       </h1>
+      <button
+        type="button"
+        className="clock-toggle"
+        aria-label="收起时钟"
+        title="收起时钟"
+        aria-expanded
+        onClick={() => setClockCollapsed(true)}
+      >
+        <ChevronUp size={15} aria-hidden="true" />
+      </button>
       <div className="start-actions">
         {openSearch && (
           <WorkspaceSearchLauncher>

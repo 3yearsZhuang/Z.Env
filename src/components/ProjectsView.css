@@ -3,9 +3,6 @@
   container: projects / inline-size;
 }
 .project-path-form,
-.project-section-head,
-.project-section-head h2,
-.project-picker-tools,
 .project-list-footer,
 .project-pagination,
 .project-primary-actions,
@@ -56,22 +53,6 @@
   flex-direction: column;
   overflow: hidden;
 }
-.project-section-head,
-.project-list-footer {
-  flex-wrap: wrap;
-  justify-content: space-between;
-  padding: var(--gap-block) var(--pad-card);
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-}
-.project-section-head {
-  background: var(--workspace-wash);
-}
-.project-section-head h2 {
-  color: var(--foreground);
-  font-size: var(--fs-lg);
-  font-weight: 600;
-}
 .project-picker-tools {
   min-width: 0;
   justify-content: flex-end;
@@ -85,14 +66,22 @@
 .project-list {
   flex: 1;
 }
+.project-list-footer {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding-block: var(--gap-tight);
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+}
+/* 行外观统一走 .sheet-rows：细线上边框 + 悬停整行泛玻璃底。 */
 .project-entry {
   display: flex;
   align-items: stretch;
-  border-top: 1px solid var(--border);
 }
 .project-open-ai {
   align-self: center;
-  margin-right: var(--gap-grid);
+  margin-right: var(--gap-micro);
 }
 .project-row {
   flex: 1;
@@ -102,13 +91,16 @@
   grid-template-columns: auto minmax(0, 1fr) minmax(0, 23%) auto auto;
   gap: var(--gap-block);
   align-items: center;
-  padding: var(--gap-grid) var(--pad-card);
+  margin-inline: -8px;
+  padding: 14px 8px;
+  border-radius: var(--r-sm);
   text-align: left;
   color: var(--muted-foreground);
   font-size: var(--fs-sm);
+  transition: background-color 160ms ease;
 }
 .project-row:hover:not(:disabled) {
-  background: var(--card);
+  background: color-mix(in srgb, var(--glass) 62%, transparent);
 }
 .project-row:focus-visible {
   outline-offset: -2px;
@@ -143,10 +135,6 @@
 .project-row[aria-current="true"] :is(svg, strong) {
   color: var(--primary);
 }
-.project-list-footer {
-  padding-block: var(--gap-tight);
-  border-top: 1px solid var(--border);
-}
 .project-pagination {
   gap: var(--gap-micro);
 }
@@ -154,6 +142,7 @@
   display: flex;
   align-items: flex-start;
   gap: var(--gap-tight);
+  margin-bottom: var(--gap-block);
   border-radius: var(--r-md);
   padding: var(--gap-grid) var(--gap-block);
   color: var(--destructive);
@@ -161,14 +150,8 @@
   font-size: var(--fs-base);
   overflow-wrap: anywhere;
 }
-.project-picker .project-scan-error {
-  margin: 0 var(--gap-block) var(--gap-block);
-}
-.project-editor-section > .project-section-head {
-  min-height: 64px;
-}
-.project-editor-section h2 {
-  margin-right: auto;
+.project-editor-section .sheet-head h2 {
+  font-family: var(--font-mono);
   font-size: var(--fs-base);
 }
 .project-dirty {
@@ -181,7 +164,9 @@
   min-width: 0;
   position: relative;
   min-height: clamp(216px, 36vh, 440px);
-  border-block: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
 }
 .project-editor:focus-within {
   outline: 2px solid var(--ring);
@@ -198,7 +183,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--gap-tight);
-  padding: var(--gap-block);
+  padding-top: var(--gap-block);
   font-size: var(--fs-sm);
   color: var(--muted-foreground);
 }
@@ -283,29 +268,23 @@
   .project-board.editing {
     grid-template-columns: clamp(240px, 30%, 336px) minmax(0, 1fr);
   }
-  .editing .project-section-head {
-    padding: var(--gap-block);
-  }
   .editing .project-search {
     width: 100%;
   }
   .editing .project-picker-tools:has(.project-search) {
     width: 100%;
   }
-  .editing .project-picker h2:has(+ .project-picker-tools .project-search) {
+  .editing .project-picker .sheet-head h2:has(+ .project-picker-tools .project-search) {
     display: none;
   }
   .editing .project-row {
-    padding: var(--gap-tight) var(--gap-block);
+    padding: var(--gap-tight) 8px;
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: var(--gap-tight);
   }
   .editing .project-row-state,
   .editing .project-tools {
     display: none;
-  }
-  .editing .project-list-footer {
-    padding-inline: var(--gap-grid);
   }
   .editing .project-scan-error {
     padding: var(--gap-tight);

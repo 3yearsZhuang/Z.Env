@@ -50,11 +50,11 @@ import { projectDirectory, sameProjectDirectory } from "../lib/recentProjects";
 import { useUserPresets } from "../lib/useUserPresets";
 import PresetLibrary, { type PresetChoice } from "./PresetLibrary";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
+import "./ui/sheet.css";
 import "./ProjectsView.css";
 import { StateBlock } from "./ui/state-block";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { Panel } from "./ui/panel";
 import { WorkspaceHeader } from "./Navigation";
 import { Badge } from "./ui/badge";
 import { Notice } from "./ui/notice";
@@ -536,18 +536,13 @@ export default function ProjectsView({
         />
       )}
       <div className={loaded ? "project-board editing" : "project-board"}>
-        <Panel
-          variant="flush"
-          spacing="none"
-          className="project-picker"
-          aria-labelledby="project-discovery-title"
-        >
-          <div className="project-section-head">
+        <section className="sheet project-picker" aria-labelledby="project-discovery-title">
+          <div className="sheet-head">
             <h2 id="project-discovery-title">
               发现的项目
               {discovered !== null && <Badge variant="muted">{discovered.length}</Badge>}
             </h2>
-            <div className="project-picker-tools">
+            <div className="sheet-actions project-picker-tools">
               {!!discovered?.length && (
                 <SearchBinding
                   scope="projects"
@@ -578,307 +573,319 @@ export default function ProjectsView({
               </Button>
             </div>
           </div>
-          {scanError && (
-            <div className="project-scan-error" role="alert">
-              <CircleAlert size={16} aria-hidden="true" />
-              <span>
-                扫描失败：{scanError}。
-                {discovered !== null ? "已保留上次结果。" : "请重新扫描或手动选择文件夹。"}
-              </span>
-            </div>
-          )}
-          {scanning && discovered === null ? (
-            <StateBlock icon={LoaderCircle} spinning title="正在扫描常用开发目录" tall />
-          ) : discovered?.length === 0 ? (
-            <StateBlock
-              icon={FolderOpen}
-              title="还没有发现项目"
-              detail="选择项目文件夹，或在上方输入路径。没有 mise.toml 的项目也可以创建配置。"
-              action={
-                <Button variant="secondary" onClick={handlePickDir} disabled={busy}>
-                  选择项目目录
-                  <ArrowRight size={14} aria-hidden="true" />
-                </Button>
-              }
-              tall
-            />
-          ) : discovered !== null && filtered.length === 0 ? (
-            <StateBlock
-              icon={Search}
-              title="没有匹配的项目"
-              detail="请检查名称或路径。"
-              action={
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setSearch("");
-                    setPage(0);
-                  }}
+          <div className="sheet-body">
+            {scanError && (
+              <div className="project-scan-error" role="alert">
+                <CircleAlert size={16} aria-hidden="true" />
+                <span>
+                  扫描失败：{scanError}。
+                  {discovered !== null ? "已保留上次结果。" : "请重新扫描或手动选择文件夹。"}
+                </span>
+              </div>
+            )}
+            {scanning && discovered === null ? (
+              <StateBlock icon={LoaderCircle} spinning title="正在扫描常用开发目录" tall />
+            ) : discovered?.length === 0 ? (
+              <StateBlock
+                icon={FolderOpen}
+                title="还没有发现项目"
+                detail="选择项目文件夹，或在上方输入路径。没有 mise.toml 的项目也可以创建配置。"
+                action={
+                  <Button variant="secondary" onClick={handlePickDir} disabled={busy}>
+                    选择项目目录
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </Button>
+                }
+                tall
+              />
+            ) : discovered !== null && filtered.length === 0 ? (
+              <StateBlock
+                icon={Search}
+                title="没有匹配的项目"
+                detail="请检查名称或路径。"
+                action={
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setSearch("");
+                      setPage(0);
+                    }}
+                  >
+                    清除搜索
+                  </Button>
+                }
+                tall
+              />
+            ) : (
+              discovered !== null && (
+                <ul
+                  className="project-list sheet-rows"
+                  aria-label="发现的项目列表"
+                  aria-busy={scanning}
                 >
-                  清除搜索
-                </Button>
-              }
-              tall
-            />
-          ) : (
-            discovered !== null && (
-              <ul className="project-list" aria-label="发现的项目列表" aria-busy={scanning}>
-                {visibleProjects.map((project, index) => {
-                  const current = sameProjectDirectory(directory, project.path);
-                  const state = current ? "当前项目" : project.hasMiseToml ? "已有配置" : "未配置";
-                  return (
-                    <li key={project.path} className="project-entry">
-                      <button
-                        type="button"
-                        className="project-row"
-                        aria-describedby={`project-path-${index} project-state-${index} project-tools-${index}`}
-                        aria-label={`载入 ${project.name}`}
-                        aria-current={current ? "true" : undefined}
-                        onClick={() => loadProjectAt(project.path, "directory")}
-                        disabled={busy}
-                        title={`${project.path} · ${state}${project.tools.length ? " · 推断工具 " + project.tools.join(" / ") : ""}`}
-                      >
-                        {loadingPath === project.path ? (
-                          <LoaderCircle size={18} className="state-spinning" aria-hidden="true" />
-                        ) : current ? (
-                          <FolderOpen size={18} aria-hidden="true" />
-                        ) : (
-                          <Folder size={18} aria-hidden="true" />
-                        )}
-                        <span className="project-row-info">
-                          <strong>{project.name}</strong>
-                          <span className="project-path" id={`project-path-${index}`}>
-                            {project.path}
-                          </span>
-                        </span>
-                        <span
-                          className="project-tools"
-                          id={`project-tools-${index}`}
-                          title={
-                            project.tools.length
-                              ? "仅按项目文件推断，版本与实际生效情况需核对"
-                              : undefined
-                          }
-                        >
-                          {project.tools.length > 0 && <>推断 · {project.tools.join(" / ")}</>}
-                        </span>
-                        <Badge
-                          id={`project-state-${index}`}
-                          className="project-row-state"
-                          variant={project.hasMiseToml ? "secondary" : "muted"}
-                        >
-                          {state}
-                        </Badge>
-                        {current ? (
-                          <Check size={16} aria-hidden="true" />
-                        ) : (
-                          <ChevronRight size={16} aria-hidden="true" />
-                        )}
-                      </button>
-                      {!loaded && enabled.ai && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="project-open-ai"
+                  {visibleProjects.map((project, index) => {
+                    const current = sameProjectDirectory(directory, project.path);
+                    const state = current
+                      ? "当前项目"
+                      : project.hasMiseToml
+                        ? "已有配置"
+                        : "未配置";
+                    return (
+                      <li key={project.path} className="project-entry">
+                        <button
+                          type="button"
+                          className="project-row"
+                          aria-describedby={`project-path-${index} project-state-${index} project-tools-${index}`}
+                          aria-label={`载入 ${project.name}`}
+                          aria-current={current ? "true" : undefined}
+                          onClick={() => loadProjectAt(project.path, "directory")}
                           disabled={busy}
-                          aria-label={`配置 ${project.name} 的 AI 工具`}
-                          onClick={() => loadProjectAt(project.path, "directory", "ai")}
+                          title={`${project.path} · ${state}${project.tools.length ? " · 推断工具 " + project.tools.join(" / ") : ""}`}
                         >
-                          <Blocks size={15} /> AI 配置
-                        </Button>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )
-          )}
-          {filtered.length > 0 && (
-            <div className="project-list-footer">
-              <span aria-live="polite">
-                {currentPage * PAGE_SIZE + 1}–
-                {Math.min((currentPage + 1) * PAGE_SIZE, filtered.length)} / {filtered.length}{" "}
-                个项目
-              </span>
-              {pageCount > 1 && (
-                <nav className="project-pagination" aria-label="项目列表分页">
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label="上一页项目"
-                    disabled={currentPage === 0}
-                    onClick={() => setPage(currentPage - 1)}
-                  >
-                    <ChevronLeft size={16} />
-                  </Button>
-                  <span>
-                    {currentPage + 1} / {pageCount}
-                  </span>
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label="下一页项目"
-                    disabled={currentPage === pageCount - 1}
-                    onClick={() => setPage(currentPage + 1)}
-                  >
-                    <ChevronRight size={16} />
-                  </Button>
-                </nav>
-              )}
-            </div>
-          )}
-        </Panel>
+                          {loadingPath === project.path ? (
+                            <LoaderCircle size={18} className="state-spinning" aria-hidden="true" />
+                          ) : current ? (
+                            <FolderOpen size={18} aria-hidden="true" />
+                          ) : (
+                            <Folder size={18} aria-hidden="true" />
+                          )}
+                          <span className="project-row-info">
+                            <strong>{project.name}</strong>
+                            <span className="project-path" id={`project-path-${index}`}>
+                              {project.path}
+                            </span>
+                          </span>
+                          <span
+                            className="project-tools"
+                            id={`project-tools-${index}`}
+                            title={
+                              project.tools.length
+                                ? "仅按项目文件推断，版本与实际生效情况需核对"
+                                : undefined
+                            }
+                          >
+                            {project.tools.length > 0 && <>推断 · {project.tools.join(" / ")}</>}
+                          </span>
+                          <Badge
+                            id={`project-state-${index}`}
+                            className="project-row-state"
+                            variant={project.hasMiseToml ? "secondary" : "muted"}
+                          >
+                            {state}
+                          </Badge>
+                          {current ? (
+                            <Check size={16} aria-hidden="true" />
+                          ) : (
+                            <ChevronRight size={16} aria-hidden="true" />
+                          )}
+                        </button>
+                        {!loaded && enabled.ai && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="project-open-ai"
+                            disabled={busy}
+                            aria-label={`配置 ${project.name} 的 AI 工具`}
+                            onClick={() => loadProjectAt(project.path, "directory", "ai")}
+                          >
+                            <Blocks size={15} /> AI 配置
+                          </Button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )
+            )}
+            {filtered.length > 0 && (
+              <div className="project-list-footer">
+                <span aria-live="polite">
+                  {currentPage * PAGE_SIZE + 1}–
+                  {Math.min((currentPage + 1) * PAGE_SIZE, filtered.length)} / {filtered.length}{" "}
+                  个项目
+                </span>
+                {pageCount > 1 && (
+                  <nav className="project-pagination" aria-label="项目列表分页">
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label="上一页项目"
+                      disabled={currentPage === 0}
+                      onClick={() => setPage(currentPage - 1)}
+                    >
+                      <ChevronLeft size={16} />
+                    </Button>
+                    <span>
+                      {currentPage + 1} / {pageCount}
+                    </span>
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label="下一页项目"
+                      disabled={currentPage === pageCount - 1}
+                      onClick={() => setPage(currentPage + 1)}
+                    >
+                      <ChevronRight size={16} />
+                    </Button>
+                  </nav>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
         {loaded && (
-          <Panel
-            variant="flush"
-            spacing="none"
-            className="project-editor-section"
+          <section
+            className="sheet project-editor-section"
             aria-labelledby="project-editor-title"
             tabIndex={-1}
             ref={editorSection}
           >
-            <div className="project-section-head">
+            <div className="sheet-head">
               <h2 id="project-editor-title">
                 <FileCode2 size={16} aria-hidden="true" />
                 {filename}
                 <small className="project-line-count">{content.split("\n").length} 行</small>
               </h2>
-              <span
-                className={dirty || environmentChanged || !target ? "project-dirty" : undefined}
-              >
-                {status}
-              </span>
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                disabled={busy}
-                title="关闭项目"
-                aria-label="关闭项目"
-                onClick={() => (hasEdits ? setPending({ type: "close" }) : closeProject())}
-              >
-                <X size={15} />
-              </Button>
-            </div>
-            <div
-              className="project-editor"
-              role="group"
-              aria-label="mise.toml 配置编辑器"
-              inert={busy}
-            >
-              <Suspense fallback={<StateBlock size="sm">编辑器加载中…</StateBlock>}>
-                <TomlEditor
-                  key={session}
-                  value={content}
-                  onChange={(value) => {
-                    if (!operationRef.current) {
-                      if (value !== content) recipeScope.current = Symbol();
-                      setContent(value);
-                      setNotice(null);
-                    }
-                  }}
-                  onSave={() => {
-                    if (canSave) handleSave();
-                  }}
-                />
-              </Suspense>
-            </div>
-            {enabled.development &&
-              active &&
-              visibleStage === "environment" &&
-              target &&
-              original !== null &&
-              content === original &&
-              !busy &&
-              !environmentChanged &&
-              (filename === "mise.toml" || filename === ".mise.toml") && (
-                <ProjectRecipeDraft
-                  key={session}
-                  target={target}
-                  body={original}
-                  current={() =>
-                    recipeScope.current === displayedRecipeScope &&
-                    prepareProject.current === displayedPrepareProject &&
-                    !operationRef.current
-                  }
-                />
-              )}
-            {active && visibleStage === "environment" && target && hasEdits && !busy && (
-              <ProjectDraftReview
-                key={session}
-                target={target}
-                original={original}
-                draft={content}
-              />
-            )}
-            <div className="project-editor-actions">
-              {target && (
-                <p className="project-target-hint">
-                  保存到 <code>{target}</code>
-                </p>
-              )}
-              {enabled.development && (
-                <div className="project-secondary-actions">
-                  <Button variant="ghost" size="sm" onClick={openBindDialog} disabled={busy}>
-                    <Link2 size={14} aria-hidden="true" />
-                    整机环境绑定
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => openPresetName("save")}
-                    disabled={busy}
-                  >
-                    <BookmarkPlus size={14} aria-hidden="true" />
-                    保存为用户预设
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => openPresetName("export")}
-                    disabled={busy}
-                  >
-                    <Download size={14} aria-hidden="true" />
-                    导出为预设
-                  </Button>
-                </div>
-              )}
-              <div className="project-primary-actions">
-                {enabled.development && target && (
-                  <Button
-                    variant="link"
-                    size="sm"
-                    className="project-check-link"
-                    onClick={() =>
-                      checking
-                        ? focusChecks()
-                        : openChecks(declaredTool ?? (prefersPython ? "python" : "node"))
-                    }
-                  >
-                    <ScanLine size={15} />
-                    核对环境
-                  </Button>
-                )}
-                {enabled.development && (
-                  <Button
-                    variant="outline"
-                    onClick={() => setPending({ type: "install" })}
-                    disabled={!canSave}
-                  >
-                    {operation === "installing" ? "正在安装…" : "保存并安装"}
-                  </Button>
-                )}
-                <Button
-                  onClick={() => handleSave()}
-                  disabled={!canSave}
-                  aria-keyshortcuts="Control+S Meta+S"
-                  title="在编辑器中按 ⌘S 或 Ctrl+S 保存"
+              <div className="sheet-actions">
+                <span
+                  className={dirty || environmentChanged || !target ? "project-dirty" : undefined}
                 >
-                  <Save size={15} aria-hidden="true" />
-                  {operation === "saving" ? "保存中…" : "保存配置"}
+                  {status}
+                </span>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  disabled={busy}
+                  title="关闭项目"
+                  aria-label="关闭项目"
+                  onClick={() => (hasEdits ? setPending({ type: "close" }) : closeProject())}
+                >
+                  <X size={15} />
                 </Button>
               </div>
             </div>
-          </Panel>
+            <div className="sheet-body">
+              <div
+                className="project-editor"
+                role="group"
+                aria-label="mise.toml 配置编辑器"
+                inert={busy}
+              >
+                <Suspense fallback={<StateBlock size="sm">编辑器加载中…</StateBlock>}>
+                  <TomlEditor
+                    key={session}
+                    value={content}
+                    onChange={(value) => {
+                      if (!operationRef.current) {
+                        if (value !== content) recipeScope.current = Symbol();
+                        setContent(value);
+                        setNotice(null);
+                      }
+                    }}
+                    onSave={() => {
+                      if (canSave) handleSave();
+                    }}
+                  />
+                </Suspense>
+              </div>
+              {enabled.development &&
+                active &&
+                visibleStage === "environment" &&
+                target &&
+                original !== null &&
+                content === original &&
+                !busy &&
+                !environmentChanged &&
+                (filename === "mise.toml" || filename === ".mise.toml") && (
+                  <ProjectRecipeDraft
+                    key={session}
+                    target={target}
+                    body={original}
+                    current={() =>
+                      recipeScope.current === displayedRecipeScope &&
+                      prepareProject.current === displayedPrepareProject &&
+                      !operationRef.current
+                    }
+                  />
+                )}
+              {active && visibleStage === "environment" && target && hasEdits && !busy && (
+                <ProjectDraftReview
+                  key={session}
+                  target={target}
+                  original={original}
+                  draft={content}
+                />
+              )}
+              <div className="project-editor-actions">
+                {target && (
+                  <p className="project-target-hint">
+                    保存到 <code>{target}</code>
+                  </p>
+                )}
+                {enabled.development && (
+                  <div className="project-secondary-actions">
+                    <Button variant="ghost" size="sm" onClick={openBindDialog} disabled={busy}>
+                      <Link2 size={14} aria-hidden="true" />
+                      整机环境绑定
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => openPresetName("save")}
+                      disabled={busy}
+                    >
+                      <BookmarkPlus size={14} aria-hidden="true" />
+                      保存为用户预设
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => openPresetName("export")}
+                      disabled={busy}
+                    >
+                      <Download size={14} aria-hidden="true" />
+                      导出为预设
+                    </Button>
+                  </div>
+                )}
+                <div className="project-primary-actions">
+                  {enabled.development && target && (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="project-check-link"
+                      onClick={() =>
+                        checking
+                          ? focusChecks()
+                          : openChecks(declaredTool ?? (prefersPython ? "python" : "node"))
+                      }
+                    >
+                      <ScanLine size={15} />
+                      核对环境
+                    </Button>
+                  )}
+                  {enabled.development && (
+                    <Button
+                      variant="outline"
+                      onClick={() => setPending({ type: "install" })}
+                      disabled={!canSave}
+                    >
+                      {operation === "installing" ? "正在安装…" : "保存并安装"}
+                    </Button>
+                  )}
+                  <Button
+                    onClick={() => handleSave()}
+                    disabled={!canSave}
+                    aria-keyshortcuts="Control+S Meta+S"
+                    title="在编辑器中按 ⌘S 或 Ctrl+S 保存"
+                  >
+                    <Save size={15} aria-hidden="true" />
+                    {operation === "saving" ? "保存中…" : "保存配置"}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </section>
         )}
       </div>
 

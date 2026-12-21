@@ -1,13 +1,14 @@
 import { SearchBinding } from "./WorkspaceSearch";
 import { useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Plus, RefreshCw } from "lucide-react";
+import { Plus, RefreshCw, Terminal, Variable } from "lucide-react";
 import { envCenterRemove, envCenterSet, errorMessage, type EnvCenterSnapshot } from "../api";
 import { confirmWrite } from "../lib/confirm";
 import { Notice } from "./ui/notice";
 import { StateBlock } from "./ui/state-block";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { Panel } from "./ui/panel";
+import { WorkspaceChoice, WorkspaceChoices } from "./ui/workspace-choices";
+import "./ui/sheet.css";
 import "./EnvPanel.css";
 
 const SYSTEM_ENV_RENDER_LIMIT = 80;
@@ -28,7 +29,7 @@ export default function EnvPanel({ snap, reload, readError, loading }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [editingRevision, setEditingRevision] = useState("");
   const [editValue, setEditValue] = useState("");
-  const [showSys, setShowSys] = useState(false);
+  const [scope, setScope] = useState<"global" | "process">("global");
   const [sysFilter, setSysFilter] = useState("");
   const [limit, setLimit] = useState(SYSTEM_ENV_RENDER_LIMIT);
   const stale = !!editing && !!snap && editingRevision !== snap.revision;
@@ -152,209 +153,222 @@ export default function EnvPanel({ snap, reload, readError, loading }: Props) {
 
       {snap && (
         <>
-          <Panel spacing="none" className="env-panel">
-            <div className="env-heading">
-              <h2>全局环境变量</h2>
-              <span>{snap.entries.length} 项</span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={reload}
-                disabled={loading || busy || !!editing}
-              >
-                <RefreshCw
-                  size={14}
-                  className={loading ? "state-spinning" : undefined}
-                  aria-hidden="true"
-                />
-                刷新
-              </Button>
-            </div>
-            <p className="env-file">
-              <code>{snap.configPath}</code>
-              {!snap.exists && "（添加首个变量时创建）"}
-            </p>
-            {snap.conflicts.length > 0 && (
-              <details className="env-conflicts">
-                <summary>有 {snap.conflicts.length} 个变量与系统同名且值不同</summary>
-                <p>终端使用哪个值取决于 Shell 是否已接入 mise。</p>
-                {snap.conflicts.map((c) => (
-                  <div key={c.key}>
-                    <code>{c.key}</code> · mise <code>{c.miseValue}</code> · 系统{" "}
-                    <code>{c.systemValue}</code>
-                    {uniqueRows.get(c.key) && (
-                      <Button
-                        type="button"
-                        variant="link"
-                        size="sm"
-                        disabled={blocked || !!editing}
-                        aria-label={`定位全局变量 ${c.key}`}
-                        onClick={(event) => locate(c.key, event.currentTarget)}
-                      >
-                        定位全局条目
-                      </Button>
-                    )}
-                  </div>
-                ))}
-              </details>
-            )}
-            <form
-              className="env-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleAdd();
-              }}
-            >
-              <Input
-                aria-label="变量名"
-                aria-invalid={duplicate || undefined}
-                placeholder="变量名（如 HTTP_PROXY）"
-                value={newKey}
-                disabled={busy}
-                onChange={(e) => setNewKey(e.target.value)}
-              />
-              <Input
-                aria-label="变量值"
-                placeholder="值"
-                autoComplete="off"
-                spellCheck={false}
-                value={newValue}
-                disabled={busy}
-                onChange={(e) => setNewValue(e.target.value)}
-              />
-              <Button type="submit" disabled={blocked || !newKey.trim() || !!editing || duplicate}>
-                <Plus size={14} aria-hidden="true" />
-                添加
-              </Button>
-            </form>
-            {duplicate && (
-              <p role="status" className="env-duplicate">
-                变量名已存在，请在下方编辑。高级值需直接修改配置文件。
-              </p>
-            )}
-            {snap.entries.length === 0 && (
-              <StateBlock size="sm">
-                暂无全局变量。添加后，已接入 mise 的终端与项目会继承这些变量。
-              </StateBlock>
-            )}
-            <dl className="env-rows">
-              {snap.entries.map((e) => (
-                <div key={e.key}>
-                  <dt>
-                    <code
-                      tabIndex={-1}
-                      ref={(node) => {
-                        if (node) keyNodes.current.set(e.key, node);
-                        else keyNodes.current.delete(e.key);
-                      }}
-                    >
-                      {e.key}
-                    </code>
-                    {e.kind === "complex" && <span className="pill muted">高级值</span>}
-                  </dt>
-                  <dd>
-                    {editing === e.key ? (
-                      <Input
-                        aria-label={`修改 ${e.key}`}
-                        value={editValue}
-                        autoFocus
-                        autoComplete="off"
-                        spellCheck={false}
-                        disabled={busy}
-                        onChange={(ev) => setEditValue(ev.target.value)}
-                        onKeyDown={(ev) => {
-                          if (ev.nativeEvent.isComposing) return;
-                          if (ev.key === "Enter") void handleSet(e.key, editValue);
-                          if (ev.key === "Escape") setEditing(null);
-                        }}
-                      />
-                    ) : (
-                      <code>{e.value || "（空值）"}</code>
-                    )}
-                    {e.kind === "simple" && (
-                      <span className="env-actions">
-                        {editing === e.key ? (
-                          <>
-                            <Button
-                              size="sm"
-                              disabled={blocked || e.value === editValue}
-                              onClick={() => handleSet(e.key, editValue)}
-                            >
-                              保存
-                            </Button>
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              disabled={busy}
-                              onClick={() => setEditing(null)}
-                            >
-                              取消
-                            </Button>
-                          </>
-                        ) : (
-                          <>
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              disabled={blocked || !!editing}
-                              onClick={() => {
-                                setEditing(e.key);
-                                setEditingRevision(snap.revision);
-                                setEditValue(e.value);
-                              }}
-                            >
-                              编辑
-                            </Button>
-                            <Button
-                              variant="danger"
-                              size="sm"
-                              disabled={blocked || !!editing}
-                              onClick={() => handleRemove(e.key)}
-                            >
-                              删除
-                            </Button>
-                          </>
-                        )}
-                      </span>
-                    )}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </Panel>
+          <WorkspaceChoices label="选择变量范围">
+            <WorkspaceChoice
+              label="全局环境变量"
+              icon={<Variable />}
+              summary={`${snap.entries.length} 项 · 可读写`}
+              selected={scope === "global"}
+              aria-controls="env-global-panel"
+              onClick={() => setScope("global")}
+            />
+            <WorkspaceChoice
+              label="应用进程变量"
+              icon={<Terminal />}
+              summary={`${snap.systemEnv.length} 项 · 只读`}
+              selected={scope === "process"}
+              aria-controls="env-process-panel"
+              onClick={() => setScope("process")}
+            />
+          </WorkspaceChoices>
 
-          <Panel spacing="none" className="env-panel">
-            <div className="env-heading">
-              <h2>应用进程变量</h2>
-              <span>{snap.systemEnv.length} 项 · 只读</span>
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-expanded={showSys}
-                onClick={() => setShowSys((s) => !s)}
-              >
-                {showSys ? (
-                  <ChevronUp size={14} aria-hidden="true" />
-                ) : (
-                  <ChevronDown size={14} aria-hidden="true" />
+          {scope === "global" ? (
+            <section className="sheet env-panel" id="env-global-panel" aria-label="全局环境变量">
+              <div className="sheet-head">
+                <h2>全局环境变量</h2>
+                <div className="sheet-actions">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={reload}
+                    disabled={loading || busy || !!editing}
+                  >
+                    <RefreshCw
+                      size={14}
+                      className={loading ? "state-spinning" : undefined}
+                      aria-hidden="true"
+                    />
+                    刷新
+                  </Button>
+                </div>
+              </div>
+              <div className="sheet-body">
+                <p className="env-file">
+                  <code>{snap.configPath}</code>
+                  {!snap.exists && "（添加首个变量时创建）"}
+                </p>
+                {snap.conflicts.length > 0 && (
+                  <details className="env-conflicts">
+                    <summary>有 {snap.conflicts.length} 个变量与系统同名且值不同</summary>
+                    <p>终端使用哪个值取决于 Shell 是否已接入 mise。</p>
+                    {snap.conflicts.map((c) => (
+                      <div key={c.key}>
+                        <code>{c.key}</code> · mise <code>{c.miseValue}</code> · 系统{" "}
+                        <code>{c.systemValue}</code>
+                        {uniqueRows.get(c.key) && (
+                          <Button
+                            type="button"
+                            variant="link"
+                            size="sm"
+                            disabled={blocked || !!editing}
+                            aria-label={`定位全局变量 ${c.key}`}
+                            onClick={(event) => locate(c.key, event.currentTarget)}
+                          >
+                            定位全局条目
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                  </details>
                 )}
-                {showSys ? "收起" : "展开"}
-              </Button>
-            </div>
-            {showSys && (
-              <>
-                <SearchBinding
-                  scope="env"
-                  label="搜索进程变量"
-                  placeholder="搜索变量名或值…"
-                  value={sysFilter}
-                  change={(value) => {
-                    setSysFilter(value);
-                    setLimit(SYSTEM_ENV_RENDER_LIMIT);
+                <form
+                  className="env-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleAdd();
                   }}
-                  standaloneClass="env-search"
-                />
-                <dl className="env-rows">
+                >
+                  <Input
+                    aria-label="变量名"
+                    aria-invalid={duplicate || undefined}
+                    placeholder="变量名（如 HTTP_PROXY）"
+                    value={newKey}
+                    disabled={busy}
+                    onChange={(e) => setNewKey(e.target.value)}
+                  />
+                  <Input
+                    aria-label="变量值"
+                    placeholder="值"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={newValue}
+                    disabled={busy}
+                    onChange={(e) => setNewValue(e.target.value)}
+                  />
+                  <Button
+                    type="submit"
+                    disabled={blocked || !newKey.trim() || !!editing || duplicate}
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                    添加
+                  </Button>
+                </form>
+                {duplicate && (
+                  <p role="status" className="env-duplicate">
+                    变量名已存在，请在下方编辑。高级值需直接修改配置文件。
+                  </p>
+                )}
+                {snap.entries.length === 0 && (
+                  <StateBlock size="sm">
+                    暂无全局变量。添加后，已接入 mise 的终端与项目会继承这些变量。
+                  </StateBlock>
+                )}
+                <dl className="env-rows sheet-rows">
+                  {snap.entries.map((e) => (
+                    <div key={e.key}>
+                      <dt>
+                        <code
+                          tabIndex={-1}
+                          ref={(node) => {
+                            if (node) keyNodes.current.set(e.key, node);
+                            else keyNodes.current.delete(e.key);
+                          }}
+                        >
+                          {e.key}
+                        </code>
+                        {e.kind === "complex" && <span className="pill muted">高级值</span>}
+                      </dt>
+                      <dd>
+                        {editing === e.key ? (
+                          <Input
+                            aria-label={`修改 ${e.key}`}
+                            value={editValue}
+                            autoFocus
+                            autoComplete="off"
+                            spellCheck={false}
+                            disabled={busy}
+                            onChange={(ev) => setEditValue(ev.target.value)}
+                            onKeyDown={(ev) => {
+                              if (ev.nativeEvent.isComposing) return;
+                              if (ev.key === "Enter") void handleSet(e.key, editValue);
+                              if (ev.key === "Escape") setEditing(null);
+                            }}
+                          />
+                        ) : (
+                          <code>{e.value || "（空值）"}</code>
+                        )}
+                        {e.kind === "simple" && (
+                          <span className="env-actions">
+                            {editing === e.key ? (
+                              <>
+                                <Button
+                                  size="sm"
+                                  disabled={blocked || e.value === editValue}
+                                  onClick={() => handleSet(e.key, editValue)}
+                                >
+                                  保存
+                                </Button>
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() => setEditing(null)}
+                                >
+                                  取消
+                                </Button>
+                              </>
+                            ) : (
+                              <>
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  disabled={blocked || !!editing}
+                                  onClick={() => {
+                                    setEditing(e.key);
+                                    setEditingRevision(snap.revision);
+                                    setEditValue(e.value);
+                                  }}
+                                >
+                                  编辑
+                                </Button>
+                                <Button
+                                  variant="danger"
+                                  size="sm"
+                                  disabled={blocked || !!editing}
+                                  onClick={() => handleRemove(e.key)}
+                                >
+                                  删除
+                                </Button>
+                              </>
+                            )}
+                          </span>
+                        )}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </section>
+          ) : (
+            <section className="sheet env-panel" id="env-process-panel" aria-label="应用进程变量">
+              <div className="sheet-head">
+                <h2>应用进程变量</h2>
+                <div className="sheet-actions">
+                  <SearchBinding
+                    scope="env"
+                    label="搜索进程变量"
+                    placeholder="搜索变量名或值…"
+                    value={sysFilter}
+                    change={(value) => {
+                      setSysFilter(value);
+                      setLimit(SYSTEM_ENV_RENDER_LIMIT);
+                    }}
+                    standaloneClass="env-search"
+                  />
+                </div>
+              </div>
+              <div className="sheet-body">
+                <dl className="env-rows sheet-rows">
                   {sysFiltered.slice(0, limit).map((v) => (
                     <div key={v.key}>
                       <dt>
@@ -378,9 +392,9 @@ export default function EnvPanel({ snap, reload, readError, loading }: Props) {
                 {sysFiltered.length === 0 && (
                   <StateBlock size="sm">没有匹配的系统变量。</StateBlock>
                 )}
-              </>
-            )}
-          </Panel>
+              </div>
+            </section>
+          )}
         </>
       )}
     </>

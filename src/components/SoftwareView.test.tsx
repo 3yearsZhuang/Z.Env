@@ -391,12 +391,12 @@ describe("支持列表的安装与状态反馈", () => {
     await user.type(search, "  MICROSOFT   编辑器  ");
     expect(screen.getAllByRole("article")).toHaveLength(1);
     expect(screen.getByRole("article", { name: "visual-studio-code" })).toBeTruthy();
-    await user.selectOptions(screen.getByRole("combobox", { name: "工具类型" }), "runtime");
+    await user.click(screen.getByRole("button", { name: /^运行时/ }));
     expect(screen.getByText("没有找到匹配的工具")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "清除筛选" }));
     expect((search as HTMLInputElement).value).toBe("");
-    expect((screen.getByRole("combobox", { name: "工具类型" }) as HTMLSelectElement).value).toBe(
-      "all",
+    expect(screen.getByRole("button", { name: /^全部工具/ }).getAttribute("aria-pressed")).toBe(
+      "true",
     );
     expect(screen.getAllByRole("article")).toHaveLength(4);
   });
@@ -921,7 +921,7 @@ it("快捷搜索仅在收到新请求时重置过滤条件，不触发安装或�
   const page = render(<SoftwareView onPreviewInstall={onPreviewInstall} />);
   await ready();
   const search = screen.getByRole("searchbox");
-  fireEvent.change(screen.getByLabelText("工具类型"), { target: { value: "download" } });
+  fireEvent.click(screen.getByRole("button", { name: /^软件/ }));
   fireEvent.change(screen.getByLabelText("工具分类"), { target: { value: "编辑器" } });
   const request = { pane: "software" as const, id: 1, search: "Node.js" };
   page.rerender(<SoftwareView onPreviewInstall={onPreviewInstall} searchRequest={request} />);

@@ -1,9 +1,8 @@
+/* 环境变量页：顶部切换条选范围，下方一整张全宽面板承载细线行。 */
 .env-panel {
-  container-type: inline-size;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.env-heading,
 .env-rows .env-actions,
 .env-search,
 .env-rows dd {
@@ -12,33 +11,17 @@
   align-items: center;
   gap: var(--gap-tight);
 }
-.env-heading h2 {
-  font-size: var(--fs-lg);
-  font-weight: 600;
-  color: var(--foreground);
-}
-.env-heading,
 .env-file,
-.env-search,
 .env-rows,
 .env-duplicate {
   font-size: var(--fs-sm);
   color: var(--muted-foreground);
 }
 .env-file {
-  margin-top: var(--gap-micro);
+  margin-top: 0;
 }
-.env-heading > span {
-  padding: 2px var(--gap-tight);
-  border-radius: var(--r-pill);
-  color: var(--primary);
-  background: var(--primary-soft);
-}
-.env-heading button,
 .env-rows .env-actions {
   margin-left: auto;
-}
-.env-rows .env-actions {
   flex-shrink: 0;
 }
 .env-duplicate {
@@ -71,33 +54,45 @@
 }
 .env-form {
   grid-template-columns: minmax(0, 32%) minmax(0, 1fr) auto;
+  gap: 10px;
+  margin-top: var(--gap-block);
   padding: var(--gap-grid);
+  border: 1px solid var(--glass-edge);
   border-radius: var(--r-lg);
-  background: var(--workspace-wash);
+  background: var(--glass);
+  box-shadow: var(--surface-shadow-sm);
 }
-.env-form,
-.env-rows,
-.env-search {
+.env-rows {
   margin-top: var(--gap-block);
 }
 .env-rows:empty {
   margin-top: 0;
 }
 .env-rows > div {
-  padding-block: var(--gap-grid);
-  border-top: 1px solid var(--border);
+  padding: 14px 8px;
+  margin-inline: -8px;
+  border-radius: var(--r-sm);
+  transition: background-color 160ms ease;
+}
+.env-rows > div:hover {
+  background: color-mix(in srgb, var(--glass) 66%, transparent);
 }
 .env-rows dt {
   color: var(--foreground);
   font-size: var(--fs-base);
   font-weight: 600;
+  letter-spacing: 0.01em;
 }
 .env-rows dt .pill {
   margin-left: var(--gap-tight);
 }
 .env-rows code {
   min-width: 0;
+  font-size: var(--fs-sm);
   white-space: pre-wrap;
+}
+.env-rows dd > code {
+  color: color-mix(in srgb, var(--foreground) 88%, transparent);
 }
 .env-rows code,
 .env-file code {
@@ -124,8 +119,7 @@
   .env-rows > div {
     grid-template-columns: minmax(0, 1fr);
   }
-  .env-rows dd,
-  .env-heading {
+  .env-rows dd {
     flex-wrap: wrap;
   }
 }

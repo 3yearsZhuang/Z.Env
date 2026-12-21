@@ -292,7 +292,7 @@ it("主色与强调色可独立选用及恢复，刷新后保留", () => {
   fireEvent.click(screen.getByRole("button", { name: "外观" }));
   expect((screen.getByLabelText("主色") as HTMLInputElement).value).toBe("#000000");
   expect((screen.getByLabelText("强调色") as HTMLInputElement).value).toBe("#ff1212");
-  expect(document.documentElement.style.getPropertyValue("--action-ink")).toBe("#ffffff");
+  expect(document.documentElement.style.getPropertyValue("--primary-foreground")).toBe("#ffffff");
   fireEvent.click(screen.getByRole("button", { name: "恢复默认主色" }));
   expect(localStorage.getItem("zenv-custom-primary")).toBeNull();
   expect(document.documentElement.style.getPropertyValue("--zenv-accent")).toBe("#ff1212");

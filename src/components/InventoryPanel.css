@@ -1,7 +1,7 @@
 /* Node 与 Python 共用同一组来源、实例与证据布局。 */
 .inventory-panel {
   min-width: 0;
-  padding: var(--pad-card);
+  padding: 20px 22px;
   container-type: inline-size;
   overflow-wrap: anywhere;
   line-height: 1.6;
@@ -29,12 +29,14 @@
   justify-content: space-between;
 }
 .inventory-head {
-  margin-bottom: var(--gap-block);
+  align-items: flex-start;
+  margin-bottom: 14px;
 }
 .inventory-head h2 {
   scroll-margin-top: var(--pad-page);
   font-size: var(--fs-lg);
   font-weight: 600;
+  letter-spacing: -0.15px;
 }
 .inventory-head h2:focus {
   outline: none;
@@ -51,10 +53,11 @@
 }
 .inventory-feedback {
   align-items: flex-start;
-  padding: var(--gap-grid) var(--gap-block);
+  padding: 12px 14px;
   color: var(--warning);
-  background: var(--warning-soft);
-  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warning) 26%, transparent);
+  border-radius: var(--r-lg);
 }
 .inventory-feedback > svg {
   flex-shrink: 0;
@@ -70,22 +73,28 @@
 .inventory-sources {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  /* 与概览的读数栏一致：同一张底板用细线分栏，窄窗自动换行。 */
-  background: var(--workspace-wash);
+  gap: 10px;
   border-radius: var(--r-lg);
-  overflow: hidden;
   list-style: none;
 }
 .inventory-source {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: var(--gap-grid);
-  box-shadow:
-    1px 0 var(--border),
-    0 1px var(--border);
-  gap: 2px;
+  padding: 14px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--r-md);
+  background: var(--panel-bg), var(--glass);
+  box-shadow: var(--surface-shadow-sm);
+  gap: 3px;
   font-size: var(--fs-sm);
+  transition:
+    border-color 200ms ease,
+    box-shadow 200ms ease;
+}
+.inventory-source:hover {
+  border-color: var(--glass-edge);
+  box-shadow: var(--surface-shadow);
 }
 .inventory-source-head {
   flex-wrap: nowrap;
@@ -153,12 +162,13 @@
   font-size: var(--fs-xs);
 }
 .inventory-list-head {
-  margin: var(--pad-card) 0 var(--gap-tight);
+  margin: 20px 0 8px;
   font-size: var(--fs-sm);
 }
 .inventory-list-head h3 {
   font-size: var(--fs-lg);
   font-weight: 600;
+  letter-spacing: -0.15px;
 }
 .inventory-instance-body :is(h3, h4) {
   font-size: var(--fs-base);
@@ -177,10 +187,16 @@
 }
 .inventory-instance summary {
   flex-wrap: nowrap;
-  padding-block: var(--gap-grid);
+  margin-inline: -8px;
+  padding: 14px 8px;
+  border-radius: var(--r-sm);
   cursor: pointer;
   list-style: none;
   scroll-margin-top: var(--gap-block);
+  transition: background-color 160ms ease;
+}
+.inventory-instance summary:hover {
+  background: color-mix(in srgb, var(--glass) 62%, transparent);
 }
 .inventory-instance summary::-webkit-details-marker {
   display: none;
@@ -206,6 +222,7 @@
 .inventory-location {
   color: var(--muted-foreground);
   font-size: var(--fs-sm);
+  line-height: 1.55;
 }
 .inventory-instance-meta > * + *::before {
   content: "·";

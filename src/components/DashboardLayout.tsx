@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronUp, GripVertical } from "lucide-react";
 import { Button } from "./ui/button";
 
 const legacyKey = "zenv:overview-layout:v1";
@@ -277,7 +278,8 @@ export default function DashboardLayout({
                         drag.current = undefined;
                       }}
                     >
-                      ⠿ {name}
+                      <GripVertical size={15} aria-hidden="true" />
+                      {name}
                     </span>
                     <button
                       type="button"
@@ -285,7 +287,7 @@ export default function DashboardLayout({
                       aria-label={`前移 ${name}`}
                       onClick={() => place(card.id, visible[index - 1].id)}
                     >
-                      ↑
+                      <ChevronUp size={15} aria-hidden="true" />
                     </button>
                     <button
                       type="button"
@@ -293,7 +295,7 @@ export default function DashboardLayout({
                       aria-label={`后移 ${name}`}
                       onClick={() => place(card.id, visible[index + 1].id, true)}
                     >
-                      ↓
+                      <ChevronDown size={15} aria-hidden="true" />
                     </button>
                     <select
                       aria-label={`${name}宽度`}

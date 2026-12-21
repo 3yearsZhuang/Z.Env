@@ -451,3 +451,25 @@ it("restores grouped overview and explicitly saves, cancels, or resets independe
     localStorage.removeItem(legacy);
   }
 });
+
+it("布局调整使用线性图标而不是装饰性字符，控制名称保持可读", async () => {
+  const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const key = "zenv:overview-layout:v2";
+  const legacy = "zenv:overview-layout:v1";
+  localStorage.removeItem(key);
+  localStorage.removeItem(legacy);
+  try {
+    render(<Dashboard onNavigate={navigate} />);
+    await flush();
+    click("编辑布局");
+    click("改用独立卡片");
+    const drag = screen.getAllByLabelText(/^拖动 /)[0];
+    expect(drag.querySelector("svg")).toBeTruthy();
+    expect(drag.textContent).not.toContain("⠿");
+    expect(screen.getByRole("button", { name: "前移 CPU 用量" }).textContent).not.toContain("↑");
+    expect(screen.getByRole("button", { name: "后移 CPU 用量" }).textContent).not.toContain("↓");
+  } finally {
+    localStorage.removeItem(key);
+    localStorage.removeItem(legacy);
+  }
+});

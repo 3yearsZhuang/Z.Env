@@ -82,6 +82,7 @@ Python 能力账本已校准至现有实现；第 49 项已修正配方默认 No
 | ✅ 已随 v0.7.6 发布 / 74 | [操作记录](./src-tauri/src/operation_plan/journal.rs)在最后一个持有者正常释放时显式解锁，避免共享文件描述符延迟恢复。保留独占写入和中断后不重放的规则。 | macOS 复跑中曾出现 `JournalBusy`。新测试通过复制锁文件描述符稳定复现，修复后原实例持锁、释放、接手恢复和新实例持锁均符合预期。记录与重启相关的 8 项测试通过。未模拟强制退出或验证其他平台。 |
 | ✅ 已随 v0.7.6 发布 / 75 | [Compose 核对](./docs/project-readiness.md#核对-compose-服务)按失败环节给出提示，可重新读取项目声明或查看容器运行时。状态变化与详情缺失分开提示，两者均舍弃整批详情。 | 在 `90c6a9c` 上继续开发，见 [PR #16](https://github.com/3yearsZhuang/Z.Env/pull/16)。macOS 隔离测试覆盖真实 CLI、模拟引擎、Tauri 测试运行时与六种 WebView 显示组合。真实引擎、打包应用和 Linux 实机待验。 |
 | ✅ 已随 v0.7.6 发布 / 76 | [macOS 进程执行](./docs/cross-platform-foundation.md)只在创建子进程时互斥，避免并发命令互相延迟管道关闭。等待启动的探针和流式任务仍受取消与超时限制。 | 在 `bf17bc8` 上补充修复。macOS arm64 临时脚本并发实验与进程专项测试通过。其他平台未改启动方式，尚未实测。 |
+| 🚧 本地已完成，未提交 / 77 | [玻璃卡片材质重构](./docs/material-redesign.md)：参考用户提供的玻璃质感页重做 `src/material/tokens.css` 与 `ui/` 基础组件、外壳和页面表面；颜色与排版沿用原有紫调设计，`?preview=material`（兼容 `?preview=miuix`）为样例页。 | 本地前端 64 文件 / 887 项测试、lint、格式、文档链接、版本、生产构建通过；无头 Chromium 核对样例页明暗、首页（有/无插画、明/暗）、侧栏抽屉、外观弹窗、软件安装与设置页。打包 WebView 与 Windows/Linux 视觉验收待补。 |
 
 **PR #16 复核（2026-12-15）**
 

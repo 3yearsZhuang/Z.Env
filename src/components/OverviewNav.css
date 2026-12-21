@@ -17,6 +17,26 @@
   inset: 0;
   background: url("/atelier.webp") center 38% / cover no-repeat;
 }
+/* 插画上叠一层很轻的紫调渐变，让玻璃导航与面板的透色更干净，不改变原画配色。 */
+.app.illustrated::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgb(28 22 62 / 16%) 0%, transparent 26%, rgb(28 22 62 / 12%) 100%),
+    radial-gradient(90% 80% at 78% 20%, rgb(255 255 255 / 10%) 0%, transparent 60%);
+}
+/* 深色主题下把插画压暗成夜色底，深色玻璃卡片与浅色文字在上方才可读。 */
+.dark .app.illustrated::before {
+  filter: brightness(0.52) saturate(0.88) contrast(1.04);
+}
+.dark .app.illustrated::after {
+  background:
+    linear-gradient(180deg, rgb(12 9 30 / 34%) 0%, rgb(12 9 30 / 20%) 32%, rgb(12 9 30 / 42%) 100%),
+    radial-gradient(90% 80% at 78% 18%, rgb(120 96 220 / 18%) 0%, transparent 60%);
+}
 .workspace-frame .content {
   margin-inline-start: calc(-1 * var(--frame-x));
   padding-inline: var(--frame-x);
@@ -38,29 +58,33 @@
   color: rgb(255 255 255 / 86%);
   text-shadow: 0 1px 3px #25234a;
 }
+/* 左侧工作台列宽在所有页面一致：概览与工具页的时钟卡片同宽、同内边距，视觉上完全相同。 */
 .workspace-frame {
   display: grid;
   /* 内容独立滚动，左侧时间和操作不跟随长列表离开视口。 */
   flex: 1;
   min-height: 0;
   padding-inline-start: var(--frame-x);
-  /* 左侧预留插画及时间，右边距放在正文滚动区内，避免裁切阴影。 */
+  /* 左侧预留插画及时间，右边距放在正文滚动区内，避免裁切阴影。
+   * 下限 264px：更窄时标题、时钟与两个主操作会互相挤压，中等窗口也要放得下。 */
   --stage-width: calc(100% - var(--frame-x));
-  grid-template-columns: clamp(214px, var(--stage-width) * 0.25, 490px) minmax(0, 1fr);
+  --stage-column: clamp(264px, var(--stage-width) * 0.25, 490px);
+  grid-template-columns: var(--stage-column) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
 .overview .workspace-frame {
-  grid-template-columns: calc(var(--stage-width) * 0.37) minmax(0, 1fr);
+  grid-template-columns: var(--stage-column) minmax(0, 1fr);
 }
 .workspace-frame .view {
-  padding: 1.4vh 0 var(--pad-page);
+  padding: 22px 0 var(--pad-page);
 }
 .workspace-frame .page-header {
-  background: var(--glass);
+  background: var(--panel-bg), var(--card);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--surface-shadow);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  border-radius: var(--r-lg);
-  box-shadow: var(--workspace-shadow);
   padding: var(--gap-tight) var(--gap-grid);
 }
 .workspace-frame .page-header-icon {
@@ -70,7 +94,8 @@
 }
 .overview-start {
   position: relative;
-  z-index: 1;
+  /* 高于正文滚动区（z-index:1）：正文左侧留白区是透明的，但会吞掉标题旁时钟开关与主操作的点击。 */
+  z-index: 2;
   container: start / inline-size;
   margin-bottom: 7vh;
   align-self: end;
@@ -83,15 +108,15 @@
 }
 .overview-clock {
   flex-direction: column;
-  gap: clamp(10px, 1.6vh, 20px);
+  gap: var(--gap-grid);
   width: fit-content;
   color: var(--primary);
 }
 .illustrated .overview-clock {
   color: white;
   text-shadow:
-    0 4px 24px rgb(41 29 92 / 35%),
-    0 1px 3px rgb(34 26 88 / 12%);
+    0 4px 24px rgb(0 0 0 / 38%),
+    0 1px 3px rgb(0 0 0 / 28%);
 }
 .overview-clock strong {
   font-family: "Avenir Next", var(--font-display);
@@ -120,7 +145,7 @@
   gap: clamp(10px, 1.05vw, 18px);
 }
 .start-actions button {
-  border-radius: clamp(12px, 1.2vw, 20px);
+  border-radius: var(--r-lg);
   height: clamp(42px, 4vw, 58px);
   font-size: clamp(14px, 1.13vw, 21px);
   font-weight: 600;
@@ -130,16 +155,15 @@
 }
 .start-actions button[data-variant="default"] {
   width: clamp(122px, 11.6vw, 210px);
-  border: 1px solid rgb(255 255 255 / 57%);
-  background: linear-gradient(125deg, #9375fa, #704fe7);
-  box-shadow:
-    inset 0 1px 5px #ffffff54,
-    0 8px 28px #4231a03d;
+  border-color: transparent;
+  background: var(--action-fill);
+  color: var(--action-ink);
+  box-shadow: var(--action-shadow);
 }
 .start-search {
   padding-inline: 14px;
   gap: 10px;
-  color: var(--glass-ink);
+  color: var(--foreground);
 }
 .start-search kbd {
   font: 550 var(--home-small) var(--font-text);
@@ -147,7 +171,7 @@
 }
 .overview-start .banner {
   margin-top: 16px;
-  background-color: var(--card);
+  background: var(--panel-bg), var(--card);
 }
 
 @container start (max-width: 246px) {
@@ -167,7 +191,7 @@
   gap: 16px;
   padding-inline: var(--frame-x);
   min-height: var(--mast-height);
-  color: var(--glass-ink);
+  color: var(--foreground);
 }
 .overview-brand,
 .overview-tools,
@@ -195,25 +219,25 @@
 .overview-nav nav,
 .overview-tools button,
 .start-search {
-  background: var(--glass);
-  backdrop-filter: var(--glass-blur);
+  background: var(--panel-bg), var(--card);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--r-xl);
+  box-shadow: var(--surface-shadow);
   -webkit-backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-edge);
-  border-radius: var(--r-pill);
-  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-blur);
 }
 .overview-nav nav {
-  padding: 5px;
+  padding: 4px;
   gap: 4px;
-  color: var(--glass-dim);
+  color: var(--muted-foreground);
 }
 .overview-nav nav button {
   justify-content: center;
   font-size: clamp(13px, 1.04vw, 16px);
-  font-weight: 550;
-  height: clamp(36px, 4.7vh, 48px);
+  font-weight: 500;
+  height: clamp(36px, 4.7vh, 46px);
   padding-inline: clamp(12px, 1.45vw, 24px);
-  border-radius: inherit;
+  border-radius: var(--r-lg);
   white-space: nowrap;
 }
 .overview-tools {
@@ -227,8 +251,8 @@
 }
 .overview-nav button:hover,
 .start-search:hover {
-  background-color: var(--card);
-  color: var(--primary);
+  background-color: var(--surface-2);
+  color: var(--foreground);
 }
 .overview-nav button[aria-current] {
   color: var(--action-ink);
@@ -312,9 +336,6 @@
   .app:not(.illustrated) .overview-start {
     align-self: center;
     margin-bottom: 0;
-  }
-  .app:not(.overview) .overview-start {
-    padding-inline-end: var(--gap-grid);
   }
 }
 @media (max-width: 720px) {
@@ -443,5 +464,259 @@
   .illustrated .overview-start {
     min-height: 76px;
     padding-block: var(--gap-tight);
+  }
+}
+
+/* ---------- 左侧时间区：直接浮在画布/插画上，不加背景框 ---------- */
+@media (min-width: 721px) {
+  .workspace-frame .overview-start {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 14px;
+    align-self: center;
+    max-height: calc(100% - 40px);
+    margin: 20px 18px 20px 0;
+    padding: 24px 0 22px;
+    overflow: auto;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .workspace-frame .overview-start .workspace-page-title {
+    order: -1;
+    margin: 0;
+    /* 右上角留给时钟开关，标题不伸到按钮下面。 */
+    padding-inline-end: 40px;
+    font-size: clamp(18px, 1.7vw, 22px);
+    font-weight: 650;
+    color: var(--foreground);
+    text-shadow: none;
+  }
+  .app .workspace-frame .overview-start .workspace-page-title svg {
+    filter: none;
+    color: var(--primary);
+  }
+  .app .workspace-frame .overview-start .overview-clock {
+    margin: 4px 0 0;
+    color: var(--foreground);
+    text-shadow: none;
+  }
+  /* 时钟字号只跟窗口宽度走，不随页面变化：概览与各工具页保持同一大小。 */
+  .app .workspace-frame .overview-start .overview-clock strong {
+    font-family: var(--font-display);
+    font-size: clamp(50px, 5.4vw, 86px);
+    font-weight: 600;
+    line-height: 0.98;
+    letter-spacing: -0.045em;
+    color: var(--primary);
+    text-shadow: none;
+  }
+  .app .workspace-frame .overview-start .overview-clock > span {
+    justify-content: flex-start;
+    gap: 8px;
+    font-size: var(--fs-md);
+    font-weight: 500;
+    color: var(--muted-foreground);
+    text-shadow: none;
+  }
+  .app .workspace-frame .overview-start .overview-clock i {
+    background: var(--muted-foreground);
+  }
+  /* 没有背景框后，插画上改用白字 + 投影保证可读。 */
+  .illustrated .app .workspace-frame .overview-start .workspace-page-title,
+  .illustrated .app .workspace-frame .overview-start .overview-clock,
+  .illustrated .app .workspace-frame .overview-start .overview-clock strong {
+    color: white;
+    text-shadow:
+      0 2px 18px rgb(0 0 0 / 42%),
+      0 1px 3px rgb(0 0 0 / 30%);
+  }
+  .illustrated .app .workspace-frame .overview-start .overview-clock > span {
+    color: rgb(255 255 255 / 88%);
+  }
+  .illustrated .app .workspace-frame .overview-start .overview-clock i {
+    background: currentColor;
+  }
+  .illustrated .app .workspace-frame .overview-start .workspace-page-title svg {
+    color: white;
+  }
+  .workspace-frame .overview-start .start-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+    margin-top: auto;
+    padding-top: 6px;
+  }
+  .workspace-frame .overview-start .start-actions > * {
+    min-width: 0;
+  }
+  .workspace-frame .overview-start .start-search,
+  .workspace-frame .overview-start .start-actions button {
+    width: 100%;
+    height: 42px;
+    padding-inline: 12px;
+    gap: 8px;
+    border-radius: var(--r-md);
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+  }
+  .workspace-frame .overview-start .start-actions button[data-variant="default"] {
+    width: 100%;
+  }
+  .workspace-frame .overview-start .start-search kbd {
+    font-size: 10px;
+  }
+}
+@container start (max-width: 300px) {
+  .workspace-frame .overview-start .start-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .workspace-frame .overview-start .start-search {
+    aspect-ratio: auto;
+    padding-inline: 12px;
+  }
+  .workspace-frame .overview-start .start-search kbd {
+    display: inline;
+  }
+}
+@media (max-width: 720px) {
+  .workspace-frame .overview-start {
+    margin: 0 12px 12px;
+    padding: 14px 4px;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .illustrated .workspace-frame .overview-start .workspace-page-title,
+  .illustrated .workspace-frame .overview-start .overview-clock,
+  .illustrated .workspace-frame .overview-start .overview-clock strong {
+    color: white;
+    text-shadow:
+      0 2px 18px rgb(0 0 0 / 42%),
+      0 1px 3px rgb(0 0 0 / 30%);
+  }
+}
+
+/* 时钟开关：展开时留在玻璃工作台右上角；收起后整列让位，时间缩到 Z.Env 字标旁。 */
+.clock-toggle {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-sm);
+  background: var(--glass);
+  color: var(--muted-foreground);
+  cursor: pointer;
+  box-shadow: var(--surface-shadow-sm);
+  transition:
+    background-color 180ms ease,
+    color 180ms ease,
+    border-color 180ms ease,
+    transform 180ms ease;
+}
+.clock-toggle:hover {
+  background: var(--surface-2);
+  color: var(--primary);
+  border-color: var(--primary);
+}
+.clock-toggle:active {
+  transform: scale(0.94);
+}
+/* 收起后左侧工作台整列消失，当前页内容铺满全屏。 */
+.app.stage-collapsed .workspace-frame,
+.app.stage-collapsed.overview .workspace-frame {
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline-start: 0;
+}
+.app.stage-collapsed .workspace-frame .overview-start {
+  display: none;
+}
+.app.stage-collapsed .workspace-frame .content {
+  margin-inline-start: 0;
+  padding-inline: var(--frame-x);
+}
+/* 收起态：时间与搜索固定同一尺寸（26px 高、12px 字），不随窗口宽度缩放，四个页面窗口保持一致。 */
+.overview-brand .brand-clock,
+.overview-brand .brand-search {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  height: 26px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-pill);
+  background: var(--panel-bg), var(--card);
+  box-shadow: var(--surface-shadow-sm);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    transform 180ms ease;
+}
+.overview-brand .brand-clock {
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+.overview-brand .brand-search {
+  color: var(--foreground);
+}
+.overview-brand .brand-search svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted-foreground);
+}
+.overview-brand .brand-search kbd {
+  font: 550 10px var(--font-text);
+  color: var(--muted-foreground);
+}
+.overview-brand .brand-clock:hover,
+.overview-brand .brand-search:hover {
+  background-color: var(--surface-2);
+  border-color: var(--primary);
+}
+.overview-brand .brand-clock:active,
+.overview-brand .brand-search:active {
+  transform: scale(0.96);
+}
+@media (max-width: 720px) {
+  .clock-toggle {
+    top: 8px;
+    right: 8px;
+  }
+  .overview-start .workspace-page-title {
+    padding-right: 34px;
+  }
+  /* 窄窗只收起搜索文案，尺寸与时间胶囊保持一致。 */
+  .overview-brand .brand-search span,
+  .overview-brand .brand-search kbd {
+    display: none;
+  }
+  .overview-brand .brand-search {
+    width: 26px;
+    padding: 0;
+    justify-content: center;
   }
 }

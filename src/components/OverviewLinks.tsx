@@ -17,9 +17,11 @@ import {
 } from "lucide-react";
 import type { Navigate, Tab } from "../lib/nav";
 import { useModules } from "../lib/modules";
+import { useSharedTransition } from "../lib/sharedTransition";
 import { projectDirectory, projectName } from "../lib/recentProjects";
 import { Button } from "./ui/button";
 import { Panel } from "./ui/panel";
+import FlipDeck from "./FlipDeck";
 
 export interface ProjectActions {
   recent: string[];
@@ -36,6 +38,7 @@ interface Action {
 
 function Launchers({ onNavigate }: { onNavigate: Navigate }) {
   const { enabled } = useModules();
+  const shared = useSharedTransition();
   const actions: Action[] = [];
   if (enabled.development) {
     actions.push(
@@ -83,13 +86,18 @@ function Launchers({ onNavigate }: { onNavigate: Navigate }) {
       tab: "prompt",
     });
   return (
-    <div className="home-launchers" data-count={actions.length}>
+    <FlipDeck className="home-launchers" label="常用操作">
       {actions.map(({ icon: Icon, label, tab, name }) => (
         <button
           key={tab}
           className="home-launch"
           aria-label={name ?? label}
-          onClick={() => onNavigate(tab)}
+          onClick={(event) => {
+            const source = event.currentTarget;
+            // 共享元素转场：卡片原地顺时针转 90° 并放大，衔接目标页。
+            if (shared) shared.run({ id: tab, source, commit: () => onNavigate(tab) });
+            else onNavigate(tab);
+          }}
         >
           <span className="launch-symbol">
             <Icon size={20} />
@@ -98,7 +106,7 @@ function Launchers({ onNavigate }: { onNavigate: Navigate }) {
           <ChevronRight size={17} />
         </button>
       ))}
-    </div>
+    </FlipDeck>
   );
 }
 

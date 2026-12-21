@@ -1,0 +1,164 @@
+/* 动效层：共享元素转场、错峰淡入、空间景深弹层、视差侧滑返回共用同一套曲线。 */
+:root {
+  --motion-spring: cubic-bezier(0.22, 1.28, 0.36, 1);
+  --motion-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ---------- 共享元素转场 ---------- */
+.shared-host {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+}
+.shared-ghost {
+  position: fixed;
+  box-sizing: border-box;
+  margin: 0;
+  transform-origin: center center;
+  transition:
+    transform 200ms var(--motion-out),
+    left 260ms var(--motion-spring),
+    top 260ms var(--motion-spring),
+    width 260ms var(--motion-spring),
+    height 260ms var(--motion-spring),
+    opacity 200ms ease;
+  will-change: transform, opacity;
+}
+/* 共同卡片原地顺时针旋转 90° 并放大 */
+.shared-ghost-lift {
+  transform: rotate(90deg) scale(1.24);
+}
+/* 衔接目标页：卡片飞到目标容器并淡出 */
+.shared-ghost-settle {
+  transform: rotate(90deg) scale(1);
+  opacity: 0;
+}
+html.shared-leaving #workspace-content > *:not([hidden]) {
+  opacity: 0;
+  transform: scale(0.985);
+  transition:
+    opacity 140ms ease,
+    transform 160ms ease;
+}
+/* 其余元素错峰淡入 */
+html.shared-entering #workspace-content > *:not([hidden]) {
+  animation: shared-rise 280ms var(--motion-out) both;
+  animation-delay: calc(var(--stagger-i, 0) * 35ms);
+}
+@keyframes shared-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- 空间景深模态卡 ---------- */
+.app {
+  transform-origin: center center;
+  transition: transform 260ms var(--motion-out);
+}
+/* 背景同步缩放 0.92×；压暗交给遮罩（不用 filter，避免整棵子树重绘卡顿） */
+html.depth-open .app {
+  transform: scale(0.92);
+}
+html.depth-open .dialog-shade {
+  background: rgb(0 0 0 / 34%);
+}
+.dialog-shade {
+  animation: depth-shade 200ms ease both;
+}
+@keyframes depth-shade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/* 弹层底部弹簧升起；下拽时 1:1 跟手。居中交给 Tailwind 的 translate，这里只叠加纵向位移与缩放。 */
+[data-slot="dialog-content"]:not(.nav-drawer) {
+  transform: translateY(var(--depth-y, 0px));
+  animation: depth-rise 260ms var(--motion-out) backwards;
+  transition: transform 260ms var(--motion-spring);
+  touch-action: none;
+}
+[data-slot="dialog-content"]:not(.nav-drawer)[data-dragging="true"] {
+  animation: none;
+  transition: none;
+}
+@keyframes depth-rise {
+  from {
+    opacity: 0;
+    transform: translateY(24%) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* ---------- 视差侧滑返回 ---------- */
+.workspace-frame {
+  position: relative;
+}
+.workspace-frame .content {
+  position: relative;
+  z-index: 1;
+}
+.app.swipe-active #workspace-content {
+  transform: translateX(var(--swipe-x, 0px));
+  transition: none;
+}
+.app.swipe-settling #workspace-content {
+  transform: translateX(0);
+  transition: transform 260ms var(--motion-out);
+}
+.swipe-underlay {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.swipe-underlay-page {
+  position: absolute;
+  inset: 0;
+  padding: 22px var(--frame-x);
+  overflow: hidden;
+  opacity: 1;
+}
+.swipe-underlay-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px 18px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--r-lg);
+  background: var(--panel-bg), var(--card);
+  color: var(--foreground);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.swipe-edge {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 28px;
+  z-index: 5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shared-ghost,
+  html.shared-entering #workspace-content > *:not([hidden]),
+  [data-slot="dialog-content"]:not(.nav-drawer),
+  .app {
+    animation: none !important;
+    transition: none !important;
+  }
+}

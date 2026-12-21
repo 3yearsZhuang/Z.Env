@@ -8,8 +8,11 @@ import {
   Download,
   ExternalLink,
   LoaderCircle,
+  LayoutGrid,
+  Package,
   RefreshCw,
   Search,
+  Terminal,
   X,
 } from "lucide-react";
 import {
@@ -44,7 +47,8 @@ import type {
   InventoryTool,
 } from "../lib/inventoryNavigation";
 import { Button } from "./ui/button";
-import { Panel } from "./ui/panel";
+import { WorkspaceChoice, WorkspaceChoices } from "./ui/workspace-choices";
+import "./ui/sheet.css";
 
 type LoadState = { status: "loading" | "ready" | "error"; error?: string };
 type CopyFeedback = { ok: boolean; message: string; command: string };
@@ -616,6 +620,11 @@ export default function SoftwareView({
     setCat("全部");
     setKind("all");
   };
+  const kindCounts = {
+    all: items.length,
+    runtime: items.filter((item) => item.kind === "runtime").length,
+    download: items.filter((item) => item.kind === "download").length,
+  };
   const refreshing =
     runtimeState.status === "loading" ||
     envState.status === "loading" ||
@@ -636,409 +645,440 @@ export default function SoftwareView({
           : { status: "ready" };
 
   return (
-    <Panel variant="flush" spacing="none" className="support-view" aria-label="软件目录">
-      {toolCatalogState.status === "loading" && (
-        <p className="support-channel-hint" role="status">
-          正在读取工具能力…
-        </p>
-      )}
-      {toolCatalogState.status === "error" && (
-        <RetryNotice
-          title="工具能力读取失败"
-          error={toolCatalogState.error}
-          onRetry={() => setToolCatalogAttempt((value) => value + 1)}
+    <>
+      <WorkspaceChoices label="选择工具类型">
+        <WorkspaceChoice
+          label="全部工具"
+          icon={<LayoutGrid />}
+          summary={`${kindCounts.all} 个`}
+          selected={kind === "all"}
+          aria-controls="software-catalog"
+          onClick={() => setKind("all")}
         />
-      )}
-      {catalogState.status === "error" && (
-        <RetryNotice
-          title="安装渠道加载失败"
-          error={catalogState.error}
-          onRetry={() => setCatalogAttempt((value) => value + 1)}
-          disabled={busy}
+        <WorkspaceChoice
+          label="运行时"
+          icon={<Terminal />}
+          summary={`${kindCounts.runtime} 个 · mise 管理`}
+          selected={kind === "runtime"}
+          aria-controls="software-catalog"
+          onClick={() => setKind("runtime")}
         />
-      )}
-      {runtimeState.status === "error" && (
-        <RetryNotice
-          title="运行时安装状态检测失败"
-          error={runtimeState.error}
-          onRetry={() => setRuntimeAttempt((value) => value + 1)}
-          disabled={busy}
+        <WorkspaceChoice
+          label="软件"
+          icon={<Package />}
+          summary={`${kindCounts.download} 个 · 官方下载`}
+          selected={kind === "download"}
+          aria-controls="software-catalog"
+          onClick={() => setKind("download")}
         />
-      )}
-      {envState.status === "error" && (
-        <RetryNotice
-          title="包管理器检测失败"
-          error={envState.error}
-          onRetry={() => setSystemAttempt((value) => value + 1)}
-          disabled={busy}
-        />
-      )}
-      {Object.entries(managerStates)
-        .filter(([, state]) => state.status === "error")
-        .map(([manager, state]) => (
-          <RetryNotice
-            key={manager}
-            title={`${manager} 安装状态检测失败`}
-            error={state.error}
-            onRetry={() => setSystemAttempt((value) => value + 1)}
-            disabled={busy}
-          />
-        ))}
-      <CopyNotice feedback={feedback} onDismiss={dismiss} />
+      </WorkspaceChoices>
 
-      {sysJob && (
-        <div
-          className={`support-job support-job-${sysJob.status}`}
-          role={sysJob.status === "err" ? "alert" : "status"}
-        >
-          {busy ? (
-            <LoaderCircle size={18} className="support-spinning" aria-hidden="true" />
-          ) : sysJob.status === "ok" ? (
-            <Check size={18} aria-hidden="true" />
-          ) : (
-            <AlertCircle size={18} aria-hidden="true" />
-          )}
-          <div className="support-notice-copy">
-            <strong>
-              {sysJob.manager} · {sysJob.name}
-              <span className="support-job-label">
-                {busy ? "安装中" : sysJob.status === "ok" ? "安装完成" : "安装失败"}
-              </span>
-            </strong>
-            <code>{sysJob.line}</code>
-            {busy && <span>安装完成后可继续安装其他工具。</span>}
+      <section className="sheet support-view" id="software-catalog" aria-label="软件目录">
+        <div className="sheet-head">
+          <h2>软件目录</h2>
+          <div className="sheet-actions">
+            <SearchBinding
+              scope="software"
+              label="搜索支持的软件或运行时"
+              placeholder="搜索名称、用途或安装渠道…"
+              value={query}
+              change={setQuery}
+              standaloneClass="support-search-field"
+              inputRef={searchField}
+            />
+            <select
+              className="input support-kind-filter"
+              aria-label="工具分类"
+              value={cat}
+              onChange={(event) => setCat(event.target.value)}
+            >
+              <option value="全部">全部分类</option>
+              {CAT_KEYS_ALL.map((category) => (
+                <option key={category} value={category}>
+                  {category}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="outline"
+              size="sm"
+              className="support-refresh"
+              type="button"
+              onClick={refresh}
+              disabled={busy || refreshing}
+            >
+              <RefreshCw
+                size={14}
+                className={refreshing ? "support-spinning" : undefined}
+                aria-hidden="true"
+              />
+              {refreshing ? "检测中" : "刷新状态"}
+            </Button>
           </div>
-          <button
-            type="button"
-            className="support-icon-button"
-            onClick={() => setSysJob(null)}
-            disabled={busy}
-            aria-label="关闭安装结果"
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
         </div>
-      )}
 
-      <div className="support-toolbar">
-        <SearchBinding
-          scope="software"
-          label="搜索支持的软件或运行时"
-          placeholder="搜索名称、用途或安装渠道…"
-          value={query}
-          change={setQuery}
-          standaloneClass="support-search-field"
-          inputRef={searchField}
-        />
-        <select
-          className="input support-kind-filter"
-          aria-label="工具类型"
-          value={kind}
-          onChange={(event) => setKind(event.target.value)}
-        >
-          <option value="all">全部类型</option>
-          <option value="runtime">运行时</option>
-          <option value="download">软件</option>
-        </select>
-        <select
-          className="input support-kind-filter"
-          aria-label="工具分类"
-          value={cat}
-          onChange={(event) => setCat(event.target.value)}
-        >
-          <option value="全部">全部分类</option>
-          {CAT_KEYS_ALL.map((category) => (
-            <option key={category} value={category}>
-              {category}
-            </option>
-          ))}
-        </select>
-        <Button
-          variant="outline"
-          className="support-refresh"
-          type="button"
-          onClick={refresh}
-          disabled={busy || refreshing}
-        >
-          <RefreshCw
-            size={15}
-            className={refreshing ? "support-spinning" : undefined}
-            aria-hidden="true"
-          />
-          {refreshing ? "检测中" : "刷新状态"}
-        </Button>
-      </div>
-      <div className="support-result-count">
-        <span role="status">
-          {catalog && toolCatalogState.status === "ready" && (
-            <>{{ macos: "macOS", windows: "Windows", linux: "Linux" }[catalog.platform]} · </>
+        <div className="sheet-body">
+          {toolCatalogState.status === "loading" && (
+            <p className="support-channel-hint" role="status">
+              正在读取工具能力…
+            </p>
           )}
-          {filtered.length} / {items.length} 个工具
-        </span>
-        {filtered.length > 0 && (query || kind !== "all" || cat !== "全部") && (
-          <Button variant="link" size="xs" onClick={clearFilters}>
-            清除筛选
-          </Button>
-        )}
-      </div>
+          {toolCatalogState.status === "error" && (
+            <RetryNotice
+              title="工具能力读取失败"
+              error={toolCatalogState.error}
+              onRetry={() => setToolCatalogAttempt((value) => value + 1)}
+            />
+          )}
+          {catalogState.status === "error" && (
+            <RetryNotice
+              title="安装渠道加载失败"
+              error={catalogState.error}
+              onRetry={() => setCatalogAttempt((value) => value + 1)}
+              disabled={busy}
+            />
+          )}
+          {runtimeState.status === "error" && (
+            <RetryNotice
+              title="运行时安装状态检测失败"
+              error={runtimeState.error}
+              onRetry={() => setRuntimeAttempt((value) => value + 1)}
+              disabled={busy}
+            />
+          )}
+          {envState.status === "error" && (
+            <RetryNotice
+              title="包管理器检测失败"
+              error={envState.error}
+              onRetry={() => setSystemAttempt((value) => value + 1)}
+              disabled={busy}
+            />
+          )}
+          {Object.entries(managerStates)
+            .filter(([, state]) => state.status === "error")
+            .map(([manager, state]) => (
+              <RetryNotice
+                key={manager}
+                title={`${manager} 安装状态检测失败`}
+                error={state.error}
+                onRetry={() => setSystemAttempt((value) => value + 1)}
+                disabled={busy}
+              />
+            ))}
+          <CopyNotice feedback={feedback} onDismiss={dismiss} />
 
-      <div className="support-grid">
-        {filtered.map((item) => {
-          const toolId = item.kind === "runtime" ? inventoryTool(item.name) : undefined;
-          const showInventory = toolId
-            ? onShowInventory
-              ? () => onShowInventory(toolId)
-              : toolId === "node"
-                ? onShowNode
-                : undefined
-            : undefined;
-          const tool = toolsByName.get(item.name);
-          const isInstalled =
-            runtimeState.status === "ready" && tool?.versions.some((version) => version.installed);
-          const runtimeLabel = toolId
-            ? "查看本机实例"
-            : runtimeState.status === "loading"
-              ? "检测中"
-              : runtimeState.status === "error"
-                ? "状态未知"
-                : isInstalled
-                  ? "已安装"
-                  : "可安装";
-          const channels = (packagesByTool.get(item.name) || []).filter((pkg) =>
-            available.has(pkg.manager),
-          );
-          const catalogTool = findCatalogTool(catalog, item.name);
-          const defaultMisePreview =
-            toolId &&
-            catalogTool?.channels.some(
-              (channel) =>
-                channel.providerId === "mise" && channel.installPlan.state === "integrated",
-            );
-          return (
-            <article className="support-card" key={item.name} aria-label={item.name}>
+          {sysJob && (
+            <div
+              className={`support-job support-job-${sysJob.status}`}
+              role={sysJob.status === "err" ? "alert" : "status"}
+            >
+              {busy ? (
+                <LoaderCircle size={18} className="support-spinning" aria-hidden="true" />
+              ) : sysJob.status === "ok" ? (
+                <Check size={18} aria-hidden="true" />
+              ) : (
+                <AlertCircle size={18} aria-hidden="true" />
+              )}
+              <div className="support-notice-copy">
+                <strong>
+                  {sysJob.manager} · {sysJob.name}
+                  <span className="support-job-label">
+                    {busy ? "安装中" : sysJob.status === "ok" ? "安装完成" : "安装失败"}
+                  </span>
+                </strong>
+                <code>{sysJob.line}</code>
+                {busy && <span>安装完成后可继续安装其他工具。</span>}
+              </div>
               <button
                 type="button"
-                className="support-card-main"
-                onClick={() =>
-                  item.kind === "download"
-                    ? setChannel(item)
-                    : toolId
-                      ? showInventory?.()
-                      : setInstallFor(
-                          tool || { name: item.name, versions: [], active_versions: [] },
-                        )
-                }
-                disabled={
-                  busy ||
-                  (toolId
-                    ? !showInventory
-                    : item.kind === "runtime" && runtimeState.status !== "ready")
-                }
-                aria-label={
-                  item.kind === "download"
-                    ? `查看 ${item.name} 的安装渠道`
-                    : toolId
-                      ? `查看 ${item.name} 的本机实例`
-                      : `查看 ${item.name} 的运行时版本`
-                }
+                className="support-icon-button"
+                onClick={() => setSysJob(null)}
+                disabled={busy}
+                aria-label="关闭安装结果"
               >
-                <SoftIcon name={item.name} />
-                <span className="support-card-copy">
-                  <span className="support-card-name">{item.name}</span>
-                  <span className="support-card-description">
-                    {toolId ? "实例、路径与验证结果" : item.desc || "mise 运行时"}
-                  </span>
-                </span>
-                <ChevronRight className="support-card-arrow" size={16} aria-hidden="true" />
+                <X size={16} aria-hidden="true" />
               </button>
-              <div className="support-card-meta">
-                <span>{item.cat}</span>
-                {item.kind === "runtime" ? (
-                  <span
-                    className={`support-badge ${isInstalled && !toolId ? "support-badge-installed" : ""}`}
-                  >
-                    {runtimeLabel}
-                  </span>
-                ) : (
-                  <span className="support-badge">官方下载</span>
-                )}
-                {catalogTool && <span className="support-badge">统一目录</span>}
-              </div>
-              <div className="support-card-install">
-                {defaultMisePreview && toolId && (
-                  <div className="support-card-actions">
-                    <button
-                      type="button"
-                      className="support-text-button"
-                      disabled={busy || !onPreviewInstall}
-                      onClick={(event) =>
-                        onPreviewInstall?.(
-                          { toolId, providerId: "mise", packageId: toolId },
-                          event.currentTarget,
-                        )
-                      }
-                      aria-label={`mise 预览计划 ${item.name}`}
-                    >
-                      <Download size={12} aria-hidden="true" />
-                      mise 安装预览
-                    </button>
-                  </div>
-                )}
-                {channelState.status !== "ready" ? (
-                  <div className="support-card-state">
-                    {channelState.status === "loading" ? "正在加载安装渠道…" : "安装渠道待重试"}
-                  </div>
-                ) : channels.length > 0 ? (
-                  <div className="support-package-list">
-                    {channels.map((pkg) => {
-                      const channelSupport = catalogTool?.channels.find(
-                        (channel) => channel.providerId === pkg.manager,
-                      )?.installPlan;
-                      const plan = channelSupport?.state === "integrated" ? "ready" : "readonly";
-                      const capabilityUnknown =
-                        toolId && (toolCatalogState.status !== "ready" || !channelSupport);
-                      const capabilityLabel =
-                        toolCatalogState.status === "loading" ? "能力读取中" : "能力未知";
-                      const directInstallAllowed =
-                        !toolId ||
-                        (toolCatalogState.status === "ready" &&
-                          channelSupport &&
-                          channelSupport.state !== "integrated");
-                      const previewTarget: InventoryInstallTarget | undefined =
-                        toolId &&
-                        !capabilityUnknown &&
-                        plan === "ready" &&
-                        isInstallProvider(pkg.manager)
-                          ? { toolId, providerId: pkg.manager, packageId: pkg.id }
-                          : undefined;
-                      const state =
-                        envState.status !== "ready" ? envState : managerStates[pkg.manager];
-                      const isHere =
-                        state?.status === "ready" &&
-                        sysInstalled[pkg.manager]?.has(pkg.id.toLowerCase());
-                      const installing =
-                        busy && sysJob.manager === pkg.manager && sysJob.name === pkg.id;
-                      const label = capabilityUnknown
-                        ? capabilityLabel
-                        : previewTarget
-                          ? "预览计划"
-                          : !directInstallAllowed
-                            ? "预览不可用"
-                            : installing
-                              ? "安装中"
-                              : state?.status === "error"
-                                ? "检测失败"
-                                : state?.status !== "ready"
-                                  ? "检测中"
-                                  : isHere
-                                    ? "已安装"
-                                    : "安装";
-                      return (
-                        <span
-                          className="support-package-item"
-                          key={`${pkg.manager}:${pkg.kind}:${pkg.id}`}
-                        >
-                          <span className="support-package">
-                            <button
-                              type="button"
-                              className={`support-package-install ${isHere && !previewTarget ? "support-package-installed" : ""}`}
-                              disabled={
-                                busy ||
-                                (previewTarget
-                                  ? !onPreviewInstall
-                                  : !directInstallAllowed || isHere || state?.status !== "ready")
-                              }
-                              onClick={(event) => {
-                                if (previewTarget)
-                                  onPreviewInstall?.(previewTarget, event.currentTarget);
-                                else if (directInstallAllowed) void doInstall(pkg);
-                              }}
-                              aria-label={`${pkg.manager} ${label} ${item.name}`}
-                              title={
-                                capabilityUnknown
-                                  ? `${pkg.manager} 安装能力尚未确认，请等待目录读取或重试`
-                                  : previewTarget
-                                    ? `预览 ${pkg.manager} 的 ${pkg.id} 安装计划`
-                                    : pkgCommand(pkg)
-                              }
-                            >
-                              {installing && !previewTarget ? (
-                                <LoaderCircle
-                                  size={12}
-                                  className="support-spinning"
-                                  aria-hidden="true"
-                                />
-                              ) : isHere && !previewTarget ? (
-                                <Check size={12} aria-hidden="true" />
-                              ) : (
-                                <Download size={12} aria-hidden="true" />
-                              )}
-                              <span>{pkg.manager}</span>
-                              <span className="support-package-state">{label}</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="support-package-copy"
-                              onClick={() => void copy(pkg)}
-                              aria-label={`复制 ${item.name} 的 ${pkg.manager} 安装命令`}
-                              title="复制安装命令"
-                            >
-                              <Copy size={13} aria-hidden="true" />
-                            </button>
-                          </span>
-                          {(catalogTool || toolId) && (
-                            <span
-                              className={`support-package-plan ${plan}`}
-                              title={
-                                capabilityUnknown
-                                  ? `${pkg.manager} 安装能力尚未确认，请等待目录读取或重试`
-                                  : channelSupport?.reason ||
-                                    `统一目录尚未收录 ${pkg.manager} 渠道，此处沿用旧版直接安装`
-                              }
-                            >
-                              {capabilityUnknown ? capabilityLabel : planLabel(channelSupport)}
-                            </span>
-                          )}
-                        </span>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  !defaultMisePreview && (
-                    <div className="support-card-state">
-                      {toolId
-                        ? "选择实例查看可用计划"
-                        : item.kind === "runtime"
-                          ? "选择版本安装"
-                          : "查看官方下载"}
-                    </div>
-                  )
-                )}
-              </div>
-              {catalogTool && (
-                <CatalogCapabilities
-                  tool={catalogTool}
-                  toolId={toolId}
-                  onPreviewInstall={busy ? undefined : onPreviewInstall}
-                />
+            </div>
+          )}
+
+          <div className="support-result-count">
+            <span role="status">
+              {catalog && toolCatalogState.status === "ready" && (
+                <>{{ macos: "macOS", windows: "Windows", linux: "Linux" }[catalog.platform]} · </>
               )}
-            </article>
-          );
-        })}
-      </div>
-      {filtered.length === 0 && (
-        <StateBlock
-          bordered
-          icon={Search}
-          title="没有找到匹配的工具"
-          detail="试试其他名称、用途，或清除当前筛选条件。"
-          action={
-            <Button variant="outline" type="button" onClick={clearFilters}>
-              清除筛选
-            </Button>
-          }
-        />
-      )}
+              {filtered.length} / {items.length} 个工具
+            </span>
+            {filtered.length > 0 && (query || kind !== "all" || cat !== "全部") && (
+              <Button variant="link" size="xs" onClick={clearFilters}>
+                清除筛选
+              </Button>
+            )}
+          </div>
+
+          <div className="support-grid">
+            {filtered.map((item) => {
+              const toolId = item.kind === "runtime" ? inventoryTool(item.name) : undefined;
+              const showInventory = toolId
+                ? onShowInventory
+                  ? () => onShowInventory(toolId)
+                  : toolId === "node"
+                    ? onShowNode
+                    : undefined
+                : undefined;
+              const tool = toolsByName.get(item.name);
+              const isInstalled =
+                runtimeState.status === "ready" &&
+                tool?.versions.some((version) => version.installed);
+              const runtimeLabel = toolId
+                ? "查看本机实例"
+                : runtimeState.status === "loading"
+                  ? "检测中"
+                  : runtimeState.status === "error"
+                    ? "状态未知"
+                    : isInstalled
+                      ? "已安装"
+                      : "可安装";
+              const channels = (packagesByTool.get(item.name) || []).filter((pkg) =>
+                available.has(pkg.manager),
+              );
+              const catalogTool = findCatalogTool(catalog, item.name);
+              const defaultMisePreview =
+                toolId &&
+                catalogTool?.channels.some(
+                  (channel) =>
+                    channel.providerId === "mise" && channel.installPlan.state === "integrated",
+                );
+              return (
+                <article className="support-card" key={item.name} aria-label={item.name}>
+                  <button
+                    type="button"
+                    className="support-card-main"
+                    onClick={() =>
+                      item.kind === "download"
+                        ? setChannel(item)
+                        : toolId
+                          ? showInventory?.()
+                          : setInstallFor(
+                              tool || { name: item.name, versions: [], active_versions: [] },
+                            )
+                    }
+                    disabled={
+                      busy ||
+                      (toolId
+                        ? !showInventory
+                        : item.kind === "runtime" && runtimeState.status !== "ready")
+                    }
+                    aria-label={
+                      item.kind === "download"
+                        ? `查看 ${item.name} 的安装渠道`
+                        : toolId
+                          ? `查看 ${item.name} 的本机实例`
+                          : `查看 ${item.name} 的运行时版本`
+                    }
+                  >
+                    <SoftIcon name={item.name} />
+                    <span className="support-card-copy">
+                      <span className="support-card-name">{item.name}</span>
+                      <span className="support-card-description">
+                        {toolId ? "实例、路径与验证结果" : item.desc || "mise 运行时"}
+                      </span>
+                    </span>
+                    <ChevronRight className="support-card-arrow" size={16} aria-hidden="true" />
+                  </button>
+                  <div className="support-card-meta">
+                    <span>{item.cat}</span>
+                    {item.kind === "runtime" ? (
+                      <span
+                        className={`support-badge ${isInstalled && !toolId ? "support-badge-installed" : ""}`}
+                      >
+                        {runtimeLabel}
+                      </span>
+                    ) : (
+                      <span className="support-badge">官方下载</span>
+                    )}
+                    {catalogTool && <span className="support-badge">统一目录</span>}
+                  </div>
+                  <div className="support-card-install">
+                    {defaultMisePreview && toolId && (
+                      <div className="support-card-actions">
+                        <button
+                          type="button"
+                          className="support-text-button"
+                          disabled={busy || !onPreviewInstall}
+                          onClick={(event) =>
+                            onPreviewInstall?.(
+                              { toolId, providerId: "mise", packageId: toolId },
+                              event.currentTarget,
+                            )
+                          }
+                          aria-label={`mise 预览计划 ${item.name}`}
+                        >
+                          <Download size={12} aria-hidden="true" />
+                          mise 安装预览
+                        </button>
+                      </div>
+                    )}
+                    {channelState.status !== "ready" ? (
+                      <div className="support-card-state">
+                        {channelState.status === "loading" ? "正在加载安装渠道…" : "安装渠道待重试"}
+                      </div>
+                    ) : channels.length > 0 ? (
+                      <div className="support-package-list">
+                        {channels.map((pkg) => {
+                          const channelSupport = catalogTool?.channels.find(
+                            (channel) => channel.providerId === pkg.manager,
+                          )?.installPlan;
+                          const plan =
+                            channelSupport?.state === "integrated" ? "ready" : "readonly";
+                          const capabilityUnknown =
+                            toolId && (toolCatalogState.status !== "ready" || !channelSupport);
+                          const capabilityLabel =
+                            toolCatalogState.status === "loading" ? "能力读取中" : "能力未知";
+                          const directInstallAllowed =
+                            !toolId ||
+                            (toolCatalogState.status === "ready" &&
+                              channelSupport &&
+                              channelSupport.state !== "integrated");
+                          const previewTarget: InventoryInstallTarget | undefined =
+                            toolId &&
+                            !capabilityUnknown &&
+                            plan === "ready" &&
+                            isInstallProvider(pkg.manager)
+                              ? { toolId, providerId: pkg.manager, packageId: pkg.id }
+                              : undefined;
+                          const state =
+                            envState.status !== "ready" ? envState : managerStates[pkg.manager];
+                          const isHere =
+                            state?.status === "ready" &&
+                            sysInstalled[pkg.manager]?.has(pkg.id.toLowerCase());
+                          const installing =
+                            busy && sysJob.manager === pkg.manager && sysJob.name === pkg.id;
+                          const label = capabilityUnknown
+                            ? capabilityLabel
+                            : previewTarget
+                              ? "预览计划"
+                              : !directInstallAllowed
+                                ? "预览不可用"
+                                : installing
+                                  ? "安装中"
+                                  : state?.status === "error"
+                                    ? "检测失败"
+                                    : state?.status !== "ready"
+                                      ? "检测中"
+                                      : isHere
+                                        ? "已安装"
+                                        : "安装";
+                          return (
+                            <span
+                              className="support-package-item"
+                              key={`${pkg.manager}:${pkg.kind}:${pkg.id}`}
+                            >
+                              <span className="support-package">
+                                <button
+                                  type="button"
+                                  className={`support-package-install ${isHere && !previewTarget ? "support-package-installed" : ""}`}
+                                  disabled={
+                                    busy ||
+                                    (previewTarget
+                                      ? !onPreviewInstall
+                                      : !directInstallAllowed ||
+                                        isHere ||
+                                        state?.status !== "ready")
+                                  }
+                                  onClick={(event) => {
+                                    if (previewTarget)
+                                      onPreviewInstall?.(previewTarget, event.currentTarget);
+                                    else if (directInstallAllowed) void doInstall(pkg);
+                                  }}
+                                  aria-label={`${pkg.manager} ${label} ${item.name}`}
+                                  title={
+                                    capabilityUnknown
+                                      ? `${pkg.manager} 安装能力尚未确认，请等待目录读取或重试`
+                                      : previewTarget
+                                        ? `预览 ${pkg.manager} 的 ${pkg.id} 安装计划`
+                                        : pkgCommand(pkg)
+                                  }
+                                >
+                                  {installing && !previewTarget ? (
+                                    <LoaderCircle
+                                      size={12}
+                                      className="support-spinning"
+                                      aria-hidden="true"
+                                    />
+                                  ) : isHere && !previewTarget ? (
+                                    <Check size={12} aria-hidden="true" />
+                                  ) : (
+                                    <Download size={12} aria-hidden="true" />
+                                  )}
+                                  <span>{pkg.manager}</span>
+                                  <span className="support-package-state">{label}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="support-package-copy"
+                                  onClick={() => void copy(pkg)}
+                                  aria-label={`复制 ${item.name} 的 ${pkg.manager} 安装命令`}
+                                  title="复制安装命令"
+                                >
+                                  <Copy size={13} aria-hidden="true" />
+                                </button>
+                              </span>
+                              {(catalogTool || toolId) && (
+                                <span
+                                  className={`support-package-plan ${plan}`}
+                                  title={
+                                    capabilityUnknown
+                                      ? `${pkg.manager} 安装能力尚未确认，请等待目录读取或重试`
+                                      : channelSupport?.reason ||
+                                        `统一目录尚未收录 ${pkg.manager} 渠道，此处沿用旧版直接安装`
+                                  }
+                                >
+                                  {capabilityUnknown ? capabilityLabel : planLabel(channelSupport)}
+                                </span>
+                              )}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      !defaultMisePreview && (
+                        <div className="support-card-state">
+                          {toolId
+                            ? "选择实例查看可用计划"
+                            : item.kind === "runtime"
+                              ? "选择版本安装"
+                              : "查看官方下载"}
+                        </div>
+                      )
+                    )}
+                  </div>
+                  {catalogTool && (
+                    <CatalogCapabilities
+                      tool={catalogTool}
+                      toolId={toolId}
+                      onPreviewInstall={busy ? undefined : onPreviewInstall}
+                    />
+                  )}
+                </article>
+              );
+            })}
+          </div>
+          {filtered.length === 0 && (
+            <StateBlock
+              bordered
+              icon={Search}
+              title="没有找到匹配的工具"
+              detail="试试其他名称、用途，或清除当前筛选条件。"
+              action={
+                <Button variant="outline" type="button" onClick={clearFilters}>
+                  清除筛选
+                </Button>
+              }
+            />
+          )}
+        </div>
+      </section>
+
       {installFor && (
         <InstallDialog
           tool={installFor}
@@ -1065,6 +1105,6 @@ export default function SoftwareView({
           onClose={() => setChannel(null)}
         />
       )}
-    </Panel>
+    </>
   );
 }

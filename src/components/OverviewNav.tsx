@@ -1,8 +1,10 @@
-import { Boxes, FolderGit2, LayoutGrid, Palette, Settings2, Terminal } from "lucide-react";
+import { Boxes, FolderGit2, LayoutGrid, Palette, Search, Settings2, Terminal } from "lucide-react";
+import type { MouseEvent } from "react";
 import type { Appearance } from "../lib/appearance";
+import { clockLabel, setClockCollapsed, useClock, useClockCollapsed } from "../lib/clock";
 import { Button } from "./ui/button";
 import { useModules, visible } from "../lib/modules";
-import { isToolPane, type Navigate, type Tab } from "../lib/nav";
+import { isToolPane, quickJumpKey, type Navigate, type Tab } from "../lib/nav";
 import { themes, type Theme } from "./Navigation";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "./ui/dialog";
 import { Switch } from "./ui/switch";
@@ -27,6 +29,7 @@ interface Props {
   setIllustrated: (on: boolean) => void;
   menuOpen: boolean;
   openMenu: (trigger: HTMLButtonElement) => void;
+  openSearch?: (event: MouseEvent<HTMLButtonElement>) => void;
 }
 
 export default function OverviewNav({
@@ -39,8 +42,12 @@ export default function OverviewNav({
   setIllustrated,
   menuOpen,
   openMenu,
+  openSearch,
 }: Props) {
   const { enabled } = useModules();
+  const collapsed = useClockCollapsed();
+  const now = useClock();
+  const keyHint = quickJumpKey();
   function selection(tab: Tab) {
     if (current === tab) return "page";
     if (
@@ -71,6 +78,34 @@ export default function OverviewNav({
           />
         </button>
         <strong>Z.Env</strong>
+        {collapsed && (
+          <>
+            <button
+              type="button"
+              className="brand-clock"
+              aria-label="展开时钟"
+              title="展开时钟"
+              aria-expanded={false}
+              onClick={() => setClockCollapsed(false)}
+            >
+              <time dateTime={now.toISOString()}>{clockLabel(now)}</time>
+            </button>
+            {openSearch && (
+              <button
+                type="button"
+                className="brand-search"
+                title={"快速跳转（" + keyHint + "）"}
+                aria-label="快速跳转"
+                aria-keyshortcuts="Control+K Meta+K"
+                onClick={openSearch}
+              >
+                <Search size={15} aria-hidden="true" />
+                <span aria-hidden="true">搜索</span>
+                <kbd aria-hidden="true">{keyHint}</kbd>
+              </button>
+            )}
+          </>
+        )}
       </div>
       <nav aria-label="常用页面">
         {links
