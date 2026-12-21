@@ -1,7 +1,7 @@
 .workspace-page-title {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--gap-tight);
   min-inline-size: 0;
   margin: clamp(7px, 1.4vh, 18px) 0 0;
   font-size: clamp(16px, 2.1vw, 27px);
@@ -10,10 +10,10 @@
   color: var(--glass-ink);
 }
 .illustrated .workspace-page-title {
-  --page-title-rim: rgb(255 255 255 / 93%);
-  paint-order: stroke fill;
-  -webkit-text-stroke: 1.4px var(--page-title-rim);
-  text-shadow: 0 1px 3px var(--page-title-rim);
+  --page-title-rim: rgb(255 255 255 / 90%);
+  text-shadow:
+    0 0 1px var(--page-title-rim),
+    0 1px 4px var(--page-title-rim);
 }
 .dark .illustrated .workspace-page-title {
   --page-title-rim: rgb(6 4 24 / 90%);
@@ -22,7 +22,7 @@
   flex-shrink: 0;
 }
 .illustrated .workspace-page-title svg {
-  filter: drop-shadow(0 0 2px var(--page-title-rim));
+  filter: drop-shadow(0 1px 3px var(--page-title-rim));
 }
 .overview-start .start-actions {
   margin-top: clamp(8px, 1.7vh, 21px);
@@ -68,8 +68,8 @@
   background: var(--surface-2);
 }
 .search-scopes button[aria-pressed="true"] {
-  background: var(--action-fill);
-  color: var(--action-ink);
+  background: var(--primary);
+  color: var(--primary-foreground);
 }
 .search-local-actions {
   justify-content: space-between;

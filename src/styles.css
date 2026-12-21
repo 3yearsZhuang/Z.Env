@@ -10,12 +10,12 @@
 }
 
 .view {
-  /* 把概览的工作台底色叠在实色卡片上，长列表和编辑器不透出插画。 */
-  --workspace-sheet: linear-gradient(var(--links-bg), var(--links-bg)), var(--card);
-  --workspace-wash: var(--resource-bg);
-  --workspace-shadow: 0 0 0 1px var(--glass-edge), var(--glass-shadow);
-  --muted-foreground: var(--glass-dim);
-  color: var(--glass-ink);
+  /* 玻璃面板透出淡紫画布；长列表与编辑器内部仍用可读的玻璃实底。 */
+  --workspace-sheet: var(--panel-bg), var(--card);
+  --workspace-wash: var(--glass);
+  --workspace-shadow: var(--surface-shadow);
+  --muted-foreground: var(--muted-foreground);
+  color: var(--foreground);
   width: 100%;
   max-width: 1248px;
   margin-inline: auto;
@@ -41,9 +41,12 @@
     .preset-library,
     .ops-panel
   ) {
+  border: 1px solid var(--panel-border);
   border-radius: var(--r-lg);
   background: var(--workspace-sheet);
   box-shadow: var(--workspace-shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
 }
 .page-header,
 .page-header-actions {
@@ -65,11 +68,14 @@
 }
 .page-header-icon {
   box-sizing: content-box;
-  padding: 9px;
-  border-radius: 14px;
+  padding: 8px;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-md);
   background: var(--glass);
   color: var(--primary);
-  box-shadow: var(--workspace-shadow);
+  box-shadow: var(--surface-shadow-sm);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 .page-header-copy,
 .page-header-actions {
@@ -78,10 +84,9 @@
 .page-header-actions [data-slot="button"] {
   /* 选择项目后主操作会变化；文字和底色要同时切换。 */
   transition-property: filter, box-shadow;
-  border-radius: var(--r-pill);
 }
 .page-header-actions [data-variant="outline"] {
-  background: color-mix(in srgb, var(--card) 84%, transparent);
+  background: var(--card);
 }
 .page-header-actions [data-variant="outline"]:enabled:hover {
   color: var(--primary);
@@ -123,15 +128,15 @@
   }
 }
 
-/* 工具页共用两种选择器：有实时摘要的等宽分栏和只有名称的短标签。 */
+/* 工具页共用两种选择器：玻璃分段轨道，选中项用紫调柔光渐变抬起。 */
 .workspace-bar,
 .workspace-switch {
-  background: var(--resource-bg);
+  background: var(--glass);
   border: 1px solid var(--glass-edge);
-  border-radius: var(--r-lg);
-  box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
+  border-radius: var(--r-md);
+  box-shadow: var(--surface-shadow-sm);
+  -webkit-backdrop-filter: blur(12px) saturate(120%);
+  backdrop-filter: blur(12px) saturate(120%);
 }
 .workspace-bar {
   padding: var(--gap-tight);
@@ -140,36 +145,49 @@
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  padding: var(--gap-micro);
-  gap: var(--gap-micro);
+  padding: 3px;
+  gap: 3px;
 }
 .workspace-switch > button {
   min-width: 0;
-  border-radius: calc(var(--r-lg) - var(--gap-micro));
-  color: var(--glass-dim);
+  border-radius: var(--r-sm);
+  color: var(--muted-foreground);
   cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    transform 160ms ease;
 }
 .workspace-switch > button:hover {
-  background-color: var(--primary-soft);
+  background-color: var(--surface-2);
   color: var(--foreground);
+}
+.workspace-switch > button:active {
+  transform: scale(0.98);
 }
 .workspace-switch > button:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 1px;
 }
 .workspace-switch > button:is([aria-pressed="true"], [aria-selected="true"]) {
-  background: var(--card);
+  background: var(--selected-fill);
   color: var(--primary);
-  box-shadow: var(--surface-shadow);
+  box-shadow: var(--surface-shadow-sm);
 }
 .workspace-tabs {
   background: var(--glass);
+  border: 1px solid var(--glass-edge);
   display: flex;
   align-items: stretch;
   width: fit-content;
   max-width: 100%;
   height: auto;
-  border-radius: var(--r-pill);
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--r-md);
+  box-shadow: var(--surface-shadow-sm);
+  -webkit-backdrop-filter: blur(12px) saturate(120%);
+  backdrop-filter: blur(12px) saturate(120%);
 }
 .workspace-tabs > button {
   display: flex;
@@ -180,15 +198,22 @@
   min-height: 34px;
   padding: var(--gap-micro) var(--gap-block);
   gap: var(--gap-tight);
-  border-radius: inherit;
+  border-radius: var(--r-sm);
   font-size: var(--fs-base);
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    transform 160ms ease;
+}
+.workspace-tabs > button:active {
+  transform: scale(0.98);
 }
 .workspace-tabs > button:is([aria-pressed="true"], [aria-selected="true"]) {
-  background: var(--action-fill);
-  color: var(--action-ink);
-  box-shadow: var(--action-shadow);
+  background: var(--selected-fill);
+  color: var(--primary);
+  box-shadow: var(--surface-shadow-sm);
 }
 
 /* 项目配置与 AI 工作区展示的是同一批目录。 */
@@ -208,7 +233,7 @@
 .ops-summary > button > svg {
   box-sizing: content-box;
   padding: var(--symbol-padding, var(--gap-tight));
-  border-radius: 32%;
+  border-radius: var(--r-sm);
   background: color-mix(in srgb, currentColor 11%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 8%, transparent);
 }
@@ -225,14 +250,18 @@
   outline-offset: -2px;
 }
 
-/* ---------- 横幅 ---------- */
+/* ---------- 横幅（玻璃提示条） ---------- */
 .banner {
   padding: var(--gap-grid) var(--gap-block);
   overflow-wrap: anywhere;
-  border-radius: var(--r-md);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-lg);
   margin-bottom: var(--gap-block);
   font-size: var(--fs-base);
   line-height: 1.7;
+  box-shadow: var(--surface-shadow-sm);
+  -webkit-backdrop-filter: blur(12px) saturate(120%);
+  backdrop-filter: blur(12px) saturate(120%);
 }
 
 /* 统一提示条（components/ui/notice.tsx）：图标 + 文本 + 可键盘操作的关闭按钮 */
@@ -244,9 +273,7 @@
 .view > .banner.notice,
 .tools-pane > .banner.notice,
 .project-view > div > .banner.notice {
-  /* 顶层消息下面是插画，先铺实底，再叠加语义色。 */
-  --notice-tint: color-mix(in srgb, currentColor 8%, transparent);
-  background: linear-gradient(var(--notice-tint), var(--notice-tint)), var(--card);
+  background: var(--panel-bg), var(--card);
   box-shadow: var(--workspace-shadow);
 }
 .banner.notice > svg {
@@ -348,7 +375,7 @@
 }
 .state-block-lg > svg {
   box-sizing: content-box;
-  border-radius: 32%;
+  border-radius: var(--r-sm);
   padding: var(--gap-grid);
   color: var(--primary);
   background: var(--primary-soft);
@@ -370,8 +397,12 @@
 }
 .state-block-sm,
 .state-block-md {
-  background: color-mix(in srgb, var(--primary) 4%, var(--card));
-  border-radius: var(--r-md);
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-lg);
+  box-shadow: var(--surface-shadow-sm);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }
 .view [data-slot="panel"] > .state-block,
 .ops-panel .state-block {
@@ -402,10 +433,24 @@
   gap: var(--gap-grid);
 }
 .tool-card {
-  background: var(--card);
+  background: var(--panel-bg), var(--card);
+  border: 1px solid var(--panel-border);
   border-radius: var(--r-lg);
   box-shadow: var(--surface-shadow-sm);
+  -webkit-backdrop-filter: blur(12px) saturate(120%);
+  backdrop-filter: blur(12px) saturate(120%);
   overflow: hidden;
+  transition:
+    transform 240ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    border-color 240ms ease,
+    box-shadow 240ms ease;
+}
+.tool-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--glass-edge);
+  box-shadow:
+    var(--surface-shadow),
+    0 0 24px -8px var(--glow-primary);
 }
 .tool-card-head {
   width: 100%;
@@ -426,7 +471,7 @@
 .tool-badge {
   width: 34px;
   height: 34px;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   background: var(--muted);
   display: grid;
   place-items: center;
@@ -526,23 +571,22 @@
   gap: var(--gap-tight);
 }
 
-/* ---------- 对话框 ---------- */
+/* ---------- 对话框（玻璃浮层：28px 圆角、24px 内边距） ---------- */
 .dialog-head {
-  background: var(--resource-bg);
-  color: var(--glass-ink);
+  background: transparent;
+  color: var(--foreground);
   overflow-wrap: anywhere;
   display: flex;
-  /* 标题与描述要竖排：横排（原 space-between）会把描述挤到标题右边、并压住关闭按钮 */
+  /* 标题与描述要竖排：横排会把描述挤到标题右边、并压住关闭按钮 */
   flex-direction: column;
   align-items: flex-start;
   gap: var(--gap-micro);
-  /* 右侧留出关闭按钮的位置（按钮是 absolute right-3 top-3） */
-  padding: var(--pad-card) 48px var(--gap-block) var(--pad-card);
-  border-bottom: 1px solid var(--border);
+  /* 右侧留出关闭按钮的位置（按钮是 absolute top-4 right-4） */
+  padding: 24px 56px 8px 24px;
   flex-shrink: 0;
 }
 .dialog-body {
-  padding: var(--gap-block) var(--pad-card);
+  padding: 8px 24px 20px;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
   display: flex;
@@ -560,7 +604,7 @@
   line-height: 1.3;
 }
 .dialog-head > p {
-  color: var(--glass-dim);
+  color: var(--muted-foreground);
   line-height: 1.6;
 }
 .dialog-tip {
@@ -568,7 +612,7 @@
   color: var(--muted-foreground);
 }
 .dialog-tip code {
-  background: var(--card);
+  background: var(--glass);
   padding: 0 var(--gap-micro);
   border-radius: var(--r-xs);
 }
@@ -650,43 +694,35 @@
   word-break: break-all;
 }
 
-/* 编辑框用实底；输入错误和键盘焦点不能被普通悬停覆盖。 */
+/* 编辑框沿用玻璃输入：半透明底 + 内高光描边，聚焦时主色描边并叠加柔光。 */
 :is(.view, [data-slot="dialog-content"]) :where([data-slot="input"], textarea.input, select.input) {
-  background-color: var(--card);
+  background-color: var(--field-bg);
   color: var(--foreground);
   border-radius: var(--r-md);
+  box-shadow: inset 0 1px 0 var(--glass-edge);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 :is(.view, [data-slot="dialog-content"])
-  :where([data-slot="input"], textarea.input, select, .operation-plan-fields input):not(
-    [aria-invalid="true"]
-  ):focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--ring) 28%, transparent);
-  outline-offset: 1px;
+  :where([data-slot="input"], textarea.input, select.input):hover {
+  background-color: var(--surface-2);
+}
+:is(.view, [data-slot="dialog-content"])
+  :where([data-slot="input"], textarea.input, select.input):focus-visible {
+  background-color: var(--field-focus-bg);
   border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--glow-primary);
+  outline: none;
 }
 :is(.view, [data-slot="dialog-content"]) :where(input, textarea)[aria-invalid="true"] {
   border-color: var(--destructive);
 }
 :is(.view, [data-slot="dialog-content"])
   :where(input, textarea)[aria-invalid="true"]:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--destructive) 28%, transparent);
-  outline-offset: 1px;
+  border-color: var(--destructive);
+  box-shadow: 0 0 0 3px var(--destructive-soft);
+  outline: none;
 }
-:is(.view, [data-slot="dialog-content"])
-  [data-slot="button"][data-variant="outline"]:enabled:hover {
-  background-color: var(--card);
-  border-color: var(--primary);
-  color: var(--primary);
-}
-:is(.view, [data-slot="dialog-content"]) [data-slot="button"][data-variant="secondary"]:enabled {
-  background: color-mix(in srgb, var(--primary) 8%, var(--card));
-}
-:is(.view, [data-slot="dialog-content"])
-  [data-slot="button"][data-variant="secondary"]:enabled:hover {
-  color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 14%, var(--card));
-}
-.view [data-slot="badge"],
 .pill {
   border-radius: var(--r-pill);
 }
@@ -694,12 +730,24 @@
 /* ---------- 表单 ---------- */
 .input {
   width: 100%;
-  background: var(--surface-2);
-  border: 1px solid var(--control-border);
+  background: var(--field-bg);
+  border: 2px solid transparent;
   color: var(--foreground);
   padding: var(--gap-tight) var(--gap-grid);
   border-radius: var(--r-md);
   font-size: var(--fs-base);
+  box-shadow: inset 0 1px 0 var(--glass-edge);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.input:hover {
+  background: var(--surface-2);
+}
+.input:focus-visible {
+  background: var(--field-focus-bg);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--glow-primary);
+  outline: none;
 }
 .input.grow {
   flex: 1;
@@ -795,17 +843,17 @@
   color: var(--muted-foreground);
 }
 .dialog-foot {
-  background: color-mix(in srgb, var(--primary) 4%, var(--card));
+  background: transparent;
   display: flex;
   justify-content: flex-end;
   gap: var(--gap-tight);
-  border-top: 1px solid var(--border);
   flex-shrink: 0;
-  padding: var(--gap-block) var(--pad-card);
+  padding: 8px 24px 24px;
   flex-wrap: wrap;
 }
 @media (max-height: 560px) {
   .dialog-head,
+  .dialog-body,
   .dialog-foot {
     padding-block: var(--gap-grid);
   }
@@ -825,10 +873,22 @@
   flex-direction: column;
   gap: var(--gap-tight);
   padding: var(--pad-card);
+  border: 1px solid var(--panel-border);
   border-radius: var(--r-lg);
-  background: var(--card);
+  background: var(--panel-bg), var(--card);
   box-shadow: var(--surface-shadow);
+  -webkit-backdrop-filter: blur(14px) saturate(125%);
+  backdrop-filter: blur(14px) saturate(125%);
   min-width: 0;
+  transition:
+    border-color 240ms ease,
+    box-shadow 240ms ease;
+}
+.stat-tile:hover {
+  border-color: var(--glass-edge);
+  box-shadow:
+    var(--surface-shadow),
+    0 0 24px -8px var(--glow-primary);
 }
 .stat-tile-accent {
   border-color: var(--primary);

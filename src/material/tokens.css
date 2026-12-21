@@ -1,0 +1,274 @@
+/*
+ * Z.Env 材质令牌：配色与排版沿用原有设计（紫色主色 + 淡紫画布 + 原有字号刻度），
+ * 表面质感借鉴参考页的玻璃卡片：半透明底、斜向高光渐变、细亮描边、柔和辉光与悬停抬升。
+ *
+ * 角色划分：
+ *   --canvas / --background   页面底（保留原有 #f3f3fc / #191928，叠加淡紫光晕供玻璃透出）
+ *   --card / --panel-bg       玻璃卡片（半透明底 + 斜向 sheen + 细亮描边）
+ *   --glass / --glass-edge    玻璃控件（分段轨道、药丸按钮、浮层）
+ *   --action-*                主按钮 / 开关开启态的紫色渐变与内高光
+ *   --selected-surface / --selected-fill  分段选中项
+ */
+
+:root {
+  color-scheme: light;
+
+  /* 原有品牌色：紫色主色 + 淡紫强调色（可由外观面板覆盖） */
+  --primary: #6546ce;
+  --primary-strong: #5033b2;
+  --primary-foreground: #ffffff;
+  --zenv-accent: #9368c5;
+
+  --action-start: #7c5ee9;
+  --action-end: #5f3fd0;
+  --action-ink: #ffffff;
+  --action-fill: linear-gradient(120deg, var(--action-start) 0%, var(--action-end) 96%);
+  --action-shadow:
+    0 5px 16px -4px color-mix(in srgb, var(--action-end) 52%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 38%);
+  --selected-fill:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--primary) 16%, transparent),
+      color-mix(in srgb, var(--zenv-accent) 14%, transparent)
+    ),
+    var(--selected-surface);
+
+  /* 原有画布底色 + 淡紫光晕（玻璃卡片透出的色彩来自这里） */
+  --background: #f3f3fc;
+  --canvas:
+    radial-gradient(90% 80% at 78% 4%, rgb(230 222 255 / 80%) 0%, transparent 58%),
+    radial-gradient(70% 70% at 6% 0%, rgb(240 234 255 / 78%) 0%, transparent 60%),
+    linear-gradient(160deg, #f4f2fd 0%, #f1f0fb 52%, #f8f0fb 100%);
+  --foreground: #292846;
+  --muted-foreground: #676782;
+
+  /* 玻璃表面 */
+  --card: rgb(255 255 255 / 58%);
+  --popover: rgb(253 252 255 / 90%);
+  --sidebar: rgb(249 249 255 / 78%);
+  --surface-2: rgb(242 241 251 / 58%);
+  --surface-3: rgb(232 231 246 / 76%);
+  --selected-surface: rgb(255 255 255 / 88%);
+  --panel-bg:
+    linear-gradient(
+      118deg,
+      rgb(255 255 255 / 42%) 0%,
+      rgb(255 255 255 / 8%) 20%,
+      transparent 42%,
+      rgb(255 255 255 / 16%) 62%,
+      transparent 78%
+    ),
+    linear-gradient(
+      138deg,
+      rgb(255 255 255 / 80%) 0%,
+      rgb(255 255 255 / 52%) 44%,
+      rgb(255 255 255 / 66%) 100%
+    );
+  --panel-sheen: linear-gradient(
+    118deg,
+    rgb(255 255 255 / 55%) 0%,
+    rgb(255 255 255 / 12%) 20%,
+    transparent 44%,
+    rgb(255 255 255 / 18%) 64%,
+    transparent 80%
+  );
+  --panel-border: rgb(255 255 255 / 90%);
+  --glass: rgb(255 255 255 / 50%);
+  --glass-edge: rgb(255 255 255 / 86%);
+  --glass-blur: blur(16px) saturate(125%);
+  --field-bg: rgb(255 255 255 / 52%);
+  --field-focus-bg: rgb(255 255 255 / 88%);
+
+  /* 分隔线与控件描边（沿用原有紫灰） */
+  --border: rgb(83 73 135 / 12%);
+  --control-border: rgb(83 73 135 / 20%);
+
+  /* 原有状态色 */
+  --destructive: #bd355a;
+  --warning: #95500f;
+  --success: #057557;
+
+  /* 阴影与柔光 */
+  --glow-primary: color-mix(in srgb, var(--primary) 22%, transparent);
+  --glow-accent: color-mix(in srgb, var(--zenv-accent) 18%, transparent);
+  --shadow-color: rgb(72 54 142 / 18%);
+  --surface-shadow-sm: inset 0 0 0 1px var(--panel-border), 0 2px 8px rgb(72 54 142 / 10%);
+  --surface-shadow:
+    inset 0 0 0 1px var(--panel-border), 0 1px 2px rgb(60 43 130 / 6%),
+    0 12px 30px -8px var(--shadow-color), 0 0 22px -10px var(--glow-primary);
+  --popover-shadow:
+    inset 0 0 0 1px var(--panel-border), 0 20px 56px rgb(50 36 112 / 26%),
+    0 0 34px -8px var(--glow-primary);
+
+  /* 兼容旧变量名（概览、工作区、旧组件样式共用） */
+  --glass-shadow: var(--surface-shadow);
+  --glass-ink: var(--foreground);
+  --glass-dim: var(--muted-foreground);
+  --dialog-shade: rgb(37 31 74 / 34%);
+  --resource-bg: rgb(255 255 255 / 44%);
+  --links-bg: var(--surface-2);
+  --launch-rose: #8a4795;
+  --launch-blue: #3f6fbf;
+  --launch-teal: #16858f;
+  --code-bg: #181822;
+  --code-text: #e6e6f2;
+  --log-debug: #b8b8c8;
+  --log-warn: #e3bd7d;
+  --log-idle: #a8a2b8;
+
+  /* 圆角：玻璃卡片 16-24px，控件 12-16px，浮层 28px */
+  --r-xs: 8px;
+  --r-sm: 10px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-2xl: 24px;
+  --r-dialog: 28px;
+  --r-pill: 999px;
+
+  /* 字号沿用原有排版刻度 */
+  --mx-text-title1: 32px;
+  --mx-text-title2: 24px;
+  --mx-text-title3: 20px;
+  --mx-text-title4: 18px;
+  --mx-text-headline1: 17px;
+  --mx-text-headline2: 16px;
+  --mx-text-body1: 16px;
+  --mx-text-body2: 14px;
+  --mx-text-button: 15px;
+  --mx-text-footnote1: 13px;
+  --mx-text-footnote2: 11px;
+
+  --fs-2xs: 10px;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 17px;
+  --fs-2xl: 20px;
+  --fs-3xl: 24px;
+  --fs-4xl: 32px;
+  --tracking-wide: 0.4px;
+  --tracking-xs: 0;
+  --tracking-sm: 0;
+  --tracking-base: 0;
+  --tracking-md: 0;
+  --tracking-lg: -0.15px;
+  --tracking-xl: -0.3px;
+  --tracking-2xl: -0.6px;
+
+  --gap-block: 16px;
+  --gap-grid: 12px;
+  --gap-tight: 8px;
+  --gap-micro: 4px;
+  --pad-card: 20px;
+  --pad-page: 24px;
+
+  --font-text:
+    "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+  --font-display: var(--font-text);
+  --font-mono: "Geist Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --primary: #bba9ff;
+  --primary-strong: #cfbfff;
+  --primary-foreground: #21183d;
+  --zenv-accent: #b48bea;
+
+  --action-start: #cdb9ff;
+  --action-end: #9c7cf5;
+  --action-ink: #21183d;
+  --action-shadow:
+    0 6px 18px -6px color-mix(in srgb, var(--action-end) 55%, transparent),
+    0 0 24px -10px color-mix(in srgb, var(--action-start) 60%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 42%);
+  --selected-fill:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--primary) 26%, transparent),
+      color-mix(in srgb, var(--zenv-accent) 22%, transparent)
+    ),
+    var(--selected-surface);
+
+  /* 原有深色底 + 紫调光晕 */
+  --background: #191928;
+  --canvas:
+    radial-gradient(90% 80% at 78% 20%, rgb(74 58 140 / 42%) 0%, transparent 60%),
+    radial-gradient(70% 70% at 8% 0%, rgb(52 42 104 / 46%) 0%, transparent 60%),
+    linear-gradient(160deg, #1b1a2e 0%, #191928 100%);
+  --foreground: #f2f1ff;
+  --muted-foreground: #b4b3ce;
+
+  --card: rgb(20 17 42 / 56%);
+  --popover: rgb(26 22 50 / 90%);
+  --sidebar: rgb(18 14 38 / 70%);
+  --surface-2: rgb(255 255 255 / 7%);
+  --surface-3: rgb(255 255 255 / 12%);
+  --selected-surface: rgb(255 255 255 / 15%);
+  --panel-bg:
+    linear-gradient(
+      118deg,
+      rgb(255 255 255 / 12%) 0%,
+      rgb(255 255 255 / 2.5%) 20%,
+      transparent 43%,
+      rgb(255 255 255 / 5%) 62%,
+      transparent 78%
+    ),
+    linear-gradient(
+      138deg,
+      rgb(255 255 255 / 8%) 0%,
+      rgb(255 255 255 / 2%) 42%,
+      rgb(255 255 255 / 5%) 100%
+    );
+  --panel-sheen: linear-gradient(
+    118deg,
+    rgb(255 255 255 / 16%) 0%,
+    rgb(255 255 255 / 3%) 19%,
+    transparent 43%,
+    rgb(255 255 255 / 6%) 60%,
+    transparent 76%
+  );
+  --panel-border: rgb(205 202 255 / 24%);
+  --glass: rgb(255 255 255 / 6%);
+  --glass-edge: rgb(205 202 255 / 24%);
+  --glass-blur: blur(18px) saturate(130%);
+  --field-bg: rgb(255 255 255 / 6%);
+  --field-focus-bg: rgb(255 255 255 / 10%);
+
+  --border: rgb(205 202 255 / 12%);
+  --control-border: rgb(205 202 255 / 22%);
+
+  --destructive: #ff99ac;
+  --warning: #efbd7b;
+  --success: #6adfba;
+
+  --shadow-color: rgb(12 10 31 / 42%);
+  --surface-shadow-sm: inset 0 0 0 1px rgb(205 202 255 / 14%), 0 2px 10px var(--shadow-color);
+  --surface-shadow:
+    inset 0 0 0 1px rgb(205 202 255 / 10%), 0 0 18px -4px var(--glow-accent),
+    0 14px 34px -10px var(--shadow-color);
+  --popover-shadow:
+    inset 0 0 0 1px rgb(205 202 255 / 18%), 0 24px 64px rgb(8 6 22 / 62%),
+    0 0 44px -8px var(--glow-accent);
+
+  --glass-shadow: var(--surface-shadow);
+  --glass-ink: var(--foreground);
+  --glass-dim: var(--muted-foreground);
+  --dialog-shade: rgb(10 8 28 / 56%);
+  --resource-bg: rgb(255 255 255 / 4%);
+  --links-bg: var(--surface-2);
+  --launch-rose: #b97fb8;
+  --launch-blue: #7ba2e8;
+  --launch-teal: #6fd3db;
+  --code-bg: #101018;
+  --code-text: #e6e6f2;
+  --log-debug: #b8b8c8;
+  --log-warn: #e3bd7d;
+  --log-idle: #a8a2b8;
+}

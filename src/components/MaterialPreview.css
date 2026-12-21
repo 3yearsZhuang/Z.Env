@@ -1,0 +1,426 @@
+/* 玻璃材质预览页：只负责布局与示例排布，玻璃质感全部来自 src/material/tokens.css 与共享组件。 */
+.material {
+  position: relative;
+  isolation: isolate;
+  min-height: 100vh;
+  padding: 28px;
+  background: var(--canvas);
+  color: var(--foreground);
+  font-family: var(--font-text);
+}
+/* 预览页额外铺两块柔光，便于观察玻璃透出的淡紫层次。 */
+.material::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      42% 38% at 18% 12%,
+      color-mix(in srgb, var(--primary) 22%, transparent) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      36% 34% at 86% 78%,
+      color-mix(in srgb, var(--zenv-accent) 20%, transparent) 0%,
+      transparent 70%
+    );
+}
+
+.material-frame {
+  display: flex;
+  max-width: 1120px;
+  min-height: 660px;
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--r-2xl);
+  background: var(--panel-bg), var(--card);
+  box-shadow: var(--popover-shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+
+/* 侧栏：玻璃抽屉。 */
+.material-sidebar {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 212px;
+  padding: 20px 12px 16px;
+  gap: 16px;
+  background: var(--glass);
+  border-right: 1px solid var(--glass-edge);
+}
+.material-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 8px 6px;
+}
+.material-brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.material-brand-text strong {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+.material-brand-text small {
+  font-size: var(--fs-xs);
+  color: var(--muted-foreground);
+}
+.material-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.material-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    transform 160ms ease;
+}
+.material-nav-item:hover {
+  background: var(--surface-2);
+  color: var(--foreground);
+}
+.material-nav-item:active {
+  transform: scale(0.98);
+}
+.material-nav-item.active {
+  background: var(--selected-fill);
+  border-color: var(--glass-edge);
+  color: var(--primary);
+  font-weight: 600;
+  box-shadow: var(--surface-shadow-sm);
+}
+.material-sidebar-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+.material-sidebar-foot small {
+  padding-left: 4px;
+  font-size: var(--fs-xs);
+}
+.material-theme {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-md);
+  background: var(--glass);
+  box-shadow: var(--surface-shadow-sm);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--fs-base);
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    transform 160ms ease;
+}
+.material-theme:hover {
+  background: var(--surface-2);
+}
+.material-theme:active {
+  transform: scale(0.98);
+}
+
+.material-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 24px 24px 28px;
+  overflow: hidden;
+}
+.material-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 2px 2px 4px;
+}
+.material-head h1 {
+  margin: 0;
+  font-size: var(--fs-3xl);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: var(--tracking-xl);
+}
+.material-head p {
+  margin: 6px 0 0;
+  font-size: var(--fs-base);
+  color: var(--muted-foreground);
+}
+
+/* 主卡片：插画作底的玻璃卡片（参考页 .card 的做法），叠暗角、斜向高光与细亮描边。 */
+.material-hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  overflow: hidden;
+  padding: 22px 24px;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-2xl);
+  background: url("/atelier.webp") center 42% / cover no-repeat;
+  color: #ffffff;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 10%),
+    0 14px 34px -10px var(--shadow-color),
+    0 0 30px -10px var(--glow-primary);
+}
+.material-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    180deg,
+    rgb(26 18 58 / 46%) 0%,
+    rgb(26 18 58 / 18%) 42%,
+    rgb(26 18 58 / 46%) 100%
+  );
+  -webkit-backdrop-filter: saturate(1.05) brightness(0.98);
+  backdrop-filter: saturate(1.05) brightness(0.98);
+}
+.material-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--panel-sheen);
+}
+.material-hero-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-shadow: 0 1px 6px rgb(14 9 36 / 48%);
+}
+.material-hero-label {
+  font-size: var(--fs-sm);
+  opacity: 0.86;
+}
+.material-hero-value {
+  font-size: var(--fs-3xl);
+  font-weight: 600;
+  letter-spacing: var(--tracking-xl);
+}
+.material-hero-meta {
+  font-size: var(--fs-sm);
+  opacity: 0.9;
+}
+.material-hero-ring {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  width: 86px;
+  height: 86px;
+  border-radius: 50%;
+  border: 2px solid rgb(255 255 255 / 70%);
+  background: rgb(255 255 255 / 14%);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 16%),
+    0 0 22px rgb(255 255 255 / 18%);
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
+  backdrop-filter: blur(12px) saturate(130%);
+}
+.material-hero-ring span {
+  font-size: var(--fs-2xl);
+  font-weight: 600;
+  line-height: 1.1;
+}
+.material-hero-ring small {
+  font-size: var(--fs-2xs);
+  opacity: 0.9;
+}
+
+.material-card {
+  padding: 18px 20px 16px;
+}
+.material-card .panel-title,
+.material-card-title h3 {
+  margin: 0;
+}
+.material-card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.material-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 2px;
+  border-top: 1px solid var(--border);
+}
+.material-row-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-sm);
+  background: var(--glass);
+  box-shadow: var(--surface-shadow-sm);
+  color: var(--foreground);
+  font-weight: 600;
+}
+.material-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.material-row-text strong {
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+.material-row-text small {
+  font-size: var(--fs-sm);
+  color: var(--muted-foreground);
+}
+
+.material-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+@media (max-width: 900px) {
+  .material-frame {
+    flex-direction: column;
+  }
+  .material-sidebar {
+    width: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--glass-edge);
+  }
+  .material-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.material-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: var(--fs-base);
+  color: var(--muted-foreground);
+}
+.material-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--muted-foreground);
+}
+.material-search > svg {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+  z-index: 1;
+}
+.material-search input {
+  padding-left: 34px;
+}
+.material-select {
+  appearance: none;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 2px solid transparent;
+  border-radius: var(--r-md);
+  background: var(--field-bg);
+  box-shadow: inset 0 1px 0 var(--glass-edge);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--fs-base);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.material-select:hover {
+  background: var(--surface-2);
+}
+.material-select:focus-visible {
+  background: var(--field-focus-bg);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--glow-primary);
+  outline: none;
+}
+
+.material-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 8px 2px 2px;
+  border-top: 1px solid var(--border);
+}
+.material-switch-row span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.material-switch-row strong {
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+.material-switch-row small {
+  font-size: var(--fs-sm);
+  color: var(--muted-foreground);
+}
+
+.material-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.material-banner {
+  margin-bottom: 0;
+  border-radius: var(--r-md);
+  padding: 10px 12px;
+  font-size: var(--fs-base);
+  line-height: 1.55;
+}
+
+.material-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.material-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}

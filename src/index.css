@@ -1,131 +1,9 @@
 @import "tailwindcss";
+@import "./material/tokens.css";
 
 @custom-variant dark (&:is(.dark *));
 
-/* Tailwind 和组件共用的视觉语言。紫色表达交互和当前数据，正文与功能表面保持高对比。 */
-:root {
-  color-scheme: light;
-  --background: #f3f3fc;
-  --foreground: #292846;
-  --card: #fefeff;
-  --popover: #fdfcff;
-  --sidebar: #f9f9ff;
-  --surface-2: #f2f1fb;
-  --surface-3: #e8e7f6;
-  --muted-foreground: #676782;
-  --border: rgb(83 73 135 / 12%);
-  --control-border: rgb(83 73 135 / 20%);
-  --primary: #6546ce;
-  --primary-strong: #5033b2;
-  --primary-foreground: #fff;
-  --destructive: #bd355a;
-  --warning: #95500f;
-  --success: #057557;
-  --surface-shadow-sm: 0 0 0 1px rgb(72 54 142 / 7%);
-  --surface-shadow: var(--surface-shadow-sm), 0 5px 20px rgb(54 43 110 / 5%);
-  --popover-shadow: 0 1px 3px rgb(45 35 112 / 6%), 0 16px 56px rgb(45 35 112 / 18%);
-  --action-fill: linear-gradient(120deg, #8569ed 0%, #6846d9 96%);
-  --action-ink: #fff;
-  --action-shadow: 0 3px 10px rgb(84 59 176 / 16%), inset 0 1px 1px rgb(255 255 255 / 36%);
-  /* 概览与工作区共享同一组玻璃、读数底色和快捷入口色。 */
-  --glass: rgb(249 249 255 / 74%);
-  --glass-edge: rgb(255 255 255 / 85%);
-  --glass-shadow: 0 12px 44px rgb(55 35 116 / 9%), inset 0 1px 1px rgb(255 255 255 / 45%);
-  --glass-ink: #2b294a;
-  --glass-dim: #575675;
-  --dialog-shade: rgb(37 31 74 / 28%);
-  --glass-blur: blur(24px) saturate(116%);
-  --resource-bg: linear-gradient(
-    118deg,
-    rgb(236 240 255 / 88%),
-    rgb(248 244 255 / 90%) 53%,
-    rgb(234 219 255 / 86%)
-  );
-  --links-bg: rgb(248 248 255 / 89%);
-  --launch-rose: #d45291;
-  --launch-blue: #427fe1;
-  --launch-teal: #168b96;
-  --canvas: linear-gradient(126deg, #efeffd 0%, #f6f6fe 52%, #f8eef9 100%);
-  --code-bg: #181818;
-  --code-text: #e6e6e6;
-  --log-debug: #b8b8b8;
-  --log-warn: #e3bd7d;
-  --log-idle: #aaa;
-  --r-xs: 6px;
-  --r-sm: 8px;
-  --r-md: 10px;
-  --r-lg: 16px;
-  --r-xl: 20px;
-  --r-2xl: 24px;
-  --r-pill: 999px;
-  --fs-2xs: 10px;
-  --fs-xs: 11px;
-  --fs-sm: 12px;
-  --fs-base: 13px;
-  --fs-md: 14px;
-  --fs-lg: 15px;
-  --fs-xl: 17px;
-  --fs-2xl: 20px;
-  --fs-3xl: 24px;
-  --fs-4xl: 32px;
-  --tracking-wide: 0.4px;
-  --tracking-xs: 0;
-  --tracking-sm: 0;
-  --tracking-base: -0.05px;
-  --tracking-md: -0.1px;
-  --tracking-lg: -0.25px;
-  --tracking-xl: -0.4px;
-  --tracking-2xl: -0.8px;
-  --gap-block: 16px;
-  --gap-grid: 12px;
-  --gap-tight: 8px;
-  --gap-micro: 4px;
-  --pad-card: 20px;
-  --pad-page: 24px;
-  --font-text:
-    Geist, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-    "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
-  --font-display: var(--font-text);
-  --font-mono: "Geist Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
-}
-
-.dark {
-  color-scheme: dark;
-  --background: #191928;
-  --foreground: #f2f1ff;
-  --card: #242437;
-  --popover: #2a2a41;
-  --sidebar: #1e1e30;
-  --surface-2: #30304a;
-  --surface-3: #3e3c57;
-  --muted-foreground: #b4b3ce;
-  --border: rgb(205 202 255 / 12%);
-  --control-border: rgb(205 202 255 / 21%);
-  --primary: #bba9ff;
-  --primary-strong: #cfbfff;
-  --primary-foreground: #21183d;
-  --destructive: #ff99ac;
-  --warning: #efbd7b;
-  --success: #6adfba;
-  --surface-shadow-sm: 0 0 0 1px rgb(227 223 255 / 9%);
-  --surface-shadow: var(--surface-shadow-sm), 0 6px 22px rgb(12 10 31 / 10%);
-  --popover-shadow: var(--surface-shadow-sm), 0 12px 48px rgb(0 0 0 / 36%);
-  --action-fill: linear-gradient(110deg, #8972fa, #6d4dde);
-  --dialog-shade: rgb(10 8 28 / 58%);
-  --glass: rgb(33 32 59 / 81%);
-  --glass-edge: rgb(206 192 255 / 20%);
-  --glass-shadow: 0 14px 42px rgb(13 10 35 / 19%), inset 0 1px 1px rgb(231 225 255 / 6%);
-  --glass-ink: #f7f5ff;
-  --glass-dim: #c9c6e3;
-  --resource-bg: linear-gradient(118deg, rgb(35 36 69 / 86%), rgb(46 39 81 / 85%));
-  --links-bg: rgb(32 31 56 / 88%);
-  --launch-rose: #ff99cf;
-  --launch-blue: #78adff;
-  --launch-teal: #5ed2da;
-  --canvas: linear-gradient(126deg, #171727, #1b1b2e 60%, #211c32);
-  --code-bg: #101010;
-}
-
+/* Tailwind 和组件共用的语义层，令牌定义见 src/material/tokens.css（玻璃材质：细亮描边、斜向高光、紫粉辉光）。 */
 :root,
 .dark {
   --card-foreground: var(--foreground);
@@ -137,10 +15,10 @@
   --accent-foreground: var(--primary);
   --input: var(--control-border);
   --ring: var(--primary);
-  --primary-soft: color-mix(in srgb, var(--primary) 9%, transparent);
-  --destructive-soft: color-mix(in srgb, var(--destructive) 8%, transparent);
-  --success-soft: color-mix(in srgb, var(--success) 9%, transparent);
-  --warning-soft: color-mix(in srgb, var(--warning) 9%, transparent);
+  --primary-soft: color-mix(in srgb, var(--primary) 10%, transparent);
+  --destructive-soft: color-mix(in srgb, var(--destructive) 10%, transparent);
+  --success-soft: color-mix(in srgb, var(--success) 10%, transparent);
+  --warning-soft: color-mix(in srgb, var(--warning) 10%, transparent);
 }
 
 @media (min-width: 1180px) {
@@ -246,7 +124,11 @@
     letter-spacing: var(--tracking-lg);
   }
   ::selection {
-    background: color-mix(in srgb, var(--primary) 20%, transparent);
+    background: color-mix(in srgb, var(--primary) 22%, transparent);
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--foreground) 18%, transparent) transparent;
   }
 }
 .lucide {

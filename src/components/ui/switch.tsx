@@ -4,6 +4,10 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import * as SwitchPrimitive from "@radix-ui/react-switch";
 
+/*
+ * 玻璃开关：关闭态为内描边玻璃轨道，开启态用紫粉渐变轨道 + 辉光；
+ * 滑块 20px 白色圆点，按下整颗开关微缩。
+ */
 function Switch({
   className,
   size = "default",
@@ -16,10 +20,7 @@ function Switch({
       data-slot="switch"
       data-size={size}
       className={cn(
-        // 开关规格对齐 iOS/macOS：轨道 34×20，thumb 16，内描边 2px。
-        // 原先用 dark:bg-input/80（几乎全黑）配 dark:bg-foreground（纯白）thumb，
-        // 关闭态在深色底上像一颗孤立的白点——这是本页最扎眼的一处。
-        "peer group/switch inline-flex shrink-0 items-center rounded-full p-0.5 shadow-[inset_0_0_0_1px_var(--border)] transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--ring)]/50 disabled:cursor-not-allowed disabled:opacity-50 data-[size=default]:h-5 data-[size=default]:w-[34px] data-[size=sm]:h-4 data-[size=sm]:w-7 data-[state=checked]:bg-[var(--primary)] data-[state=unchecked]:bg-[var(--surface-3)]",
+        "peer group/switch inline-flex shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-[background-color,box-shadow,transform] duration-200 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color-mix(in_srgb,var(--primary)_65%,white)] active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50 data-[size=default]:h-6 data-[size=default]:w-10 data-[size=sm]:h-5 data-[size=sm]:w-[34px] data-[state=checked]:bg-[image:var(--action-fill)] data-[state=checked]:shadow-[var(--action-shadow)] data-[state=unchecked]:bg-[var(--surface-3)] data-[state=unchecked]:shadow-[inset_0_0_0_1px_var(--glass-edge)]",
         className,
       )}
       {...props}
@@ -27,8 +28,7 @@ function Switch({
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
         className={cn(
-          // 滑块：关闭态用中性灰（不是纯白），开启态才是白——纯白滑块在深色底上过于抢眼
-          "pointer-events-none block rounded-full bg-[var(--muted-foreground)] shadow-sm ring-0 transition-transform group-data-[size=default]/switch:size-3.5 group-data-[size=sm]/switch:size-3 data-[state=checked]:translate-x-[calc(100%+2px)] data-[state=checked]:bg-[var(--primary-foreground)] data-[state=unchecked]:translate-x-0",
+          "pointer-events-none block rounded-full bg-white shadow-[0_1px_3px_rgb(20_10_40/38%)] ring-0 transition-transform duration-200 group-data-[size=default]/switch:size-5 group-data-[size=sm]/switch:size-4 data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0 group-data-[size=sm]/switch:data-[state=checked]:translate-x-[14px]",
         )}
       />
     </SwitchPrimitive.Root>

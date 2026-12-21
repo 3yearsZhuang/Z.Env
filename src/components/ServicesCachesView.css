@@ -24,10 +24,10 @@
 }
 
 .ops-panel-head {
-  padding: var(--gap-block) var(--pad-card);
+  padding: 16px 22px;
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   border-bottom: 1px solid var(--border);
-  background: var(--workspace-wash);
+  background: var(--glass);
   flex-wrap: wrap;
 }
 
@@ -87,8 +87,12 @@
 }
 
 .ops-row {
-  gap: var(--gap-block);
-  padding: var(--gap-grid) var(--pad-card);
+  gap: 14px;
+  padding: 14px 22px;
+  transition: background-color 160ms ease;
+}
+.ops-row:hover {
+  background: color-mix(in srgb, var(--glass) 58%, transparent);
 }
 
 .ops-row + .ops-row,
@@ -182,7 +186,7 @@
 
 .ops-share > div {
   height: 100%;
-  background: var(--action-fill);
+  background: var(--primary-soft);
   border-radius: inherit;
 }
 

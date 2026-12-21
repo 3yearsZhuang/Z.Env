@@ -21,8 +21,8 @@ it("selects readable ink for both ends of the custom fill, and a readable surfac
   };
   for (const c of ["#000000", "#ffffff", "#757575", "#f0f900", "#130089", "#ff0000", "#17f7bc"]) {
     expect(ratio(c, readableInk(c))).toBeGreaterThanOrEqual(4.5);
-    expect(ratio(readableTint(c, false), "#eae7fa")).toBeGreaterThanOrEqual(4.5);
-    expect(ratio(readableTint(c, true), "#34304b")).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(readableTint(c, false), "#f2f1fb")).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(readableTint(c, true), "#30304a")).toBeGreaterThanOrEqual(4.5);
   }
 });
 

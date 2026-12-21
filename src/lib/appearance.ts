@@ -30,8 +30,8 @@ export function readableInk(fill: string) {
 }
 
 export function readableTint(color: string, dark: boolean) {
-  // Preserve hue while moving luminance away from the neutral glass reading surfaces.
-  const surface = dark ? luminance("#34304b") : luminance("#eae7fa");
+  // Preserve hue while moving luminance away from the translucent card surfaces.
+  const surface = dark ? luminance("#30304a") : luminance("#f2f1fb");
   const target = dark ? 255 : 0;
   const channels = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
   for (let i = 0; i <= 20; i++) {
@@ -227,11 +227,11 @@ export function useAppearance(dark: boolean) {
       const tint = readableTint(primary, dark);
       Object.assign(variables, {
         "--primary": tint,
-        "--primary-strong": tint,
+        "--primary-strong": `color-mix(in srgb, ${tint} 86%, ${dark ? "#ffffff" : "#000000"})`,
         "--primary-foreground": readableInk(tint),
-        "--action-fill": `linear-gradient(122deg, color-mix(in srgb, ${primary} 95%, ${readableInk(primary) === "#ffffff" ? "#000000" : "#ffffff"}), ${primary})`,
-        "--action-ink": readableInk(primary),
-        "--action-shadow": `0 4px 12px color-mix(in srgb, ${primary} 25%, transparent), inset 0 1px 1px rgb(255 255 255 / 32%)`,
+        "--action-start": dark ? tint : `color-mix(in srgb, ${tint} 78%, #ffffff)`,
+        "--action-end": dark ? `color-mix(in srgb, ${tint} 72%, #2a2448)` : tint,
+        "--action-ink": readableInk(tint),
       });
     }
     if (accent) {
@@ -239,8 +239,6 @@ export function useAppearance(dark: boolean) {
       variables["--accent-foreground"] = readableTint(accent, dark);
       variables["--zenv-accent"] = accent;
       variables["--ring"] = readableTint(accent, dark);
-      variables["--resource-bg"] =
-        `linear-gradient(118deg, color-mix(in srgb, ${accent} 12%, var(--card)), var(--card))`;
     }
     for (const [k, v] of Object.entries(variables)) root.style.setProperty(k, v);
     return () => {

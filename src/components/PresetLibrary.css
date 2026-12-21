@@ -11,6 +11,7 @@
 .preset-library h2 {
   font-size: var(--fs-lg);
   font-weight: 600;
+  letter-spacing: -0.15px;
 }
 .preset-library-head,
 .preset-actions {
@@ -19,13 +20,26 @@
   gap: var(--gap-tight);
 }
 .preset-library-head {
+  align-items: flex-start;
   justify-content: space-between;
   flex-wrap: wrap;
+  gap: 10px;
+}
+.preset-library-head > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.preset-library-head p {
+  margin: 0;
+  line-height: 1.5;
 }
 .preset-sections .preset-library-head {
   margin: calc(-1 * var(--pad-card)) calc(-1 * var(--pad-card)) 0;
-  padding: var(--gap-block) var(--pad-card);
-  background: var(--workspace-wash);
+  padding: 16px 22px;
+  background: var(--glass);
+  border-bottom: 1px solid var(--border);
   border-radius: var(--r-lg) var(--r-lg) 0 0;
 }
 .preset-sections .preset-library-head + .preset-entries {
@@ -39,8 +53,8 @@
 .preset-entries {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: var(--gap-block);
-  margin-block: var(--gap-block);
+  gap: 10px;
+  margin-block: 14px;
 }
 .preset-entries:last-of-type {
   margin-bottom: 0;
@@ -49,27 +63,46 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  gap: var(--gap-tight);
-  padding-block: var(--gap-tight);
-  border-top: 1px solid var(--border);
+  gap: 8px 10px;
+  padding: 14px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--r-lg);
+  background: var(--panel-bg), var(--glass);
+  box-shadow: var(--surface-shadow-sm);
+  transition:
+    transform 240ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    border-color 240ms ease,
+    box-shadow 240ms ease;
+}
+.preset-entry:hover {
+  transform: translateY(-1px);
+  border-color: var(--glass-edge);
+  box-shadow:
+    var(--surface-shadow),
+    0 0 22px -8px var(--glow-primary);
 }
 .preset-entry > .preset-actions {
   gap: 0;
-  padding-top: var(--gap-micro);
+  padding-top: 0;
 }
 .preset-card {
   align-self: stretch;
   display: flex;
   flex-direction: column;
-  gap: var(--gap-micro);
-  padding: var(--gap-tight);
-  margin-left: calc(-1 * var(--gap-tight));
+  gap: 4px;
+  padding: 0;
+  margin-left: 0;
   text-align: left;
   border-radius: var(--r-sm);
   overflow-wrap: anywhere;
 }
 .preset-card strong {
+  font-size: var(--fs-md);
   font-weight: 600;
+  letter-spacing: -0.05px;
+}
+.preset-card :is(span, code) {
+  line-height: 1.55;
 }
 .preset-card:hover:enabled {
   background: var(--card);

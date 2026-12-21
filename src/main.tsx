@@ -6,13 +6,14 @@ import "./styles.css";
 import App from "./App";
 import ModuleHost from "./components/ModuleHost";
 
-const preview = new URLSearchParams(window.location.search).get("preview");
+const previewName = new URLSearchParams(window.location.search).get("preview");
+const materialPreview = previewName === "material" || previewName === "miuix";
 const macosOverlay = isTauri() && navigator.platform.startsWith("Mac");
 if (macosOverlay) document.documentElement.classList.add("macos-overlay");
 
-const MiuixPreview =
-  import.meta.env.DEV && preview === "miuix"
-    ? lazy(() => import("./components/MiuixPreview"))
+const MaterialPreview =
+  import.meta.env.DEV && materialPreview
+    ? lazy(() => import("./components/MaterialPreview"))
     : null;
 
 async function start() {
@@ -21,8 +22,8 @@ async function start() {
     import.meta.env.DEV &&
     !isTauri() &&
     !("__TAURI_INTERNALS__" in window) &&
-    preview !== "miuix" &&
-    preview !== "off"
+    !materialPreview &&
+    previewName !== "off"
       ? (await import("./browserPreview")).startBrowserPreview()
       : undefined;
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
@@ -30,9 +31,9 @@ async function start() {
       {macosOverlay && (
         <div className="window-drag-region" data-tauri-drag-region="" aria-hidden="true" />
       )}
-      {MiuixPreview ? (
+      {MaterialPreview ? (
         <Suspense fallback={null}>
-          <MiuixPreview />
+          <MaterialPreview />
         </Suspense>
       ) : (
         <ModuleHost preview={!!initialHistory}>

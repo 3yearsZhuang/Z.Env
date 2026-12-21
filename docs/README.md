@@ -32,6 +32,7 @@
 | [P9 / 38 审计修复](./audit-fixes.md) | 项目绑定、TOML 配置、任务互斥、包 ID、Linux、快照、托管与日志脱敏 |
 | [P10 / 39 前端优化](./frontend-polish.md) | 项目搜索分页、状态反馈、键盘操作、任务取消、按需加载 |
 | [前端体系收敛与开销优化](./frontend-optimization.md) | 死规则与覆盖规则清理、令牌与刻度统一、采样/编辑器开销、提示与空态统一、无障碍与组件测试 |
+| [前端玻璃卡片材质重构](./material-redesign.md) | 参考玻璃卡片质感重做表面令牌与基础组件（半透明底、斜向高光、细亮描边、柔光与悬停抬升）；保留原配色与排版 |
 | [工作区与 PR 审核 2026-11-06](./workspace-audit-2026-11-06.md) | PR #7 回退、验证证据、工作区整理、能力/配方缺口与迭代切片 |
 | [开发依赖维护 2026-11-06](./dependency-maintenance-2026-11-06.md) | Vitest、undici、minimatch 修复与完整依赖审计阻断 |
 | [P11 契约与合并器](./p11-inventory-contracts.md) | 工具/来源/实例身份、证据合并、alias 与 Rust/TS 契约 |

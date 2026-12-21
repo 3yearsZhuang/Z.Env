@@ -13,8 +13,7 @@
   gap: var(--gap-tight);
 }
 .module-center header,
-.module-center footer,
-.module-row {
+.module-center footer {
   padding: var(--gap-grid) var(--pad-card);
 }
 .module-center header {
@@ -25,12 +24,14 @@
 .module-center h2 {
   font-size: var(--fs-lg);
   font-weight: 600;
+  letter-spacing: -0.15px;
 }
 .module-center h2 svg {
   color: var(--primary);
 }
 .preferences-view .module-intro {
-  background: var(--workspace-wash);
+  background: var(--glass);
+  border-bottom: 1px solid var(--border);
   border-radius: var(--r-lg) var(--r-lg) 0 0;
 }
 .module-center header span,
@@ -70,18 +71,28 @@
   color: var(--foreground);
 }
 .module-presets [aria-pressed="true"] {
-  background: var(--action-fill);
-  color: var(--action-ink);
-  box-shadow: var(--action-shadow);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: var(--surface-shadow-sm);
   font-weight: 550;
 }
 .module-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: var(--gap-grid);
+  gap: 14px;
+  padding: 15px var(--pad-card);
   border-top: 1px solid var(--border);
+  transition: background-color 180ms ease;
+}
+.module-row:hover {
+  background: color-mix(in srgb, var(--glass) 62%, transparent);
 }
 .module-row > svg {
+  box-sizing: content-box;
+  padding: 6px;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, currentColor 11%, transparent);
   color: var(--primary);
 }
 .module-row[data-module="ai"] > svg {
@@ -138,12 +149,13 @@
   background: url("/atelier.webp") 44% 40% / cover no-repeat;
   z-index: -1;
 }
+.dark .module-welcome.illustrated::before {
+  filter: brightness(0.52) saturate(0.88) contrast(1.04);
+}
 .module-welcome > div {
   width: min(100%, 680px);
   margin: auto;
-  background: color-mix(in srgb, var(--card) 85%, transparent);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  background: var(--card);
   border: 1px solid var(--card);
   border-radius: var(--r-2xl);
   box-shadow: var(--popover-shadow);
@@ -182,5 +194,87 @@
   }
   .module-center footer span {
     flex-basis: 100%;
+  }
+}
+
+/* 设置页：功能模块改为 2×2 玻璃卡片网格（欢迎页保持单列）。 */
+.preferences-view .module-center {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 12px;
+  padding: 20px 22px;
+}
+.preferences-view .module-center > .module-intro,
+.preferences-view .module-center > footer,
+.preferences-view .module-center > [role="alert"] {
+  grid-column: 1 / -1;
+}
+.preferences-view .module-intro {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.preferences-view .module-center header {
+  align-items: flex-start;
+  padding: 0 0 2px;
+}
+.preferences-view .module-policy {
+  padding-inline: 0;
+  line-height: 1.6;
+}
+.preferences-view .module-presets {
+  gap: 6px;
+  padding: 12px 0 2px;
+}
+.preferences-view .module-presets button {
+  padding: 7px 14px;
+  border: 1px solid var(--glass-edge);
+  background: var(--glass);
+  box-shadow: var(--surface-shadow-sm);
+}
+.preferences-view .module-presets [aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--action-fill);
+  color: var(--action-ink);
+  box-shadow: var(--action-shadow);
+}
+.preferences-view .module-row {
+  align-content: start;
+  padding: 16px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--r-lg);
+  background: var(--panel-bg), var(--glass);
+  box-shadow: var(--surface-shadow-sm);
+  transition:
+    transform 240ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    border-color 240ms ease,
+    box-shadow 240ms ease;
+}
+.preferences-view .module-row:hover {
+  transform: translateY(-1px);
+  border-color: var(--glass-edge);
+  box-shadow:
+    var(--surface-shadow),
+    0 0 24px -8px var(--glow-primary);
+}
+.preferences-view .module-row label {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.preferences-view .module-row p {
+  margin-top: 5px;
+}
+.preferences-view .module-center > footer {
+  margin-top: 2px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border);
+}
+.preferences-view .module-center > [role="alert"] {
+  padding-inline: 0;
+}
+@container (max-width: 640px) {
+  .preferences-view .module-center {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
