@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MachinePresetSection from "./MachinePresetSection";
 import { presetParseTools, recipePreview } from "../api";
 
@@ -35,6 +35,8 @@ function api() {
     install: vi.fn().mockResolvedValue(2),
   } as never;
 }
+
+afterEach(cleanup);
 
 beforeEach(() => {
   vi.mocked(presetParseTools).mockReset();
