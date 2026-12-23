@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CircleCheck, CircleX, ListTodo, LoaderCircle, WifiOff, X } from "lucide-react";
-import { errorMessage, operationCancel, operationList, type Operation } from "../api";
+import { operationCancel, operationList, type Operation } from "../api";
 import "./GlassMaterials.css";
 import "./TaskPanel.css";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "./ui/dialog";
@@ -29,17 +29,39 @@ const STEP_STATUSES = {
   skipped: "已跳过",
 };
 
+function exactJob(jobs: Operation[] | null, id: string) {
+  const matches = jobs?.filter((job) => job.id === id);
+  return matches?.length === 1 ? matches[0] : undefined;
+}
+function terminal(job: Operation | undefined) {
+  return (
+    job?.status === "completed" ||
+    job?.status === "partial" ||
+    job?.status === "failed" ||
+    job?.status === "cancelled" ||
+    job?.status === "interrupted"
+  );
+}
+
 /** 任务属于应用；切页或重新加载后仍可从后端恢复查看与取消。 */
 export default function TaskPanel() {
   const summaryId = useId();
   const [jobs, setJobs] = useState<Operation[] | null>(null);
-  const [error, setError] = useState("");
+  const [unknownIds, setUnknownIds] = useState<Set<string>>(new Set());
+  const unknownRef = useRef(new Set<string>());
+  const accepted = useRef<Operation[] | null>(null);
+  const mounted = useRef(false);
+  const refresh = useRef<(() => void) | undefined>(undefined);
+  const [drawer, setDrawer] = useState<object>();
+  const liveDrawer = useRef<object | undefined>(undefined);
   const [disconnected, setDisconnected] = useState(false);
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const pendingRef = useRef(new Set<string>());
   useEffect(() => {
+    mounted.current = true;
     let stopped = false;
     let polling = false;
+    let queuedRead = false;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       if (stopped || polling || document.hidden) return;
@@ -47,45 +69,79 @@ export default function TaskPanel() {
       try {
         const next = await operationList();
         if (!stopped) {
+          accepted.current = next;
           setJobs(next);
           setDisconnected(false);
           // 取消请求已发出后，等待后端确认终态；慢速轮询不能重新开放取消按钮。
           const pending = pendingRef.current;
           for (const id of pending) {
-            if (!next.some((job) => job.id === id && job.status === "running")) pending.delete(id);
+            const match = exactJob(next, id);
+            if (terminal(match)) pending.delete(id);
+            if (terminal(match) || match?.cancelRequested === true) unknownRef.current.delete(id);
           }
           setPendingIds(new Set(pending));
+          setUnknownIds(new Set(unknownRef.current));
         }
       } catch {
-        if (!stopped) setDisconnected(true);
+        if (!stopped) {
+          accepted.current = null;
+          setDisconnected(true);
+        }
       }
       polling = false;
-      if (!stopped && !document.hidden) timer = setTimeout(poll, 1000);
+      if (!stopped && !document.hidden) {
+        if (queuedRead) {
+          queuedRead = false;
+          void poll();
+        } else timer = setTimeout(poll, 1000);
+      }
     };
     const resume = () => {
       clearTimeout(timer);
       void poll();
     };
+    const refreshNow = () => {
+      if (document.hidden || stopped) return;
+      clearTimeout(timer);
+      if (polling) queuedRead = true;
+      else void poll();
+    };
+    refresh.current = refreshNow;
     document.addEventListener("visibilitychange", resume);
     void poll();
     return () => {
       stopped = true;
+      mounted.current = false;
+      accepted.current = null;
+      if (refresh.current === refreshNow) refresh.current = undefined;
       document.removeEventListener("visibilitychange", resume);
       clearTimeout(timer);
     };
   }, []);
 
   async function cancel(job: Operation) {
-    if (job.cancelRequested || pendingRef.current.has(job.id)) return;
+    if (
+      !mounted.current ||
+      !drawer ||
+      liveDrawer.current !== drawer ||
+      document.hidden ||
+      exactJob(accepted.current, job.id) !== job ||
+      job.status !== "running" ||
+      job.cancelRequested ||
+      pendingRef.current.has(job.id)
+    )
+      return;
     pendingRef.current.add(job.id);
     setPendingIds(new Set(pendingRef.current));
-    setError("");
     try {
       await operationCancel(job.id);
-    } catch (e) {
-      pendingRef.current.delete(job.id);
-      setPendingIds(new Set(pendingRef.current));
-      setError(`无法取消「${job.label}」：${errorMessage(e)}`);
+    } catch {
+      if (!mounted.current) return;
+      const match = exactJob(accepted.current, job.id);
+      if (!terminal(match) && match?.cancelRequested !== true) {
+        unknownRef.current.add(job.id);
+        setUnknownIds(new Set(unknownRef.current));
+      }
     }
   }
 
@@ -100,7 +156,13 @@ export default function TaskPanel() {
           ? "暂无任务"
           : "正在读取任务…";
   return (
-    <Dialog>
+    <Dialog
+      onOpenChange={(open) => {
+        const next = open ? {} : undefined;
+        liveDrawer.current = next;
+        setDrawer(next);
+      }}
+    >
       <span id={summaryId} className="visually-hidden" aria-live="polite">
         {hint}
       </span>
@@ -146,21 +208,24 @@ export default function TaskPanel() {
               连接中断，正在重试。{!!jobs?.length && "下方显示上次获取的结果。"}
             </p>
           )}
-          {error && (
-            <div className="task-center-error" role="alert">
-              <span>{error}</span>
+          {unknownIds.size > 0 && (
+            <div className="task-center-warning">
+              <p role="status">有取消请求未收到确认。不会再次发送；仅可重新读取任务状态。</p>
               <Button
+                size="xs"
                 variant="outline"
-                className="icon-only"
-                aria-label="关闭任务错误提示"
-                onClick={() => setError("")}
+                onClick={() => {
+                  if (drawer && liveDrawer.current === drawer && unknownRef.current.size)
+                    refresh.current?.();
+                }}
               >
-                <X size={14} />
+                重新读取任务状态
               </Button>
             </div>
           )}
           {jobs?.map((job) => {
             const cancelling = job.cancelRequested || pendingIds.has(job.id);
+            const unknown = unknownIds.has(job.id);
             return (
               <section key={job.id} className="task-center-entry" aria-label={job.label}>
                 <div className="task-center-entry-head">
@@ -170,7 +235,11 @@ export default function TaskPanel() {
                     {(job.status === "failed" ||
                       job.status === "partial" ||
                       job.status === "interrupted") && <CircleX size={12} aria-hidden="true" />}
-                    {job.status === "running" && cancelling ? "正在取消" : LABELS[job.status]}
+                    {job.status === "running" && unknown
+                      ? "取消结果未知"
+                      : job.status === "running" && cancelling
+                        ? "正在取消"
+                        : LABELS[job.status]}
                   </span>
                 </div>
                 {job.steps && job.steps.length > 0 && (
@@ -208,7 +277,7 @@ export default function TaskPanel() {
                       aria-label={`取消任务：${job.label}`}
                       onClick={() => void cancel(job)}
                     >
-                      {cancelling ? "正在取消…" : "取消任务"}
+                      {unknown ? "取消结果未知" : cancelling ? "正在取消…" : "取消任务"}
                     </Button>
                   )}
                 </div>

@@ -1305,6 +1305,8 @@ pub fn run() {
             snapshot_preview,
             #[cfg(target_os = "macos")]
             snapshot::selected::snapshot_selected_versions,
+            #[cfg(target_os = "macos")]
+            snapshot::selected::updater_manifest_review,
             preset_export,
             preset_import,
             preset_parse_tools,
