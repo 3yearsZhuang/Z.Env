@@ -63,12 +63,12 @@ fn stamp(file: &File) -> io::Result<Stamp> {
     ))
 }
 
-fn capture(path: &Path) -> io::Result<(Vec<Identity>, File, Stamp)> {
+fn capture(path: &Path, extension: &'static str) -> io::Result<(Vec<Identity>, File, Stamp)> {
     let leaf = path.file_name().ok_or_else(invalid)?;
     let base = path.parent().ok_or_else(invalid)?;
     if !path.is_absolute()
         || base.join(leaf).as_os_str() != path.as_os_str()
-        || path.extension().and_then(|ext| ext.to_str()) != Some("toml")
+        || path.extension().and_then(|ext| ext.to_str()) != Some(extension)
     {
         return Err(invalid());
     }
@@ -114,14 +114,14 @@ fn capture(path: &Path) -> io::Result<(Vec<Identity>, File, Stamp)> {
     Ok((chain, file, before))
 }
 
-#[derive(Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum Pin {
     Absent,
     Unknown,
     Exact { version: String },
 }
-#[derive(Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum ResultView {
     Unknown,
@@ -171,16 +171,25 @@ fn project(text: &str) -> io::Result<ResultView> {
     })
 }
 
+#[cfg(test)]
 fn sample(path: &Path, current: impl Fn() -> bool) -> io::Result<ResultView> {
+    sample_selected(path, "toml", current, project)
+}
+fn sample_selected<T>(
+    path: &Path,
+    extension: &'static str,
+    current: impl Fn() -> bool,
+    project: fn(&str) -> io::Result<T>,
+) -> io::Result<T> {
     if !current() {
         return Err(invalid());
     }
-    let (chain, file, expected) = capture(path)?;
+    let (chain, file, expected) = capture(path, extension)?;
     let stable = || {
         if !current() {
             return Err(invalid());
         }
-        let (now, _, named) = capture(path)?;
+        let (now, _, named) = capture(path, extension)?;
         if now != chain || named != expected || stamp(&file)? != expected || !current() {
             return Err(invalid());
         }
@@ -230,8 +239,8 @@ pub(crate) enum Intent {
 }
 #[derive(Default)]
 struct Gate {
-    active: Option<(String, Arc<AtomicBool>)>,
-    cancelled: std::collections::VecDeque<String>,
+    active: Option<((&'static str, String), Arc<AtomicBool>)>,
+    cancelled: std::collections::VecDeque<(&'static str, String)>,
 }
 static PICKER: Mutex<Option<Gate>> = Mutex::new(None);
 
@@ -241,16 +250,148 @@ pub(crate) async fn snapshot_selected_versions(
     window: tauri::Window,
     intent: Intent,
 ) -> Result<Option<ResultView>, ()> {
+    pick_selected(
+        window,
+        intent,
+        "toml",
+        "选择一份环境备份以核对版本声明",
+        project,
+        ResultView::Unknown,
+    )
+    .await
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum TargetField {
+    Missing,
+    Incomplete,
+    Present,
+}
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum UpdaterManifest {
+    Unknown,
+    Targets {
+        macos: TargetField,
+        windows: TargetField,
+        linux: TargetField,
+    },
+}
+#[derive(serde::Deserialize)]
+struct ManifestWire {
+    version: String,
+    platforms: UpdaterPlatforms,
+}
+#[derive(serde::Deserialize)]
+struct UpdaterPlatforms {
+    #[serde(
+        rename = "darwin-aarch64",
+        default,
+        deserialize_with = "manifest_entry"
+    )]
+    macos: Option<UpdaterEntry>,
+    #[serde(
+        rename = "windows-x86_64",
+        default,
+        deserialize_with = "manifest_entry"
+    )]
+    windows: Option<UpdaterEntry>,
+    #[serde(rename = "linux-x86_64", default, deserialize_with = "manifest_entry")]
+    linux: Option<UpdaterEntry>,
+}
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum UpdaterEntry {
+    Fields { url: String, signature: String },
+    Invalid(serde::de::IgnoredAny),
+}
+fn manifest_entry<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<UpdaterEntry>, D::Error> {
+    serde::Deserialize::deserialize(input).map(Some)
+}
+fn manifest_project(text: &str) -> io::Result<UpdaterManifest> {
+    let input: ManifestWire = serde_json::from_str(text).map_err(|_| invalid())?;
+    let parts: Vec<_> = input.version.split('.').collect();
+    if parts.len() != 3
+        || !parts.iter().all(|part| {
+            !part.is_empty()
+                && part.len() <= 10
+                && part.bytes().all(|b| b.is_ascii_digit())
+                && (part.len() == 1 || !part.starts_with('0'))
+        })
+    {
+        return Err(invalid());
+    }
+    let check = |entry: Option<UpdaterEntry>| {
+        let (raw, signature) = match entry {
+            None => return TargetField::Missing,
+            Some(UpdaterEntry::Invalid(_)) => return TargetField::Incomplete,
+            Some(UpdaterEntry::Fields { url, signature }) => (url, signature),
+        };
+        let url_ok = raw.len() <= 2048
+            && !raw.chars().any(char::is_whitespace)
+            && tauri::Url::parse(&raw).ok().is_some_and(|url| {
+                url.scheme() == "https"
+                    && url.host_str().is_some()
+                    && url.username().is_empty()
+                    && url.password().is_none()
+                    && url.fragment().is_none()
+            });
+        let signature_ok = !signature.is_empty()
+            && signature.len() <= 8192
+            && signature
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='));
+        if url_ok && signature_ok {
+            TargetField::Present
+        } else {
+            TargetField::Incomplete
+        }
+    };
+    Ok(UpdaterManifest::Targets {
+        macos: check(input.platforms.macos),
+        windows: check(input.platforms.windows),
+        linux: check(input.platforms.linux),
+    })
+}
+#[tauri::command]
+pub(crate) async fn updater_manifest_review(
+    window: tauri::Window,
+    intent: Intent,
+) -> Result<Option<UpdaterManifest>, ()> {
+    pick_selected(
+        window,
+        intent,
+        "json",
+        "选择本地更新清单",
+        manifest_project,
+        UpdaterManifest::Unknown,
+    )
+    .await
+}
+
+async fn pick_selected<T: Clone + Send + 'static>(
+    window: tauri::Window,
+    intent: Intent,
+    extension: &'static str,
+    title: &'static str,
+    project: fn(&str) -> io::Result<T>,
+    unknown: T,
+) -> Result<Option<T>, ()> {
     if window.label() != "main" {
-        return Ok(Some(ResultView::Unknown));
+        return Ok(Some(unknown.clone()));
     }
     let (id, cancel) = match intent {
         Intent::Pick { id } => (id, false),
         Intent::Cancel { id } => (id, true),
     };
     if id.len() != 36 || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
-        return Ok(Some(ResultView::Unknown));
+        return Ok(Some(unknown.clone()));
     }
+    let id = (extension, id);
+    let fallback = unknown.clone();
     let claim = {
         let mut gate = PICKER.lock().map_err(|_| ())?;
         let gate = gate.get_or_insert_with(Gate::default);
@@ -265,7 +406,7 @@ pub(crate) async fn snapshot_selected_versions(
             return Ok(None);
         }
         if gate.active.is_some() || gate.cancelled.contains(&id) {
-            return Ok(Some(ResultView::Unknown));
+            return Ok(Some(unknown.clone()));
         }
         let flag = Arc::new(AtomicBool::new(false));
         gate.active = Some((id, flag.clone()));
@@ -287,15 +428,20 @@ pub(crate) async fn snapshot_selected_versions(
             .dialog()
             .file()
             .set_parent(&window)
-            .set_title("选择一份环境备份以核对版本声明")
-            .add_filter("TOML", &["toml"])
+            .set_title(title)
+            .add_filter(
+                if extension == "toml" { "TOML" } else { "JSON" },
+                &[extension],
+            )
             .blocking_pick_file();
         if !valid() {
             return None;
         }
         match chosen {
-            Some(FilePath::Path(path)) => Some(sample(&path, valid).unwrap_or(ResultView::Unknown)),
-            Some(_) => Some(ResultView::Unknown),
+            Some(FilePath::Path(path)) => {
+                Some(sample_selected(&path, extension, valid, project).unwrap_or(unknown.clone()))
+            }
+            Some(_) => Some(unknown.clone()),
             None => None,
         }
     })
@@ -309,7 +455,7 @@ pub(crate) async fn snapshot_selected_versions(
     if claim.load(Ordering::Acquire) || started.elapsed() >= TTL || !visible {
         return Ok(None);
     }
-    Ok(answer.unwrap_or(Some(ResultView::Unknown)))
+    Ok(answer.unwrap_or(Some(fallback)))
 }
 
 #[cfg(test)]
@@ -353,4 +499,42 @@ fn selected_preview_uses_only_held_bounded_v2_input() {
     .is_err());
     std::fs::write(&path, vec![b'x'; LIMIT as usize + 1]).unwrap();
     assert!(sample(&path, || true).is_err());
+}
+
+#[test]
+fn updater_manifest_reports_only_fixed_structural_states() {
+    let manifest = r#"{"version":"0.7.6","platforms":{"darwin-aarch64":{"url":"https://example.test/do-not-show","signature":"Q0FOQVJZ"},"windows-x86_64":null, "darwin-x86_64":{"url":"https://example.test/no"}}}"#;
+    let temp = tempfile::tempdir().unwrap();
+    let target = temp.path().canonicalize().unwrap().join("latest.json");
+    std::fs::write(&target, manifest).unwrap();
+    let alias = target.with_file_name("alias.json");
+    std::os::unix::fs::symlink(&target, &alias).unwrap();
+    assert!(sample_selected(&alias, "json", || true, manifest_project).is_err());
+    assert!(sample_selected(&target, "toml", || true, manifest_project).is_err());
+    assert!(sample_selected(&target, "json", || false, manifest_project).is_err());
+    let result = sample_selected(&target, "json", || true, manifest_project).unwrap();
+    assert_eq!(
+        result,
+        UpdaterManifest::Targets {
+            macos: TargetField::Present,
+            windows: TargetField::Incomplete,
+            linux: TargetField::Missing
+        }
+    );
+    assert_eq!(
+        serde_json::to_string(&result).unwrap(),
+        r#"{"kind":"targets","macos":"present","windows":"incomplete","linux":"missing"}"#
+    );
+    assert!(manifest_project(&manifest.replace("0.7.6", "0.7.6-beta")).is_err());
+    let duplicated = manifest.replace(
+        r#""signature":"Q0FOQVJZ""#,
+        r#""signature":"Q0FOQVJZ","signature":"AAAA""#,
+    );
+    assert!(matches!(
+        manifest_project(&duplicated),
+        Ok(UpdaterManifest::Targets {
+            macos: TargetField::Incomplete,
+            ..
+        })
+    ));
 }

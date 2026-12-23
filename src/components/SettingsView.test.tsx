@@ -1,9 +1,12 @@
+import { invoke } from "@tauri-apps/api/core";
+import { allModules, Modules } from "../lib/modules";
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { historyList, type HistoryEntry } from "../api";
 import SettingsView, { HistoryView } from "./SettingsView";
 
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("../api", () => ({
   historyList: vi.fn(),
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
@@ -136,4 +139,56 @@ it("发现版本后退出检查状态，点击安装前不下载，重启失败�
   expect(downloadAndInstall).toHaveBeenCalledTimes(1);
   expect(close).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("button", { name: "下载并安装" })).toBeNull();
+});
+
+it("reviews only three closed updater fields from the explicit macOS picker", async () => {
+  let respond: ((value: unknown) => void) | undefined;
+  vi.mocked(invoke).mockImplementation(async (_name, args) =>
+    (args as { intent: { kind: string } }).intent.kind === "cancel"
+      ? null
+      : new Promise((resolve) => {
+          respond = resolve;
+        }),
+  );
+  const page = (platform: string) => (
+    <Modules.Provider
+      value={{
+        enabled: allModules,
+        catalog: {
+          schemaVersion: 1,
+          firstRun: false,
+          revision: 1,
+          enabled: allModules,
+          modules: [],
+          platform,
+        },
+      }}
+    >
+      <SettingsView onEaster={vi.fn()} />
+    </Modules.Provider>
+  );
+  const view = render(page("linux"));
+  expect(screen.queryByRole("button", { name: "选择本地更新清单" })).toBeNull();
+  view.rerender(page("macos"));
+  const pick = () => fireEvent.click(screen.getByRole("button", { name: "选择本地更新清单" }));
+  expect(invoke).not.toHaveBeenCalled();
+  pick();
+  const retired = respond;
+  view.rerender(page("linux"));
+  await act(async () =>
+    retired?.({ kind: "targets", macos: "present", windows: "missing", linux: "incomplete" }),
+  );
+  view.rerender(page("macos"));
+  expect(screen.queryByText(/darwin-aarch64：/)).toBeNull();
+  pick();
+  await act(async () =>
+    respond?.({ kind: "targets", macos: "present", windows: "missing", linux: "incomplete" }),
+  );
+  expect(screen.getByText("darwin-aarch64：必要字段形式齐全")).toBeTruthy();
+  expect(screen.getByText("windows-x86_64：缺少条目")).toBeTruthy();
+  expect(screen.getByText("linux-x86_64：字段缺失或格式不符")).toBeTruthy();
+  expect(screen.getByText(/未验证签名、下载或安装/)).toBeTruthy();
+  expect(vi.mocked(invoke).mock.calls.map(([name]) => name)).toEqual(
+    Array(3).fill("updater_manifest_review"),
+  );
 });

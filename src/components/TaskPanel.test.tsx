@@ -104,16 +104,40 @@ describe("全局任务反馈", () => {
     expect(screen.getByText("已取消")).toBeTruthy();
   });
 
-  it("取消失败说明所属任务并允许重试", async () => {
-    vi.mocked(operationCancel).mockRejectedValueOnce("连接超时").mockResolvedValueOnce(undefined);
+  it("取消答复未知时只重读同一任务，收起再打开也不重发", async () => {
+    const other = { ...running, id: "other-job", label: "另一任务" };
+    vi.mocked(operationList).mockResolvedValue([running, other]);
+    vi.mocked(operationCancel).mockRejectedValueOnce("PRIVATE transport error");
     await openPanel();
-    const button = screen.getByRole("button", { name: "取消任务：安装 node" });
-    await act(async () => fireEvent.click(button));
-    expect(screen.getByRole("alert").textContent).toContain("无法取消「安装 node」：连接超时");
-    expect((button as HTMLButtonElement).disabled).toBe(false);
-    await act(async () => fireEvent.click(button));
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(operationCancel).toHaveBeenCalledTimes(2);
+    const cancelButton = () => screen.getByRole("button", { name: "取消任务：安装 node" });
+    const first = cancelButton();
+    const prop = Object.keys(first).find((key) => key.startsWith("__reactProps$"))!;
+    const stale = (Reflect.get(first, prop) as { onClick: () => void }).onClick;
+    await act(async () => fireEvent.click(first));
+    expect(cancelButton()).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "取消任务：另一任务" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+    expect(screen.getByRole("dialog").textContent).not.toContain("PRIVATE");
+    fireEvent.click(screen.getByRole("button", { name: "关闭最近任务" }));
+    fireEvent.click(trigger());
+    expect(cancelButton()).toHaveProperty("disabled", true);
+    act(() => stale());
+    expect(operationCancel).toHaveBeenCalledExactlyOnceWith(running.id);
+
+    const refresh = () => fireEvent.click(screen.getByRole("button", { name: "重新读取任务状态" }));
+    vi.mocked(operationList).mockResolvedValueOnce([other]);
+    await act(async () => refresh());
+    expect(screen.getByText(/有取消请求未收到确认/)).toBeTruthy();
+    await act(async () => refresh());
+    expect(cancelButton()).toHaveProperty("disabled", true);
+    vi.mocked(operationList).mockResolvedValueOnce([{ ...running, status: "completed" }, other]);
+    await act(async () => refresh());
+    expect(screen.getByText("已完成")).toBeTruthy();
+    expect(screen.queryByText(/有取消请求未收到确认/)).toBeNull();
+    expect(operationList).toHaveBeenCalledTimes(4);
+    expect(operationCancel).toHaveBeenCalledTimes(1);
   });
 
   it("轮询失败保留最近任务并说明数据过期，连接恢复后移除提示", async () => {
