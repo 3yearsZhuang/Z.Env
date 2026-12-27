@@ -49,7 +49,11 @@ impl Fixture {
 #[test]
 fn three_sources_keep_distinct_installations_and_path_is_never_executed() {
     let f = Fixture::new();
-    let mise_install = f.options.common.mise_data_dir.join("installs/java/openjdk-27.0.0");
+    let mise_install = f
+        .options
+        .common
+        .mise_data_dir
+        .join("installs/java/openjdk-27.0.0");
     script(&mise_install.join("bin/java"), "27", &mise_install);
 
     let keg = f.options.common.brew_cellars[0].join("openjdk/27");
@@ -124,11 +128,10 @@ fn unknown_receipts_aliases_and_broken_links_never_become_healthy() {
     symlink("/usr/bin/java", base.join("system (25.0.2)")).unwrap();
 
     let scan = f.scan(ProviderId::Mise);
-    assert!(
-        scan.observations
-            .iter()
-            .all(|o| o.health != Health::Healthy || Path::new(&o.locator) == exact.as_path())
-    );
+    assert!(scan
+        .observations
+        .iter()
+        .all(|o| o.health != Health::Healthy || Path::new(&o.locator) == exact.as_path()));
     assert!(scan
         .observations
         .iter()
@@ -151,7 +154,11 @@ fn unknown_receipts_aliases_and_broken_links_never_become_healthy() {
 #[test]
 fn probe_rejects_mismatched_home_unsupported_versions_and_wrong_architectures() {
     let f = Fixture::new();
-    let install = f.options.common.mise_data_dir.join("installs/java/openjdk-27.0.0");
+    let install = f
+        .options
+        .common
+        .mise_data_dir
+        .join("installs/java/openjdk-27.0.0");
     let executable = install.join("bin/java");
     let other = f.root.path().join("other-home");
     fs::create_dir_all(&other).unwrap();
@@ -185,7 +192,11 @@ fn probe_rejects_mismatched_home_unsupported_versions_and_wrong_architectures() 
 #[test]
 fn unsupported_platform_relative_roots_limits_and_cancellation_remain_explicit() {
     let mut f = Fixture::new();
-    let install = f.options.common.mise_data_dir.join("installs/java/openjdk-27.0.0");
+    let install = f
+        .options
+        .common
+        .mise_data_dir
+        .join("installs/java/openjdk-27.0.0");
     script(&install.join("bin/java"), "27", &install);
 
     f.options.common.platform = Platform::Windows;
@@ -196,7 +207,10 @@ fn unsupported_platform_relative_roots_limits_and_cancellation_remain_explicit()
 
     f.options.common.platform = Platform::Macos;
     f.options.common.mise_data_dir = PathBuf::from("relative");
-    assert_eq!(f.scan(ProviderId::Mise).report.status, ProviderStatus::Error);
+    assert_eq!(
+        f.scan(ProviderId::Mise).report.status,
+        ProviderStatus::Error
+    );
 
     f.options.common.mise_data_dir = f.root.path().join("mise");
     f.options.common.limits.max_probes = 0;
@@ -214,7 +228,11 @@ fn unsupported_platform_relative_roots_limits_and_cancellation_remain_explicit()
 #[test]
 fn cancelling_running_java_reaps_process_and_never_reports_a_broken_install() {
     let f = Fixture::new();
-    let install = f.options.common.mise_data_dir.join("installs/java/openjdk-27.0.0");
+    let install = f
+        .options
+        .common
+        .mise_data_dir
+        .join("installs/java/openjdk-27.0.0");
     let executable = install.join("bin/java");
     fs::create_dir_all(executable.parent().unwrap()).unwrap();
     let marker = f.root.path().join("started");
@@ -260,10 +278,18 @@ fn package_identity_only_accepts_registered_java_sources() {
             kind,
             platform: Platform::Macos,
         };
-        assert_eq!(tool_id_for_package(&package), Some(ToolId::from("java")), "{name}");
+        assert_eq!(
+            tool_id_for_package(&package),
+            Some(ToolId::from("java")),
+            "{name}"
+        );
     }
     for (provider, kind, name) in [
-        (ProviderId::Brew, PackageKind::Formula, "someone/tap/openjdk"),
+        (
+            ProviderId::Brew,
+            PackageKind::Formula,
+            "someone/tap/openjdk",
+        ),
         (ProviderId::Brew, PackageKind::Formula, "openjdk@"),
         (ProviderId::Brew, PackageKind::Formula, "openjdk@021"),
         (ProviderId::Brew, PackageKind::Cask, "openjdk"),

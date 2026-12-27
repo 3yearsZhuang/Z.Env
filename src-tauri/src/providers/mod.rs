@@ -1,8 +1,8 @@
 //! macOS Node 的只读来源发现；每个来源独立返回覆盖、失败和实例证据。
 
 mod directories;
-mod managed;
 pub mod java;
+mod managed;
 pub mod python;
 
 use std::fs;

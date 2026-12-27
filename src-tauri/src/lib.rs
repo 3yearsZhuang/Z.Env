@@ -1,5 +1,3 @@
-#[cfg(target_os = "macos")]
-mod worktree_link;
 mod ai_workspace;
 mod cache;
 mod caches;
@@ -10,6 +8,8 @@ pub mod domain;
 mod env;
 mod env_center;
 mod modules;
+#[cfg(target_os = "macos")]
+mod worktree_link;
 pub use env_center::global_config_path;
 pub mod docker;
 mod error;
@@ -1051,7 +1051,9 @@ async fn inventory_snapshot(
         inventory::query::InventoryTool::Java => {
             let options =
                 providers::java::JavaScanOptions::from_environment().map_err(|e| e.to_string())?;
-            lease.execute_java(options).map_err(|error| error.to_string())
+            lease
+                .execute_java(options)
+                .map_err(|error| error.to_string())
         }
     })
     .await
