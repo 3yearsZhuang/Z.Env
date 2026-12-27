@@ -112,7 +112,7 @@ fn regular(parent: &File, key: &str) -> io::Result<(File, Stamp)> {
     let file = open_at(parent, &key, false)?;
     local(&file)?;
     let expected = stamp(&file)?;
-    if expected.0 != (named.st_dev as u64, named.st_ino as u64) {
+    if expected.0 != (named.st_dev as u64, named.st_ino) {
         return Err(invalid());
     }
     Ok((file, expected))
