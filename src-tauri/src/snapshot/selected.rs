@@ -312,6 +312,14 @@ fn manifest_entry<'de, D: serde::Deserializer<'de>>(
     serde::Deserialize::deserialize(input).map(Some)
 }
 fn manifest_project(text: &str) -> io::Result<UpdaterManifest> {
+    // Serde 也可将位置数组解析为具名结构。先检查对象形状，再从原文读取以拒绝重复键。
+    let shape: serde_json::Value = serde_json::from_str(text).map_err(|_| invalid())?;
+    if !shape
+        .get("platforms")
+        .is_some_and(serde_json::Value::is_object)
+    {
+        return Err(invalid());
+    }
     let input: ManifestWire = serde_json::from_str(text).map_err(|_| invalid())?;
     let parts: Vec<_> = input.version.split('.').collect();
     if parts.len() != 3
@@ -499,6 +507,27 @@ fn selected_preview_uses_only_held_bounded_v2_input() {
     .is_err());
     std::fs::write(&path, vec![b'x'; LIMIT as usize + 1]).unwrap();
     assert!(sample(&path, || true).is_err());
+}
+
+#[test]
+fn updater_manifest_requires_named_objects_and_unique_targets() {
+    for malformed in [
+        r#"["0.7.6",{}]"#,
+        r#"{"version":"0.7.6","platforms":[{"url":"https://example.test/a","signature":"AAAA"}]}"#,
+        r#"{"version":"0.7.6","platforms":{},"platforms":{}}"#,
+        r#"{"version":"0.7.6","platforms":{"darwin-aarch64":null,"darwin-aarch64":null}}"#,
+    ] {
+        assert!(manifest_project(malformed).is_err());
+    }
+    let array_entry =
+        r#"{"version":"0.7.6","platforms":{"darwin-aarch64":["https://example.test/a","AAAA"]}}"#;
+    assert!(matches!(
+        manifest_project(array_entry),
+        Ok(UpdaterManifest::Targets {
+            macos: TargetField::Incomplete,
+            ..
+        })
+    ));
 }
 
 #[test]

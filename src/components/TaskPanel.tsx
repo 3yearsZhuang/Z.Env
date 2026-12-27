@@ -136,7 +136,7 @@ export default function TaskPanel() {
     try {
       await operationCancel(job.id);
     } catch {
-      if (!mounted.current) return;
+      if (!mounted.current || !pendingRef.current.has(job.id)) return;
       const match = exactJob(accepted.current, job.id);
       if (!terminal(match) && match?.cancelRequested !== true) {
         unknownRef.current.add(job.id);

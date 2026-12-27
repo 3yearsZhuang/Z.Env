@@ -104,6 +104,25 @@ describe("全局任务反馈", () => {
     expect(screen.getByText("已取消")).toBeTruthy();
   });
 
+  it("终态已经确认且任务已移除时，迟到的取消拒绝不会恢复未知提示", async () => {
+    let reject!: () => void;
+    vi.mocked(operationCancel).mockReturnValueOnce(
+      new Promise<void>((_, fail) => {
+        reject = () => fail(new Error("late response"));
+      }),
+    );
+    await openPanel();
+    fireEvent.click(screen.getByRole("button", { name: "取消任务：安装 node" }));
+    vi.mocked(operationList).mockResolvedValueOnce([{ ...running, status: "cancelled" }]);
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(screen.getByText("已取消")).toBeTruthy();
+    vi.mocked(operationList).mockResolvedValue([]);
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    await act(async () => reject());
+    expect(screen.queryByText(/有取消请求未收到确认/)).toBeNull();
+    expect(operationCancel).toHaveBeenCalledExactlyOnceWith(running.id);
+  });
+
   it("取消答复未知时只重读同一任务，收起再打开也不重发", async () => {
     const other = { ...running, id: "other-job", label: "另一任务" };
     vi.mocked(operationList).mockResolvedValue([running, other]);
