@@ -1,3 +1,4 @@
+import UpdaterManifestReview from "./UpdaterManifestReview";
 import { SearchBinding } from "./WorkspaceSearch";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -479,6 +480,7 @@ export default function SettingsView({
         </div>
         <StartupSetting />
         <UpdateSetting onEaster={onEaster} />
+        {!showModules && catalog?.platform === "macos" && <UpdaterManifestReview />}
         <details className="preferences-about">
           <summary>
             关于 Z.Env

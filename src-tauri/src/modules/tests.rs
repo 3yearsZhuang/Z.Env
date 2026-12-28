@@ -274,6 +274,8 @@ fn all_desktop_commands_are_explicitly_core_or_guarded() {
         "write_project_config",
         "config_replace_tools",
         "snapshot_preview",
+        // 设置页的离线清单核对仅允许主窗口主动选择文件，只返回结构状态。
+        "updater_manifest_review",
         "preset_export",
         "preset_import",
         "preset_parse_tools",
@@ -290,6 +292,8 @@ fn all_desktop_commands_are_explicitly_core_or_guarded() {
             ai
         } else if line.starts_with("snapshot::selected::") {
             selected
+        } else if line.starts_with("worktree_link::") {
+            include_str!("../worktree_link.rs")
         } else {
             lib
         };
